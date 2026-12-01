@@ -26,6 +26,7 @@ from common.doc_store.doc_store_base import MatchDenseExpr, FusionExpr, OrderByE
 from common.string_utils import remove_redundant_spaces
 from common.float_utils import get_float
 from common.constants import PAGERANK_FLD, TAG_FLD
+from common.langfuse_trace import trace_span
 from common.tag_feature_utils import parse_tag_features
 from common import settings
 
@@ -618,14 +619,29 @@ class Dealer:
         )
 
         if rerank_mdl and sres.total > 0:
-            sim, tsim, vsim = self.rerank_by_model(
+            with trace_span(
                 rerank_mdl,
-                sres,
-                question,
-                term_similarity_weight,
-                vector_similarity_weight,
-                rank_feature=rank_feature,
-            )
+                "rerank",
+                input={
+                    "question": question,
+                    "candidates": sres.total,
+                    "model": getattr(rerank_mdl, "llm_name", None),
+                },
+            ) as rerank_span:
+                sim, tsim, vsim = self.rerank_by_model(
+                    rerank_mdl,
+                    sres,
+                    question,
+                    term_similarity_weight,
+                    vector_similarity_weight,
+                    rank_feature=rank_feature,
+                )
+                rerank_span.update(
+                    output={
+                        "top_scores": [round(float(score), 4) for score in sim[:5]],
+                        "scored": len(sim),
+                    }
+                )
         else:
             if settings.DOC_ENGINE_INFINITY:
                 # Don't need rerank here since Infinity normalizes each way score before fusion.

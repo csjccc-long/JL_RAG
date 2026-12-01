@@ -36,6 +36,7 @@ from api.db.services.doc_metadata_service import DocMetadataService
 from api.db.services.knowledgebase_service import KnowledgebaseService, validate_dataset_embedding_models
 from api.db.services.langfuse_service import TenantLangfuseService
 from api.db.services.llm_service import LLMBundle
+from common.langfuse_trace import normalize_trace_id, trace_context_for, trace_span
 from common.metadata_utils import apply_meta_data_filter
 from api.utils.reference_metadata_utils import (
     enrich_chunks_with_document_metadata,
@@ -54,6 +55,7 @@ from rag.utils.web_search_conn import create_web_search_provider, has_web_search
 from rag.utils.tts_cache import synthesize_with_cache
 from common.string_utils import remove_redundant_spaces
 from common import settings
+from api.db.services import datahub_router
 
 
 def _chunk_kb_id_for_doc(row_dict, kb_ids, doc_id):
@@ -579,14 +581,111 @@ def repair_bad_citation_formats(answer: str, kbinfos: dict, idx: set):
     return answer, idx
 
 
+def _datahub_requested(kwargs):
+    flag = kwargs.get("datahub", True)
+    if isinstance(flag, str):
+        return flag.strip().lower() not in ("0", "false", "no", "off")
+    return bool(flag)
+
+
+def _datahub_payload(kwargs):
+    return {
+        "space_ids": kwargs.get("space_ids") or [],
+        "user_id": kwargs.get("user_id"),
+        "dept_id": kwargs.get("dept_id"),
+        "trace_id": kwargs.get("trace_id"),
+        "start": kwargs.get("start"),
+        "end": kwargs.get("end"),
+    }
+
+
+def _datahub_plan(dialog, question, kwargs):
+    """Cheap L0 decision (documents, metrics or both); None means documents only."""
+    if not _datahub_requested(kwargs) or not str(question or "").strip() or not dialog.tenant_id:
+        return None
+    try:
+        return datahub_router.plan(dialog.tenant_id, str(question), space_ids=_datahub_payload(kwargs)["space_ids"])
+    except Exception as ex:  # noqa: BLE001 - routing must never break a chat turn
+        logging.warning("Data hub: routing failed, falling back to retrieval: %s", ex)
+        return None
+
+
+
+
+async def _datahub_l1(dialog, question, route_plan, kwargs):
+    """Ask the chat model to pick a metric when L0 matched none.
+
+    Lexical routing is fast and predictable but blind to unfamiliar wording
+    ("上个月采购一共花了多少钱"). The fallback only runs for questions that already
+    look like data questions, with a hard timeout and a strict allow-list, and any
+    failure keeps the original plan.
+    """
+    if route_plan is None or not datahub_router.l1_eligible(route_plan, question):
+        return route_plan
+    if not datahub_router.l1_enabled():
+        return route_plan
+    try:
+        metrics = datahub_router.l1_candidates(dialog.tenant_id, space_ids=_datahub_payload(kwargs)["space_ids"])
+        if not metrics:
+            return route_plan
+        model_config = get_tenant_default_model_by_type(dialog.tenant_id, LLMType.CHAT)
+        if not model_config:
+            return route_plan
+        chat_mdl = LLMBundle(dialog.tenant_id, model_config)
+        system_prompt, user_prompt = datahub_router.l1_prompt(question, metrics)
+        answer = await asyncio.wait_for(
+            chat_mdl.async_chat(system_prompt, [{"role": "user", "content": user_prompt}], {"temperature": 0.0, "max_tokens": 48}),
+            timeout=datahub_router.L1_TIMEOUT_SECS,
+        )
+        code = datahub_router.parse_l1_answer(answer, metrics)
+        if not code:
+            return route_plan
+        metric = next(item for item in metrics if str(item.get("code") or "").strip().lower() == code)
+        logger.info("Data hub L1 picked %s for %r", code, str(question)[:60])
+        return datahub_router.apply_l1(route_plan, metric)
+    except Exception as ex:  # noqa: BLE001 - the fallback must never break a chat turn
+        logger.warning("Data hub L1 fallback failed: %s", ex)
+        return route_plan
+
+
+def _datahub_execute(dialog, route_plan, kwargs):
+    """Run the planned metrics and render the fact block (never raises)."""
+    payload = _datahub_payload(kwargs)
+    ctx = datahub_router.context_for(dialog.tenant_id, payload)
+    started = timer()
+    try:
+        facts = datahub_router.execute(route_plan, ctx, payload)
+        block = datahub_router.build_fact_block(route_plan, facts, payload.get("start"), payload.get("end"))
+    except Exception as ex:  # noqa: BLE001
+        logging.warning("Data hub: metric execution failed: %s", ex)
+        facts, block = [], ""
+    datahub_router.log_plan(route_plan, ctx, int((timer() - started) * 1000))
+    logging.debug(
+        "Data hub route=%s score=%.2f metrics=%s",
+        route_plan.route,
+        route_plan.score,
+        [hit.metric.get("code") for hit in route_plan.metrics],
+    )
+    return block, facts
+
+
 async def async_chat(dialog, messages, stream=True, **kwargs):
     logging.debug("Begin async_chat")
     assert messages[-1]["role"] == "user", "The last content of this conversation is not from user."
     session_id = kwargs.get("session_id")
     use_web_search = _should_use_web_search(dialog.prompt_config, kwargs.get("internet"))
     logging.debug("web_search kb=%s configured=%s internet=%r enabled=%s", bool(dialog.kb_ids), has_web_search_provider(dialog.prompt_config), kwargs.get("internet"), use_web_search)
+    # Routing happens before the document pipeline so a metric question still
+    # works on a chat that has no knowledge base attached.
+    question_for_routing = messages[-1].get("content") if messages else ""
+    dh_plan = _datahub_plan(dialog, question_for_routing, kwargs)
+    dh_plan = await _datahub_l1(dialog, question_for_routing, dh_plan, kwargs)
     if not dialog.kb_ids and not use_web_search:
-        async for ans in async_chat_solo(dialog, messages, stream, session_id=session_id, memory_context=kwargs.get("memory_context", "")):
+        dh_block = ""
+        if dh_plan and dh_plan.wants_data:
+            dh_block, _ = _datahub_execute(dialog, dh_plan, kwargs)
+        solo_context = "\n\n".join(part for part in (dh_block, kwargs.get("memory_context") or "") if part)
+        async for ans in async_chat_solo(dialog, messages, stream, session_id=session_id, memory_context=solo_context):
             yield ans
         return
 
@@ -622,14 +721,16 @@ async def async_chat(dialog, messages, stream=True, **kwargs):
     langfuse_tracer = None
     langfuse_generation = None
     trace_context = {}
+    # The ERP gateway sends its audit trace id so the kb_query_audit row and
+    # the Langfuse trace share one id; fall back to a self-generated one.
+    business_trace_id = normalize_trace_id(kwargs.pop("trace_id", None))
     langfuse_keys = TenantLangfuseService.filter_by_tenant(tenant_id=dialog.tenant_id)
     if langfuse_keys:
         langfuse = Langfuse(public_key=langfuse_keys.public_key, secret_key=langfuse_keys.secret_key, host=langfuse_keys.host)
         try:
             if langfuse.auth_check():
                 langfuse_tracer = langfuse
-                trace_id = langfuse_tracer.create_trace_id()
-                trace_context = {"trace_id": trace_id}
+                trace_context = trace_context_for(langfuse_tracer, business_trace_id)
         except Exception:
             # Skip langfuse tracing if connection fails
             pass
@@ -719,6 +820,14 @@ async def async_chat(dialog, messages, stream=True, **kwargs):
     kbinfos = {"total": 0, "chunks": [], "doc_aggs": []}
     knowledges = []
 
+    # SQL and retrieval are independent reads of the same question: run the
+    # metric query in a worker thread while retrieval does its own I/O, then
+    # join with a budget. Sequential execution used to add the full metric
+    # latency (60-300ms, sometimes seconds) to every mixed question.
+    dh_task = None
+    if dh_plan and dh_plan.wants_data:
+        dh_task = asyncio.ensure_future(asyncio.to_thread(_datahub_execute, dialog, dh_plan, kwargs))
+
     if "knowledge" in param_keys:
         logging.debug("Proceeding with retrieval")
         tenant_ids = list(set([kb.tenant_id for kb in kbs]))
@@ -763,21 +872,52 @@ async def async_chat(dialog, messages, stream=True, **kwargs):
 
         else:
             if embd_mdl:
-                kbinfos = await retriever.retrieval(
-                    " ".join(questions),
-                    embd_mdl,
-                    tenant_ids,
-                    dialog.kb_ids,
-                    1,
-                    dialog.top_n,
-                    dialog.similarity_threshold,
-                    dialog.vector_similarity_weight,
-                    doc_ids=scoped_doc_ids,
-                    top=dialog.top_k,
-                    aggs=True,
-                    rerank_mdl=rerank_mdl,
-                    rank_feature=label_question(" ".join(questions), kbs),
-                )
+                retrieval_question = " ".join(questions)
+                with trace_span(
+                    chat_mdl,
+                    "retrieval",
+                    as_type="retriever",
+                    input={
+                        "question": retrieval_question,
+                        "kb_ids": dialog.kb_ids,
+                        "doc_ids": scoped_doc_ids,
+                        "page_size": dialog.top_n,
+                        "similarity_threshold": dialog.similarity_threshold,
+                        "vector_similarity_weight": dialog.vector_similarity_weight,
+                        "rerank": bool(rerank_mdl),
+                    },
+                ) as retrieval_span:
+                    kbinfos = await retriever.retrieval(
+                        retrieval_question,
+                        embd_mdl,
+                        tenant_ids,
+                        dialog.kb_ids,
+                        1,
+                        dialog.top_n,
+                        dialog.similarity_threshold,
+                        dialog.vector_similarity_weight,
+                        doc_ids=scoped_doc_ids,
+                        top=dialog.top_k,
+                        aggs=True,
+                        rerank_mdl=rerank_mdl,
+                        rank_feature=label_question(retrieval_question, kbs),
+                        trace_id=trace_context.get("trace_id"),
+                    )
+                    retrieval_span.update(
+                        output={
+                            "chunk_count": len(kbinfos.get("chunks") or []),
+                            "doc_count": len(kbinfos.get("doc_aggs") or []),
+                            "chunks": [
+                                {
+                                    "doc": chunk.get("docnm_kwd") or "",
+                                    "chunk_id": chunk.get("id"),
+                                    "similarity": round(float(chunk.get("similarity") or 0), 4),
+                                    "content": (chunk.get("content_with_weight") or "")[:120],
+                                }
+                                for chunk in (kbinfos.get("chunks") or [])[:5]
+                            ],
+                        }
+                    )
                 if prompt_config.get("toc_enhance"):
                     cks = await retriever.retrieval_by_toc(" ".join(questions), kbinfos["chunks"], tenant_ids, chat_mdl, dialog.top_n)
                     if cks:
@@ -807,8 +947,44 @@ async def async_chat(dialog, messages, stream=True, **kwargs):
     knowledges = kb_prompt(kbinfos, max_tokens)
     logging.debug("{}->{}".format(" ".join(questions), "\n->".join(knowledges)))
 
+    datahub_block, datahub_facts = "", []
+    if dh_task is not None:
+        with trace_span(
+            chat_mdl,
+            "datahub_route",
+            as_type="retriever",
+            input={
+                "question": questions[-1],
+                "route": dh_plan.route,
+                "score": round(dh_plan.score, 4),
+                "metrics": [hit.metric.get("code") for hit in dh_plan.metrics],
+                "space_ids": _datahub_payload(kwargs)["space_ids"],
+            },
+        ) as route_span:
+            timed_out = False
+            try:
+                datahub_block, datahub_facts = await asyncio.wait_for(dh_task, timeout=datahub_router.EXEC_BUDGET_SECS)
+            except asyncio.TimeoutError:
+                # A slow metric must not hold the answer hostage: retrieval has
+                # already produced its passages, so answer from documents and
+                # record that the data side was cut off.
+                timed_out = True
+                logging.warning("Data hub: metric execution exceeded %.1fs budget", datahub_router.EXEC_BUDGET_SECS)
+            except Exception as ex:  # noqa: BLE001 - data must never break the answer
+                logging.warning("Data hub: metric execution failed: %s", ex)
+            route_span.update(
+                output={
+                    "route": dh_plan.route,
+                    "score": round(dh_plan.score, 4),
+                    "block_chars": len(datahub_block),
+                    "timed_out": timed_out,
+                    "denied": [fact.get("metric", {}).get("code") for fact in datahub_facts if fact.get("denied")],
+                    "row_counts": [fact.get("row_count") for fact in datahub_facts],
+                }
+            )
+
     retrieval_ts = timer()
-    if not knowledges and prompt_config.get("empty_response"):
+    if not knowledges and not datahub_block and prompt_config.get("empty_response"):
         empty_res = prompt_config["empty_response"]
         logging.debug("async_chat empty_response path: empty_res=%r tts_mdl=%r", empty_res, tts_mdl)
         # HTML-escape for frontend display so DOMPurify does not strip
@@ -838,6 +1014,10 @@ async def async_chat(dialog, messages, stream=True, **kwargs):
     # placeholder, auto-append it so the LLM still sees the context.
     if knowledges and "{knowledge}" not in prompt_config.get("system", ""):
         system_content += kwargs["knowledge"]
+    if datahub_block:
+        # Numbers first, then the passage that explains them (§16): a model that
+        # reads the policy text first tends to restate the policy and drop the number.
+        system_content = f"{datahub_block}\n\n{system_content}"
     msg = [{"role": "system", "content": system_content}]
     prompt4citation = ""
     if knowledges and (prompt_config.get("quote", True) and kwargs.get("quote", True)):

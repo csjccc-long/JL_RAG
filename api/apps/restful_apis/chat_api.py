@@ -40,6 +40,7 @@ from api.db.services.chunk_feedback_service import ChunkFeedbackService
 from api.db.services.conversation_service import ConversationService, structure_answer
 from api.db.services.dialog_service import DialogService, gen_mindmap, rag_agent
 from api.db.services.knowledgebase_service import KnowledgebaseService, validate_dataset_embedding_models
+from api.db.services.langfuse_service import TenantLangfuseService
 from api.db.services.llm_service import LLMBundle
 from api.db.services.search_service import SearchService
 from api.db.services.user_service import TenantService, UserTenantService
@@ -53,12 +54,38 @@ from api.utils.api_utils import (
 )
 from api.utils.pagination_utils import validate_rest_api_ids, validate_rest_api_page, validate_rest_api_page_size, DEFAULT_PAGE, DEFAULT_PAGE_SIZE
 from common.constants import LLMType, RetCode, StatusEnum
+from common.langfuse_trace import normalize_trace_id, report_score
 from common import settings
 from common.misc_utils import get_uuid, thread_pool_exec
 from memory.config import MODE_OFF
 from memory.router import get_memory_router
 from rag.prompts.generator import chunks_format
 from rag.prompts.template import load_prompt
+
+
+def _attach_trace_id(conv, trace_id):
+    """Stamp the business trace id on the last assistant message.
+
+    The feedback endpoint later reads it back to score the Langfuse trace.
+    """
+    if not conv or not trace_id or not conv.message:
+        return
+    for message in reversed(conv.message):
+        if message.get("role") == "assistant":
+            message["trace_id"] = trace_id
+            return
+
+
+def _report_feedback_score(tenant_id, trace_id, thumbup, comment=""):
+    """Mirror a thumbs up/down into Langfuse as a boolean score (best effort)."""
+    keys = TenantLangfuseService.filter_by_tenant(tenant_id=tenant_id)
+    return report_score(
+        keys,
+        trace_id=trace_id,
+        name="user_feedback",
+        value=1.0 if thumbup else 0.0,
+        comment=comment,
+    )
 
 
 def _sanitize_json_floats(obj):
@@ -1337,6 +1364,22 @@ async def update_message_feedback(chat_id, session_id, msg_id):
             except Exception as e:
                 logging.warning("Failed to apply chunk feedback: %s", e)
 
+        if message_index is not None:
+            # Score only the turn that was just rated; older messages may
+            # predate trace ids and are silently skipped.
+            scored_msg = conv_dict["message"][message_index] or {}
+            if scored_msg.get("trace_id"):
+                try:
+                    await thread_pool_exec(
+                        _report_feedback_score,
+                        tenant_id=current_user.id,
+                        trace_id=scored_msg["trace_id"],
+                        thumbup=thumb_raw,
+                        comment=feedback,
+                    )
+                except Exception as e:
+                    logging.warning("Failed to report Langfuse feedback score: %s", e)
+
         await thread_pool_exec(ConversationService.update_by_id, conv_dict["id"], conv_dict)
         return get_json_result(data=_build_session_response(conv_dict))
     except Exception as ex:
@@ -1538,6 +1581,18 @@ async def session_completion(chat_id_in_arg=""):
     10. 持久化会话
     """
     req = await get_request_json()
+    # The ERP gateway forwards its audit trace id so both sides share one id.
+    trace_id = normalize_trace_id(req.pop("trace_id", "") or req.pop("traceId", ""))
+    # The data hub decides per question whether to answer from documents or from
+    # governed metrics. It needs the caller's ERP scope: without space_ids a
+    # restricted metric is denied (correctly) and the answer falls back to the
+    # corpus, so the gateway should always forward them.
+    space_ids = req.pop("space_ids", None) or req.pop("spaceIds", None)
+    if isinstance(space_ids, str):
+        space_ids = space_ids.split(",")
+    req["space_ids"] = [str(item).strip() for item in (space_ids or []) if str(item).strip()][:200]
+    if not req.get("user_id"):
+        req["user_id"] = current_user.id
     normalized, error = _normalize_completion_messages(req)
     if error:
         return error
@@ -1605,6 +1660,8 @@ async def session_completion(chat_id_in_arg=""):
 
         req.pop("messages", None)
         req.pop("question", None)
+        if trace_id:
+            req["trace_id"] = trace_id
 
         memory_router = get_memory_router()
         memory_mode = memory_router.resolve_mode(explicit=req.pop("memory_mode", ""), dialog=dia)
@@ -1623,6 +1680,10 @@ async def session_completion(chat_id_in_arg=""):
             )
         req["memory_context"] = memory_context
 
+        # The streaming generator runs after Quart tears down the request context,
+        # so current_user must be resolved here, while the context is still alive.
+        memory_tenant_id = current_user.id
+
         def _remember_turn(answer_text: str) -> None:
             """Persist the finished turn in the background (fire and forget)."""
             if memory_mode == MODE_OFF or not store_history_messages:
@@ -1635,7 +1696,7 @@ async def session_completion(chat_id_in_arg=""):
                 user_text=memory_user_text,
                 assistant_text=answer_text,
                 session_id=session_id,
-                metadata={"chat_id": chat_id, "source": "ragflow", "tenant_id": current_user.id},
+                metadata={"chat_id": chat_id, "source": "ragflow", "tenant_id": memory_tenant_id},
             )
 
         if conv is not None:
@@ -1733,6 +1794,7 @@ async def session_completion(chat_id_in_arg=""):
                         payload = _sanitize_json_floats({"code": 0, "message": "", "data": ans})
                         yield "data:" + json.dumps(payload, ensure_ascii=False) + "\n\n"
                 if conv is not None and store_history_messages:
+                    _attach_trace_id(conv, trace_id)
                     await thread_pool_exec(ConversationService.update_by_id, conv.id, conv.to_dict())
                 _remember_turn("".join(turn_answer))
             except Exception as ex:
@@ -1752,6 +1814,7 @@ async def session_completion(chat_id_in_arg=""):
         async for ans in rag_agent(dia, msg, False, session_id=session_id, **req):
             answer = _format_answer(ans)
             if conv is not None and store_history_messages:
+                _attach_trace_id(conv, trace_id)
                 await thread_pool_exec(ConversationService.update_by_id, conv.id, conv.to_dict())
             break
         _remember_turn((answer or {}).get("answer") or "")

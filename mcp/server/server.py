@@ -384,6 +384,35 @@ class RAGFlowConnector:
 
         raise Exception([types.TextContent(type="text", text=res.get("message"))])
 
+    async def list_datahub_tools(self, *, api_key: str) -> list[dict]:
+        """Read the data hub tool registry so MCP exposure follows the backend, not this file."""
+        try:
+            res = await self._get("/datahub/tools", api_key=api_key)
+        except Exception as e:
+            logging.warning("Data hub tool registry unavailable: %s", e)
+            return []
+        if not res or res.status_code != 200:
+            return []
+        try:
+            body = res.json()
+        except ValueError:
+            return []
+        if body.get("code") != 0:
+            return []
+        return (body.get("data") or {}).get("items") or []
+
+    async def call_datahub_tool(self, name: str, arguments: dict, *, api_key: str) -> str:
+        """Invoke one data hub tool; space scope and the audit row are applied server side."""
+        res = await self._post(f"/datahub/tools/{name}", json=arguments, api_key=api_key)
+        if res is None:
+            raise ValueError("RAGFlow API key or Bearer token is required.")
+        if res.status_code != 200:
+            return json.dumps({"code": res.status_code, "message": res.text[:2000]}, ensure_ascii=False)
+        body = res.json()
+        if body.get("code") != 0:
+            return json.dumps(body, ensure_ascii=False)
+        return json.dumps(body.get("data"), ensure_ascii=False)
+
     async def _get_document_metadata_cache(self, dataset_ids, *, api_key: str, force_refresh=False):
         """Cache document metadata for all documents in the specified datasets"""
         document_cache = {}
@@ -583,6 +612,7 @@ def with_api_key(required: bool = True):
 async def list_tools(*, connector: RAGFlowConnector, api_key: str) -> list[types.Tool]:
     dataset_description = await connector.list_datasets(api_key=api_key)
     chat_description = await connector.list_chats(api_key=api_key)
+    datahub_tools = await connector.list_datahub_tools(api_key=api_key)
 
     return [
         types.Tool(
@@ -693,6 +723,14 @@ async def list_tools(*, connector: RAGFlowConnector, api_key: str) -> list[types
                 },
             },
         ),
+    ] + [
+        types.Tool(
+            name=f"datahub_{item['name']}",
+            description=item.get("description", ""),
+            inputSchema=item.get("input_schema") or {"type": "object", "properties": {}},
+        )
+        for item in datahub_tools
+        if item.get("name")
     ]
 
 
@@ -743,6 +781,10 @@ async def call_tool(
         page = arguments.get("page", 1)
         page_size = arguments.get("page_size", 30)
         result = await connector.list_chats(api_key=api_key, page=page, page_size=page_size)
+        return [types.TextContent(type="text", text=result)]
+
+    if name.startswith("datahub_"):
+        result = await connector.call_datahub_tool(name[len("datahub_") :], arguments, api_key=api_key)
         return [types.TextContent(type="text", text=result)]
 
     raise ValueError(f"Tool not found: {name}")

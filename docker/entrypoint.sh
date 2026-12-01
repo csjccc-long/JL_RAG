@@ -346,4 +346,18 @@ if [[ "${ENABLE_TASKEXECUTOR}" -eq 1 ]]; then
     fi
 fi
 
+# Agent data hub maintenance clock. Settings live in /ragflow/conf/datahub.env
+# (DH_TENANT_ID, optional DH_TICK_SECS) so the tenant is not baked into the image.
+# The scheduler itself records every run in dh_job_run, which makes "hourly"
+# checkable instead of aspirational.
+if [[ -f /ragflow/conf/datahub.env ]]; then
+    # shellcheck disable=SC1091
+    source /ragflow/conf/datahub.env
+fi
+if [[ -n "${DH_TENANT_ID:-}" ]]; then
+    echo "Starting data hub scheduler for tenant ${DH_TENANT_ID}..."
+    nohup python tools/scripts/datahub_scheduler.py --tenant-id "${DH_TENANT_ID}" >>/tmp/datahub-scheduler.log 2>&1 &
+fi
+
 wait
+

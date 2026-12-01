@@ -564,6 +564,34 @@ class DataBaseModel(BaseModel):
         database = DB
 
 
+DATAHUB_COLUMN_MIGRATIONS = (
+    ("dh_metric", "aliases", "LONGTEXT NULL"),
+    ("dh_query_log", "question", "LONGTEXT NULL"),
+)
+
+
+def migrate_datahub_columns():
+    """Add columns that create_table(safe=True) will never add to existing tables.
+
+    Peewee only creates missing tables, so a field added to DhMetric/DhQueryLog in a
+    later release silently never reaches a database that already has the table. The
+    check is idempotent and runs on every boot; a failure is logged rather than
+    raised so a partial upgrade still starts and can be repaired by re-running.
+    """
+    for table, column, ddl in DATAHUB_COLUMN_MIGRATIONS:
+        try:
+            exists = DB.execute_sql(
+                "SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = %s AND column_name = %s",
+                (table, column),
+            ).fetchone()
+            if exists:
+                continue
+            DB.execute_sql(f"ALTER TABLE `{table}` ADD COLUMN `{column}` {ddl}")
+            logging.info("data hub migration: added %s.%s", table, column)
+        except Exception as ex:  # noqa: BLE001 - never block startup on a data-hub column
+            logging.exception("data hub migration failed for %s.%s: %s", table, column, ex)
+
+
 @DB.connection_context()
 @DB.lock("init_database_tables", 60)
 def init_database_tables(alter_fields=[]):
@@ -589,6 +617,7 @@ def init_database_tables(alter_fields=[]):
         logging.error(f"create tables failed: {create_failed_list}")
         raise Exception(f"create tables failed: {create_failed_list}")
     migrate_db()
+    migrate_datahub_columns()
 
 
 def fill_db_model_object(model_object, human_model_dict):
@@ -1362,6 +1391,422 @@ class TenantModelGroupMapping(DataBaseModel):
         primary_key = CompositeKey("group_id", "provider_id", "instance_id", "model_id")
 
 
+class DhConnection(DataBaseModel):
+    """Read-only SQL endpoint the data hub may describe and query.
+
+    Credentials live in secret_ref as an RSA ciphertext produced by api/utils/crypt.py,
+    never in plaintext, and are never echoed back by the API.
+    """
+
+    id = CharField(max_length=32, primary_key=True)
+    tenant_id = CharField(max_length=32, null=False, index=True)
+    name = CharField(max_length=128, null=False)
+    db_type = CharField(max_length=32, null=False, default="mysql", index=True)
+    host = CharField(max_length=255, null=False)
+    port = IntegerField(null=False, default=3306)
+    db_name = CharField(max_length=128, null=False)
+    username = CharField(max_length=128, null=True)
+    secret_ref = CharField(max_length=1024, null=True, help_text="RSA ciphertext of the password")
+    read_only = IntegerField(null=False, default=1)
+    max_rows = IntegerField(null=False, default=5000)
+    query_timeout_secs = IntegerField(null=False, default=15)
+    status = CharField(max_length=16, null=False, default="ACTIVE", index=True)
+    last_tested_at = DateTimeField(null=True)
+    last_test_ok = IntegerField(null=False, default=0)
+    last_error = TextField(null=True)
+    created_by = CharField(max_length=32, null=True, index=True)
+
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        db_table = "dh_connection"
+        indexes = ((("tenant_id", "name"), True),)
+
+
+class DhAsset(DataBaseModel):
+    """One governed data surface an agent may reach: a table, a view, a docset or an API.
+
+    physical_ref is the stable identity used for idempotent re-registration, e.g.
+    erp.orders for a SQL table or kb:<knowledgebase id> for a document set.
+    """
+
+    id = CharField(max_length=32, primary_key=True)
+    tenant_id = CharField(max_length=32, null=False, index=True)
+    name = CharField(max_length=128, null=False, index=True)
+    asset_type = CharField(max_length=16, null=False, index=True, help_text="TABLE/VIEW/DOCSET/API")
+    source_type = CharField(max_length=32, null=False, index=True, help_text="MYSQL/KNOWLEDGEBASE/...")
+    connection_id = CharField(max_length=32, null=True, index=True)
+    physical_ref = CharField(max_length=512, null=False, help_text="erp.orders / kb:<kb_id>")
+    description = TextField(null=True)
+    domain = CharField(max_length=64, null=True, index=True)
+    owner_user_id = CharField(max_length=64, null=True, index=True)
+    space_ids = ListField(null=False, default=list, help_text="ERP space ids allowed to see this asset")
+    tags = ListField(null=False, default=list)
+    sensitivity = IntegerField(null=False, default=0, index=True)
+    status = CharField(max_length=16, null=False, default="ACTIVE", index=True)
+    version = IntegerField(null=False, default=1)
+    column_count = IntegerField(null=False, default=0)
+    last_synced_at = DateTimeField(null=True)
+    created_by = CharField(max_length=32, null=True, index=True)
+
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        db_table = "dh_asset"
+        indexes = ((("tenant_id", "physical_ref"), True),)
+
+
+class DhAssetVersion(DataBaseModel):
+    """Append-only schema snapshot of one asset.
+
+    A new row is written only when the schema fingerprint changes, so dh_asset.version
+    and the row count of this table always agree, and a metric definition can be traced
+    back to the exact column set it was compiled against.
+    """
+
+    id = CharField(max_length=32, primary_key=True)
+    asset_id = CharField(max_length=32, null=False, index=True)
+    version = IntegerField(null=False, default=1, index=True)
+    fingerprint = CharField(max_length=64, null=False, index=True)
+    schema_json = JSONField(null=False, default=dict)
+    ddl_text = TextField(null=True)
+    change_note = CharField(max_length=255, null=True)
+    created_by = CharField(max_length=32, null=True, index=True)
+
+    class Meta:
+        db_table = "dh_asset_version"
+        indexes = ((("asset_id", "version"), True),)
+
+
+class DhAssetColumn(DataBaseModel):
+    """Column-level metadata for one schema version, including sensitivity marking."""
+
+    id = CharField(max_length=32, primary_key=True)
+    asset_id = CharField(max_length=32, null=False, index=True)
+    version = IntegerField(null=False, default=1, index=True)
+    column_name = CharField(max_length=128, null=False, index=True)
+    data_type = CharField(max_length=128, null=True)
+    column_comment = CharField(max_length=512, null=True)
+    is_pk = IntegerField(null=False, default=0)
+    is_nullable = IntegerField(null=False, default=1)
+    is_sensitive = IntegerField(null=False, default=0, index=True)
+    ordinal = IntegerField(null=False, default=0)
+    sample_values = ListField(null=False, default=list)
+
+    class Meta:
+        db_table = "dh_asset_column"
+        indexes = ((("asset_id", "version", "column_name"), True),)
+
+
+class DhAssetStat(DataBaseModel):
+    """Freshness and size snapshot of one asset, refreshed by the P3 governance jobs.
+
+    Kept out of dh_asset so that a profile refresh never bumps the schema version and
+    never invalidates a compiled metric.
+    """
+
+    id = CharField(max_length=32, primary_key=True)
+    tenant_id = CharField(max_length=32, null=False, index=True)
+    asset_id = CharField(max_length=32, null=False, index=True)
+    row_count = BigIntegerField(null=False, default=0)
+    column_count = IntegerField(null=False, default=0)
+    last_data_at = DateTimeField(null=True, help_text="Max value of the asset time column")
+    sampled_at = DateTimeField(null=True)
+    profile_json = JSONField(null=False, default=dict, help_text="Per-column null rate / distinct count")
+    status = CharField(max_length=16, null=False, default="OK", index=True)
+
+    class Meta:
+        db_table = "dh_asset_stat"
+        indexes = ((("tenant_id", "asset_id"), True),)
+
+
+class DhSemanticModel(DataBaseModel):
+    """Semantic view over exactly one physical asset: grain, key, time column, filters.
+
+    The semantic layer is deliberately per-asset: a metric joins semantic models, it
+    never carries its own copy of table metadata.
+    """
+
+    id = CharField(max_length=32, primary_key=True)
+    tenant_id = CharField(max_length=32, null=False, index=True)
+    asset_id = CharField(max_length=32, null=False, index=True)
+    name = CharField(max_length=128, null=False)
+    grain = CharField(max_length=64, null=True, help_text="One row per ... (documentation only)")
+    primary_key = CharField(max_length=128, null=True)
+    time_column = CharField(max_length=64, null=True)
+    default_filter = TextField(null=True, help_text="SQL predicate always applied, e.g. is_deleted = 0")
+    status = CharField(max_length=16, null=False, default="ACTIVE", index=True)
+    version = IntegerField(null=False, default=1)
+    created_by = CharField(max_length=32, null=True, index=True)
+
+    class Meta:
+        db_table = "dh_semantic_model"
+        indexes = ((("tenant_id", "asset_id"), True),)
+
+
+class DhMetric(DataBaseModel):
+    """A governed business metric: the only thing agents are allowed to query by name."""
+
+    id = CharField(max_length=32, primary_key=True)
+    tenant_id = CharField(max_length=32, null=False, index=True)
+    code = CharField(max_length=64, null=False, index=True)
+    name = CharField(max_length=128, null=False)
+    description = TextField(null=True)
+    domain = CharField(max_length=64, null=True, index=True)
+    metric_type = CharField(max_length=16, null=False, default="SIMPLE", help_text="SIMPLE/DERIVED/RATIO")
+    unit = CharField(max_length=32, null=True)
+    status = CharField(max_length=16, null=False, default="DRAFT", index=True)
+    current_version = IntegerField(null=False, default=0)
+    sensitivity = IntegerField(null=False, default=0, index=True)
+    owner_user_id = CharField(max_length=64, null=True, index=True)
+    space_ids = ListField(null=False, default=list, help_text="ERP space ids allowed to see this metric")
+    row_level_condition = JSONField(
+        null=False,
+        default=list,
+        help_text='Row predicates bound to the caller context, e.g. [{"column": "o.dept_id", "source": "space_dept"}]',
+    )
+    tags = ListField(null=False, default=list)
+    aliases = ListField(null=False, default=list, help_text="Spoken names the router matches, e.g. 采购总额")
+    created_by = CharField(max_length=32, null=True, index=True)
+
+    class Meta:
+        db_table = "dh_metric"
+        indexes = ((("tenant_id", "code"), True),)
+
+
+class DhMetricVersion(DataBaseModel):
+    """Append-only metric definition. A published version is never updated in place."""
+
+    id = CharField(max_length=32, primary_key=True)
+    tenant_id = CharField(max_length=32, null=False, index=True)
+    metric_id = CharField(max_length=32, null=False, index=True)
+    version = IntegerField(null=False, default=1)
+    definition_json = JSONField(null=False, default=dict, help_text="measures / filters / dimensions")
+    sql_template = TextField(null=False, help_text="SELECT ... with /*WHERE*/ and /*GROUP*/ markers")
+    grain = CharField(max_length=64, null=True, help_text="month/day/none")
+    dimension_json = ListField(null=False, default=list, help_text="Whitelisted group-by dimensions")
+    status = CharField(max_length=16, null=False, default="DRAFT", index=True)
+    validation_json = JSONField(null=False, default=dict)
+    note = CharField(max_length=255, null=True)
+    created_by = CharField(max_length=32, null=True, index=True)
+
+    class Meta:
+        db_table = "dh_metric_version"
+        indexes = ((("metric_id", "version"), True),)
+
+
+class DhMetricBinding(DataBaseModel):
+    """Which asset a metric version reads, and how it joins the other assets."""
+
+    id = CharField(max_length=32, primary_key=True)
+    tenant_id = CharField(max_length=32, null=False, index=True)
+    metric_id = CharField(max_length=32, null=False, index=True)
+    version = IntegerField(null=False, default=1)
+    asset_id = CharField(max_length=32, null=False, index=True)
+    role = CharField(max_length=16, null=False, default="FACT", help_text="FACT/DIM")
+    alias = CharField(max_length=32, null=True, help_text="SQL alias used by the measure expressions, e.g. o")
+    join_condition = TextField(null=True)
+    created_by = CharField(max_length=32, null=True, index=True)
+
+    class Meta:
+        db_table = "dh_metric_binding"
+        indexes = ((("metric_id", "version", "asset_id"), True),)
+
+
+class DhMetricReconcile(DataBaseModel):
+    """Monthly reconciliation of one metric version against the ERP report.
+
+    A metric may be published as ACTIVE, but the acceptance rule of the plan is that
+    three consecutive months reconcile to zero, so the gate is read from this table.
+    """
+
+    id = CharField(max_length=32, primary_key=True)
+    tenant_id = CharField(max_length=32, null=False, index=True)
+    metric_id = CharField(max_length=32, null=False, index=True)
+    version = IntegerField(null=False, default=1)
+    period = CharField(max_length=16, null=False, index=True, help_text="YYYY-MM")
+    expected_value = TextField(null=True)
+    actual_value = TextField(null=True)
+    diff = TextField(null=True)
+    tolerance = IntegerField(null=False, default=0, help_text="Allowed absolute difference in basis points")
+    status = CharField(max_length=16, null=False, default="PENDING", index=True, help_text="PASS/FAIL/PENDING")
+    note = CharField(max_length=255, null=True)
+    created_by = CharField(max_length=32, null=True, index=True)
+
+    class Meta:
+        db_table = "dh_metric_reconcile"
+        indexes = ((("metric_id", "version", "period"), True),)
+
+
+class DhLineageEdge(DataBaseModel):
+    """Directed lineage edge: asset/column/docset -> asset/metric/tool.
+
+    ref strings reuse dh_asset.physical_ref for assets and dh_metric.code for metrics so
+    the graph can be joined to the catalog without a second id space.
+    """
+
+    id = CharField(max_length=32, primary_key=True)
+    tenant_id = CharField(max_length=32, null=False, index=True)
+    from_type = CharField(max_length=16, null=False, index=True, help_text="ASSET/COLUMN/METRIC/DOCSET/TOOL")
+    from_ref = CharField(max_length=512, null=False, index=True)
+    to_type = CharField(max_length=16, null=False, index=True)
+    to_ref = CharField(max_length=512, null=False, index=True)
+    edge_type = CharField(max_length=32, null=False, default="DERIVES", index=True)
+    source = CharField(max_length=16, null=False, default="AUTO", help_text="AUTO/MANUAL/SQL_PARSE")
+    confidence = IntegerField(null=False, default=100)
+    evidence = TextField(null=True)
+
+    class Meta:
+        db_table = "dh_lineage_edge"
+        indexes = ((("tenant_id", "from_ref", "to_ref", "edge_type"), True),)
+
+
+class DhQualityRule(DataBaseModel):
+    """Declarative quality check bound to one asset (and optionally one column)."""
+
+    id = CharField(max_length=32, primary_key=True)
+    tenant_id = CharField(max_length=32, null=False, index=True)
+    name = CharField(max_length=128, null=False)
+    asset_id = CharField(max_length=32, null=False, index=True)
+    column_name = CharField(max_length=128, null=True)
+    rule_type = CharField(max_length=32, null=False, index=True, help_text="NOT_NULL/UNIQUE/RANGE/ENUM/REGEX/FRESHNESS/ROW_COUNT")
+    params_json = JSONField(null=False, default=dict)
+    severity = CharField(max_length=16, null=False, default="WARN", help_text="WARN/BLOCK")
+    status = CharField(max_length=16, null=False, default="ACTIVE", index=True)
+    created_by = CharField(max_length=32, null=True, index=True)
+
+    class Meta:
+        db_table = "dh_quality_rule"
+        indexes = ((("tenant_id", "asset_id", "rule_type", "column_name"), True),)
+
+
+class DhQualityResult(DataBaseModel):
+    """One execution of one quality rule; append-only history."""
+
+    id = CharField(max_length=32, primary_key=True)
+    tenant_id = CharField(max_length=32, null=False, index=True)
+    run_id = CharField(max_length=32, null=False, index=True)
+    rule_id = CharField(max_length=32, null=False, index=True)
+    asset_id = CharField(max_length=32, null=False, index=True)
+    status = CharField(max_length=16, null=False, default="PASS", index=True)
+    observed = TextField(null=True)
+    expected = TextField(null=True)
+    message = TextField(null=True)
+    duration_ms = IntegerField(null=False, default=0)
+    checked_at = DateTimeField(null=True)
+
+    class Meta:
+        db_table = "dh_quality_result"
+        indexes = ((("rule_id", "checked_at"), False),)
+
+
+class DhEvalCase(DataBaseModel):
+    """One badcase in the P3 evaluation set: question + the answer shape it must produce."""
+
+    id = CharField(max_length=32, primary_key=True)
+    tenant_id = CharField(max_length=32, null=False, index=True)
+    name = CharField(max_length=128, null=False)
+    question = TextField(null=False)
+    expected_metric_code = CharField(max_length=64, null=True, index=True)
+    expected_asset_ref = CharField(max_length=512, null=True)
+    expected_columns = ListField(null=False, default=list)
+    expected_min_rows = IntegerField(null=False, default=0)
+    must_not_contain = ListField(null=False, default=list)
+    status = CharField(max_length=16, null=False, default="ACTIVE", index=True)
+    tags = ListField(null=False, default=list)
+    created_by = CharField(max_length=32, null=True, index=True)
+
+    class Meta:
+        db_table = "dh_eval_case"
+        indexes = ((("tenant_id", "name"), True),)
+
+
+class DhEvalRun(DataBaseModel):
+    """Result of replaying one eval case against the live tools."""
+
+    id = CharField(max_length=32, primary_key=True)
+    tenant_id = CharField(max_length=32, null=False, index=True)
+    run_id = CharField(max_length=32, null=False, index=True)
+    case_id = CharField(max_length=32, null=False, index=True)
+    passed = IntegerField(null=False, default=0, index=True)
+    detail_json = JSONField(null=False, default=dict)
+    latency_ms = IntegerField(null=False, default=0)
+    trace_id = CharField(max_length=64, null=True, index=True)
+
+    class Meta:
+        db_table = "dh_eval_run"
+        indexes = ((("case_id", "run_id"), False),)
+
+
+class DhQueryLog(DataBaseModel):
+    """Every data-hub tool call, allowed or denied: the substrate of the cost report."""
+
+    id = CharField(max_length=32, primary_key=True)
+    tenant_id = CharField(max_length=32, null=False, index=True)
+    trace_id = CharField(max_length=64, null=True, index=True)
+    user_id = CharField(max_length=64, null=True, index=True)
+    dept_id = CharField(max_length=64, null=True, index=True)
+    space_ids = ListField(null=False, default=list)
+    tool = CharField(max_length=32, null=False, index=True, help_text="search_asset/query_metric/get_lineage")
+    target = CharField(max_length=512, null=True)
+    sql_text = TextField(null=True)
+    row_count = IntegerField(null=False, default=0)
+    denied = IntegerField(null=False, default=0, index=True)
+    latency_ms = IntegerField(null=False, default=0)
+    status = CharField(max_length=16, null=False, default="OK", index=True)
+    error_message = TextField(null=True)
+    question = TextField(null=True, help_text="The user question that triggered the call, when the caller knows it")
+
+    class Meta:
+        db_table = "dh_query_log"
+        indexes = ((("tenant_id", "tool", "create_date"), False),)
+
+
+class DhSpaceMap(DataBaseModel):
+    """Maps an ERP space id to the department id its row-level rules must match.
+
+    The router accepts space:dept-<id> as a fallback convention, but real org
+    trees do not always fit a prefix, so the mapping is data, not code.
+    """
+
+    id = CharField(max_length=32, primary_key=True)
+    tenant_id = CharField(max_length=32, null=False, index=True)
+    space_id = CharField(max_length=128, null=False, index=True)
+    dept_id = CharField(max_length=64, null=False, help_text="Value compared with the row-level column")
+    name = CharField(max_length=128, null=True)
+    enabled = IntegerField(null=False, default=1, index=True)
+    note = CharField(max_length=255, null=True)
+
+    class Meta:
+        db_table = "dh_space_map"
+        indexes = ((("tenant_id", "space_id"), True),)
+
+
+class DhJobRun(DataBaseModel):
+    """One execution of a scheduled data-hub maintenance job.
+
+    The scheduler runs outside RAGFlow (a Windows scheduled task calling docker
+    exec), so this ledger is the only proof of when a job last ran and whether it
+    succeeded; without it "quality runs hourly" is a claim nobody can verify.
+    """
+
+    id = CharField(max_length=32, primary_key=True)
+    tenant_id = CharField(max_length=32, null=False, index=True)
+    job = CharField(max_length=64, null=False, index=True, help_text="quality/freshness/lineage/profile/all")
+    status = CharField(max_length=16, null=False, default="RUNNING", index=True)
+    detail_json = JSONField(null=False, default=dict)
+    error_message = TextField(null=True)
+    started_at = DateTimeField(null=True)
+    finished_at = DateTimeField(null=True)
+    created_by = CharField(max_length=32, null=True)
+
+    class Meta:
+        db_table = "dh_job_run"
+        indexes = ((("tenant_id", "job", "create_date"), False),)
+
+
 def alter_db_add_column(migrator, table_name, column_name, column_type):
     try:
         migrate(migrator.add_column(table_name, column_name, column_type))
@@ -1728,6 +2173,7 @@ def migrate_db():
     alter_db_add_column(migrator, "file_commit_item", "content_after_location", CharField(max_length=512, null=True))
     alter_db_add_column(migrator, "file_commit_item", "slug_kwd", CharField(max_length=512, null=True, index=True))
     alter_db_add_column(migrator, "file_commit_item", "page_type_kwd", CharField(max_length=32, null=True, index=True))
+    alter_db_add_column(migrator, "dh_metric", "row_level_condition", JSONField(null=False, default=list))
     alter_db_drop_index(migrator, "tenant_langfuse", "idx_tenant_langfuse_secret_key")
     alter_db_drop_index(migrator, "tenant_langfuse", "idx_tenant_langfuse_public_key")
     alter_db_drop_index(migrator, "tenant_langfuse", "idx_tenant_langfuse_host")

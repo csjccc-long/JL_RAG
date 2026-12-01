@@ -104,6 +104,11 @@ export enum Routes {
   DataSetSetting = '/configuration',
   DataSetSettingNext = '/setting',
   DataflowResult = '/dataflow-result',
+  DataHub = '/datahub',
+  DataHubMetrics = '/datahub/metrics',
+  DataHubLineage = '/datahub/lineage',
+  DataHubQuality = '/datahub/quality',
+  DataHubOperations = '/datahub/operations',
   Admin = '/admin',
   AdminServices = `${Admin}/services`,
   AdminUserManagement = `${Admin}/users`,
@@ -263,6 +268,26 @@ const routeConfigOptions = [
       {
         path: Routes.Agents,
         Component: () => import('@/pages/agents'),
+      },
+      {
+        path: Routes.DataHub,
+        Component: () => import('@/pages/datahub'),
+      },
+      {
+        path: Routes.DataHubMetrics,
+        Component: () => import('@/pages/datahub/metrics'),
+      },
+      {
+        path: Routes.DataHubLineage,
+        Component: () => import('@/pages/datahub/lineage'),
+      },
+      {
+        path: Routes.DataHubQuality,
+        Component: () => import('@/pages/datahub/quality'),
+      },
+      {
+        path: Routes.DataHubOperations,
+        Component: () => import('@/pages/datahub/operations'),
       },
       {
         path: Routes.AgentTeam,
