@@ -6,6 +6,10 @@
 /src/.umi-production/*
 /src/.umi-test
 /dist
+/dist.bak
+
+# 演示数据抓取时的原始 API 响应，仅本地留存；运行时读取 src/demo/fixtures.json
+/src/demo/raw
 .swc
 
 *storybook.log

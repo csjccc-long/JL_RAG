@@ -199,7 +199,11 @@ export const useFetchNextKnowledgeListByPage = () => {
   const debouncedSearchString = useDebounce(searchString, { wait: 500 });
   const { filterValue, handleFilterSubmit } = useHandleFilterSubmit();
 
-  const { data, isFetching: loading } = useQuery<IDatasetListResult>({
+  const {
+    data,
+    isFetching: loading,
+    refetch,
+  } = useQuery<IDatasetListResult>({
     queryKey: [
       KnowledgeApiAction.FetchKnowledgeListByPage,
       {
@@ -240,6 +244,7 @@ export const useFetchNextKnowledgeListByPage = () => {
     pagination: { ...pagination, total: data?.total_datasets },
     setPagination,
     loading,
+    refetch,
     filterValue,
     handleFilterSubmit,
   };

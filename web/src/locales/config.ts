@@ -126,7 +126,7 @@ const resources = {
 const updateDocumentLocale = (lng: string) => {
   document.documentElement.lang = lng;
   document.documentElement.dir = 'ltr';
-  dayjs.locale(lng === 'zh' ? 'zh-cn' : lng);
+  dayjs.locale(lng.toLowerCase().startsWith('zh') ? 'zh-cn' : lng);
 };
 
 i18n
