@@ -1,11 +1,11 @@
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router';
 
 import {
   default as StaggeredMenu,
   type StaggeredMenuItem,
 } from '@/components/staggered-menu/staggered-menu';
+import { useHomeAwareNavigate } from '@/layouts/components/home-petal-transition';
 import { Routes } from '@/routes';
 
 const MenuPresentation: Record<
@@ -20,7 +20,7 @@ const MenuPresentation: Record<
 
 export function HomeQuickAccess() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
+  const navigate = useHomeAwareNavigate();
 
   const options = useMemo(
     () => [

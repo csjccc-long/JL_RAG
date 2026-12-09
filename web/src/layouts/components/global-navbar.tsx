@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link, useLocation } from 'react-router';
+import { useHomeAwareNavigate } from './home-petal-transition';
 
 import { LucideHouse, LucideMenu } from 'lucide-react';
 
@@ -122,7 +123,7 @@ type DesktopNavbarProps = {
 
 export function DesktopNavbar({ effects = true }: DesktopNavbarProps) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
+  const navigateWithTransition = useHomeAwareNavigate();
   const activePath = useActivePath();
   const items = useMemo(() => buildNavItems(t), [t]);
   const activeIndex = menuItems.findIndex(({ path }) => path === activePath);
@@ -143,7 +144,7 @@ export function DesktopNavbar({ effects = true }: DesktopNavbarProps) {
       return;
     }
     event.preventDefault();
-    navigate(item.href);
+    navigateWithTransition(item.href);
   };
 
   return (

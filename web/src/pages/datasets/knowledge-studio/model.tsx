@@ -15,6 +15,7 @@ export interface Camera3D {
   eye: number;
   yaw: number;
   project: (x: number, y: number, z: number) => Point;
+  unprojectFloor: (sx: number, sy: number) => { x: number; z: number } | null;
   depthAt: (z: number) => number;
 }
 
@@ -60,6 +61,20 @@ export const createCamera = (options: {
         y:
           options.originY -
           (options.focal * ((y - options.eye) * cos + forward * sin)) / depth,
+      };
+    },
+    unprojectFloor: (sx, sy) => {
+      const u = (sx - options.originX) / options.focal;
+      const v = (options.originY - sy) / options.focal;
+      const denom = sin - v * cos;
+      if (Math.abs(denom) < 1e-4) return null;
+      const forward = (options.eye * (cos + v * sin)) / denom;
+      const depth = options.eye * sin + forward * cos;
+      if (depth <= 0.6) return null;
+      const right = u * depth;
+      return {
+        x: right * cosYaw + forward * sinYaw,
+        z: -right * sinYaw + forward * cosYaw,
       };
     },
   };
@@ -328,39 +343,69 @@ const TONE_COLORS: Record<
 const FACE_LIGHT = 'rgba(255,255,255,0.62)';
 const FACE_DARK = 'rgba(24,24,20,0.14)';
 
-function CabinetFront({ quad }: { quad: Point[] }) {
+function CabinetFront({ quad, tone }: { quad: Point[]; tone: Tone }) {
+  const colors = TONE_COLORS[tone];
   const width = span(quad[0], quad[1]);
   const height = span(quad[0], quad[3]);
-  const doorQuad = quadInset(quad, 0.085, 0.075);
-  const panelQuad = quadInset(quad, 0.11, 0.11);
-  const doorRadius = faceRadius(doorQuad, 0.16);
-  const panelRadius = faceRadius(panelQuad, 0.14);
-  const count = clamp(Math.round(height / 4.6), 9, 30);
-  const louverWidth = Math.max(1, height / count / 2.4);
-  const handleWidth = clamp(width * 0.028, 2.2, 4.4);
-  const ledRadius = clamp(width * 0.018, 1.1, 2.4);
+  const doorQuad = quadInset(quad, 0.08, 0.068);
+  const panelQuad = quadInset(quad, 0.115, 0.105);
+  const doorRadius = faceRadius(doorQuad, 0.15);
+  const panelRadius = faceRadius(panelQuad, 0.13);
+  const count = clamp(Math.round(height / 4.8), 8, 26);
+  const louverWidth = Math.max(0.95, height / count / 2.6);
+  const handleWidth = clamp(width * 0.032, 2.0, 4.2);
+  const ledRadius = clamp(width * 0.02, 1.1, 2.3);
+  const midSplit = Math.floor(count * 0.54);
+
+  const badgeQuad = [
+    quadPoint(quad, 0.56, 0.878),
+    quadPoint(quad, 0.84, 0.878),
+    quadPoint(quad, 0.84, 0.916),
+    quadPoint(quad, 0.56, 0.916),
+  ];
+
+  const handleTop = quadPoint(quad, 0.895, 0.65);
+  const handleBot = quadPoint(quad, 0.895, 0.35);
 
   return (
     <g>
-      <path d={roundedPolygonPath(doorQuad, doorRadius)} fill="var(--ks-rack-door)" />
+      <path d={roundedPolygonPath(doorQuad, doorRadius)} fill={colors.door} />
       <path
         d={roundedPolygonPath(doorQuad, doorRadius)}
         fill="none"
         stroke={FACE_DARK}
-        strokeWidth={Math.max(0.8, width * 0.014)}
+        strokeWidth={Math.max(0.85, width * 0.015)}
       />
       <path
         d={roundedPolygonPath(panelQuad, panelRadius)}
         fill="none"
-        stroke="rgba(255,255,255,0.5)"
-        strokeWidth="1"
+        stroke="rgba(255,255,255,0.46)"
+        strokeWidth="0.95"
       />
+      {/* Precision upper & lower louvered rack bays with subtle metallic crossbar */}
       {Array.from({ length: count }, (_, index) => {
-        const v = 0.1 + ((index + 0.5) * 0.8) / count;
-        const from = quadPoint(quad, 0.1, v);
-        const to = quadPoint(quad, 0.9, v);
-        const gloss = quadPoint(quad, 0.1, v - 0.012);
-        const glossTo = quadPoint(quad, 0.9, v - 0.012);
+        if (index === midSplit) {
+          const vMid = 0.105 + ((index + 0.5) * 0.72) / count;
+          const b1 = quadPoint(quad, 0.11, vMid);
+          const b2 = quadPoint(quad, 0.86, vMid);
+          return (
+            <line
+              key={'bar-' + index}
+              x1={b1.x}
+              y1={b1.y}
+              x2={b2.x}
+              y2={b2.y}
+              stroke="rgba(255,255,255,0.45)"
+              strokeWidth={Math.max(1.1, louverWidth * 0.9)}
+              strokeLinecap="round"
+            />
+          );
+        }
+        const v = 0.105 + ((index + 0.5) * 0.72) / count;
+        const from = quadPoint(quad, 0.125, v);
+        const to = quadPoint(quad, 0.845, v);
+        const gloss = quadPoint(quad, 0.125, v - 0.011);
+        const glossTo = quadPoint(quad, 0.845, v - 0.011);
         return (
           <g key={index}>
             <line
@@ -368,7 +413,7 @@ function CabinetFront({ quad }: { quad: Point[] }) {
               y1={from.y}
               x2={to.x}
               y2={to.y}
-              stroke="var(--ks-rack-louver)"
+              stroke={colors.louver}
               strokeWidth={louverWidth}
               strokeLinecap="round"
             />
@@ -377,124 +422,195 @@ function CabinetFront({ quad }: { quad: Point[] }) {
               y1={gloss.y}
               x2={glossTo.x}
               y2={glossTo.y}
-              stroke="rgba(255,255,255,0.36)"
-              strokeWidth={Math.max(0.6, louverWidth * 0.5)}
+              stroke="rgba(255,255,255,0.34)"
+              strokeWidth={Math.max(0.55, louverWidth * 0.45)}
               strokeLinecap="round"
             />
           </g>
         );
       })}
+      {/* Recessed nameplate slot */}
+      <polygon
+        points={quadPolygon(badgeQuad)}
+        fill="rgba(0,0,0,0.12)"
+        stroke="rgba(255,255,255,0.28)"
+        strokeWidth="0.6"
+      />
+      {/* Vertical anodized handle with shadow & specular edge */}
       <line
-        x1={quadPoint(quad, 0.9, 0.34).x}
-        y1={quadPoint(quad, 0.9, 0.34).y}
-        x2={quadPoint(quad, 0.9, 0.66).x}
-        y2={quadPoint(quad, 0.9, 0.66).y}
+        x1={handleBot.x + 1.2}
+        y1={handleBot.y + 0.8}
+        x2={handleTop.x + 1.2}
+        y2={handleTop.y + 0.8}
+        stroke="rgba(0,0,0,0.18)"
+        strokeWidth={handleWidth}
+        strokeLinecap="round"
+      />
+      <line
+        x1={handleBot.x}
+        y1={handleBot.y}
+        x2={handleTop.x}
+        y2={handleTop.y}
         stroke="var(--ks-rack-handle)"
         strokeWidth={handleWidth}
         strokeLinecap="round"
       />
       <line
-        x1={quadPoint(quad, 0.9, 0.34).x - 1}
-        y1={quadPoint(quad, 0.9, 0.34).y}
-        x2={quadPoint(quad, 0.9, 0.66).x - 1}
-        y2={quadPoint(quad, 0.9, 0.66).y}
-        stroke="rgba(255,255,255,0.55)"
-        strokeWidth={Math.max(0.5, handleWidth * 0.3)}
+        x1={handleBot.x - 0.8}
+        y1={handleBot.y}
+        x2={handleTop.x - 0.8}
+        y2={handleTop.y}
+        stroke="rgba(255,255,255,0.58)"
+        strokeWidth={Math.max(0.55, handleWidth * 0.32)}
         strokeLinecap="round"
       />
+      {/* Dual status LEDs (active emerald + subtle secondary indicator) */}
       <circle
-        cx={quadPoint(quad, 0.13, 0.9).x}
-        cy={quadPoint(quad, 0.13, 0.9).y}
+        cx={quadPoint(quad, 0.16, 0.896).x}
+        cy={quadPoint(quad, 0.16, 0.896).y}
+        r={ledRadius * 1.9}
+        fill="var(--ks-led)"
+        opacity="0.22"
+      />
+      <circle
+        cx={quadPoint(quad, 0.16, 0.896).x}
+        cy={quadPoint(quad, 0.16, 0.896).y}
         r={ledRadius}
         fill="var(--ks-led)"
       />
       <circle
-        cx={quadPoint(quad, 0.19, 0.9).x}
-        cy={quadPoint(quad, 0.19, 0.9).y}
+        cx={quadPoint(quad, 0.245, 0.896).x}
+        cy={quadPoint(quad, 0.245, 0.896).y}
         r={ledRadius * 0.78}
-        fill="var(--ks-rack-handle)"
+        fill={tone === 'yellow' ? 'var(--ks-yellow-louver)' : 'var(--ks-led-warm)'}
+        opacity="0.72"
+      />
+      {/* Heavy recessed plinth & floor ambient occlusion strip */}
+      <polygon
+        points={quadPolygon([
+          quad[0],
+          quad[1],
+          quadPoint(quad, 1, 0.048),
+          quadPoint(quad, 0, 0.048),
+        ])}
+        fill="rgba(0,0,0,0.18)"
+      />
+    </g>
+  );
+}
+
+function TopDetail({ quad, kind, tone }: { quad: Point[]; kind: BoxModel['kind']; tone: Tone }) {
+  const colors = TONE_COLORS[tone];
+  const inset = quadInset(quad, kind === 'cabinet' ? 0.14 : 0.12, kind === 'cabinet' ? 0.12 : 0.13);
+  const rad = faceRadius(inset, 0.16);
+  const ventCount = kind === 'cabinet' ? 4 : 3;
+
+  return (
+    <g>
+      <path
+        d={roundedPolygonPath(inset, rad)}
+        fill="none"
+        stroke={colors.edge}
+        strokeWidth="0.9"
+        opacity="0.6"
+      />
+      <path
+        d={roundedPolygonPath(quadInset(quad, 0.16, 0.15), rad * 0.8)}
+        fill="none"
+        stroke="rgba(255,255,255,0.42)"
+        strokeWidth="0.75"
+      />
+      {Array.from({ length: ventCount }, (_, i) => {
+        const v = 0.62 + (i * 0.18) / Math.max(1, ventCount - 1);
+        const a = quadPoint(quad, 0.22, v);
+        const b = quadPoint(quad, 0.78, v);
+        return (
+          <line
+            key={'tv-' + i}
+            x1={a.x}
+            y1={a.y}
+            x2={b.x}
+            y2={b.y}
+            stroke={colors.louver}
+            strokeWidth={kind === 'cabinet' ? 0.95 : 1.15}
+            strokeLinecap="round"
+            opacity="0.52"
+          />
+        );
+      })}
+    </g>
+  );
+}
+
+function SideDetail({ quad, tone }: { quad: Point[]; tone: Tone }) {
+  const colors = TONE_COLORS[tone];
+  const seamBot = quadPoint(quad, 0.5, 0.07);
+  const seamTop = quadPoint(quad, 0.5, 0.93);
+  return (
+    <g opacity="0.45">
+      <line
+        x1={seamBot.x}
+        y1={seamBot.y}
+        x2={seamTop.x}
+        y2={seamTop.y}
+        stroke={colors.edge}
+        strokeWidth="0.85"
       />
       <polygon
         points={quadPolygon([
           quad[0],
           quad[1],
-          quadPoint(quad, 1, 0.035),
-          quadPoint(quad, 0, 0.035),
+          quadPoint(quad, 1, 0.048),
+          quadPoint(quad, 0, 0.048),
         ])}
-        fill="rgba(0,0,0,0.1)"
+        fill="rgba(0,0,0,0.22)"
       />
     </g>
   );
 }
 
 function UnitFront({ quad, tone }: { quad: Point[]; tone: Tone }) {
+  const colors = TONE_COLORS[tone];
   const width = span(quad[0], quad[1]);
-  const frame = quadInset(quad, 0.072, 0.098);
-  const inner = quadInset(quad, 0.11, 0.15);
-  const ledRadius = clamp(width * 0.012, 1, 2);
-
-  if (tone === 'coral') {
-    const panel = quadInset(quad, 0.145, 0.225);
-    const frameRadius = faceRadius(frame, 0.14);
-    const panelRadius = faceRadius(panel, 0.12);
-    return (
-      <g>
-        <path d={roundedPolygonPath(frame, frameRadius)} fill="var(--ks-coral-door)" />
-        <path
-          d={roundedPolygonPath(frame, frameRadius)}
-          fill="none"
-          stroke={FACE_DARK}
-          strokeWidth={Math.max(0.8, width * 0.01)}
-        />
-        <path d={roundedPolygonPath(panel, panelRadius)} fill="var(--ks-coral-front)" />
-        <path
-          d={roundedPolygonPath(panel, panelRadius)}
-          fill="none"
-          stroke={FACE_LIGHT}
-          strokeWidth="1.4"
-        />
-        <path
-          d={roundedPolygonPath(panel, panelRadius)}
-          fill="none"
-          stroke="rgba(0,0,0,0.14)"
-          strokeWidth={Math.max(1, width * 0.012)}
-        />
-        <circle
-          cx={quadPoint(quad, 0.11, 0.82).x}
-          cy={quadPoint(quad, 0.11, 0.82).y}
-          r={ledRadius}
-          fill="var(--ks-led)"
-        />
-      </g>
-    );
-  }
+  const frame = quadInset(quad, 0.068, 0.088);
+  const inner = quadInset(quad, 0.108, 0.138);
+  const ledRadius = clamp(width * 0.015, 1.2, 2.3);
 
   const grill = [
-    quadPoint(quad, 0.1, 0.15),
-    quadPoint(quad, 0.4, 0.15),
-    quadPoint(quad, 0.4, 0.48),
-    quadPoint(quad, 0.1, 0.48),
+    quadPoint(quad, 0.115, 0.155),
+    quadPoint(quad, 0.44, 0.155),
+    quadPoint(quad, 0.44, 0.49),
+    quadPoint(quad, 0.115, 0.49),
   ];
-  const columns = Math.max(8, Math.round(span(grill[0], grill[1]) / 3));
-  const rows = Math.max(4, Math.round(span(grill[0], grill[3]) / 3));
+  const columns = Math.max(8, Math.round(span(grill[0], grill[1]) / 3.2));
+  const rows = Math.max(5, Math.round(span(grill[0], grill[3]) / 3.2));
+  const statusBarA = quadPoint(quad, 0.52, 0.815);
+  const statusBarB = quadPoint(quad, 0.84, 0.815);
+  const statusBarFill = quadPoint(quad, 0.72, 0.815);
 
   return (
     <g>
-      <path d={roundedPolygonPath(frame, faceRadius(frame, 0.13))} fill="var(--ks-rack-door)" />
+      <path d={roundedPolygonPath(frame, faceRadius(frame, 0.14))} fill={colors.door} />
       <path
-        d={roundedPolygonPath(frame, faceRadius(frame, 0.13))}
+        d={roundedPolygonPath(frame, faceRadius(frame, 0.14))}
         fill="none"
         stroke={FACE_DARK}
-        strokeWidth={Math.max(0.7, width * 0.008)}
+        strokeWidth={Math.max(0.75, width * 0.009)}
       />
-      <path d={roundedPolygonPath(inner, faceRadius(inner, 0.12))} fill="var(--ks-rack-front)" />
+      <path d={roundedPolygonPath(inner, faceRadius(inner, 0.12))} fill={colors.front} />
       <path
         d={roundedPolygonPath(inner, faceRadius(inner, 0.12))}
         fill="none"
         stroke={FACE_LIGHT}
         strokeWidth="1.2"
       />
-      <polygon points={quadPolygon(grill)} fill="var(--ks-unit-grill)" />
+      {/* Precision micro-perforated intake grill with recessed bezel */}
+      <polygon
+        points={quadPolygon(grill)}
+        fill="var(--ks-unit-grill)"
+        stroke="rgba(0,0,0,0.22)"
+        strokeWidth="0.9"
+      />
       {Array.from({ length: columns }, (_, index) => {
         const u = index / (columns - 1);
         const from = quadPoint(grill, u, 0);
@@ -527,17 +643,85 @@ function UnitFront({ quad, tone }: { quad: Point[]; tone: Tone }) {
           />
         );
       })}
+      {/* Right-hand hot-swap drive bays */}
+      {[0.24, 0.36, 0.48, 0.62].map((v, idx) => {
+        const a = quadPoint(quad, 0.52, v);
+        const b = quadPoint(quad, 0.85, v);
+        const gA = quadPoint(quad, 0.52, v - 0.012);
+        const gB = quadPoint(quad, 0.85, v - 0.012);
+        return (
+          <g key={'bay-' + idx}>
+            <line
+              x1={a.x}
+              y1={a.y}
+              x2={b.x}
+              y2={b.y}
+              stroke={colors.louver}
+              strokeWidth="1.3"
+              strokeLinecap="round"
+            />
+            <line
+              x1={gA.x}
+              y1={gA.y}
+              x2={gB.x}
+              y2={gB.y}
+              stroke="rgba(255,255,255,0.34)"
+              strokeWidth="0.7"
+              strokeLinecap="round"
+            />
+          </g>
+        );
+      })}
+      {/* Mini OLED telemetry strip */}
+      <line
+        x1={statusBarA.x}
+        y1={statusBarA.y}
+        x2={statusBarB.x}
+        y2={statusBarB.y}
+        stroke="rgba(0,0,0,0.16)"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+      <line
+        x1={statusBarA.x}
+        y1={statusBarA.y}
+        x2={statusBarFill.x}
+        y2={statusBarFill.y}
+        stroke="var(--ks-led)"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        opacity="0.82"
+      />
+      {/* Dual status LEDs */}
       <circle
-        cx={quadPoint(quad, 0.1, 0.82).x}
-        cy={quadPoint(quad, 0.1, 0.82).y}
+        cx={quadPoint(quad, 0.125, 0.815).x}
+        cy={quadPoint(quad, 0.125, 0.815).y}
+        r={ledRadius * 2.0}
+        fill="var(--ks-led)"
+        opacity="0.22"
+      />
+      <circle
+        cx={quadPoint(quad, 0.125, 0.815).x}
+        cy={quadPoint(quad, 0.125, 0.815).y}
         r={ledRadius}
         fill="var(--ks-led)"
       />
       <circle
-        cx={quadPoint(quad, 0.15, 0.82).x}
-        cy={quadPoint(quad, 0.1, 0.82).y}
-        r={ledRadius * 0.7}
-        fill="var(--ks-rack-handle)"
+        cx={quadPoint(quad, 0.185, 0.815).x}
+        cy={quadPoint(quad, 0.185, 0.815).y}
+        r={ledRadius * 0.72}
+        fill="var(--ks-led-warm)"
+        opacity="0.78"
+      />
+      {/* Base plinth occlusion */}
+      <polygon
+        points={quadPolygon([
+          quad[0],
+          quad[1],
+          quadPoint(quad, 1, 0.045),
+          quadPoint(quad, 0, 0.045),
+        ])}
+        fill="rgba(0,0,0,0.14)"
       />
     </g>
   );
@@ -606,7 +790,7 @@ export function BoxSurface({
 
   const detail: ReactNode =
     box.kind === 'cabinet' && front ? (
-      <CabinetFront quad={front.quad} />
+      <CabinetFront quad={front.quad} tone={box.tone} />
     ) : box.kind === 'unit' && front ? (
       <UnitFront quad={front.quad} tone={box.tone} />
     ) : null;
@@ -620,17 +804,23 @@ export function BoxSurface({
       </defs>
       <g clipPath={'url(#' + hullId + ')'}>
       {top ? renderSolid(top, colors.top, shades.top) : null}
+      {top ? <TopDetail quad={top.quad} kind={box.kind} tone={box.tone} /> : null}
       {top ? (
         <line
           x1={top.quad[0].x}
           y1={top.quad[0].y}
           x2={top.quad[1].x}
           y2={top.quad[1].y}
-          stroke="rgba(255,255,255,0.72)"
-          strokeWidth="1.4"
+          stroke="rgba(255,255,255,0.78)"
+          strokeWidth="1.45"
         />
       ) : null}
-      {sides.map((face) => renderSolid(face, colors.side, shades.side))}
+      {sides.map((face) => (
+        <g key={face.id}>
+          {renderSolid(face, colors.side, shades.side)}
+          <SideDetail quad={face.quad} tone={box.tone} />
+        </g>
+      ))}
       {front ? renderSolid(front, colors.front, shades.face) : null}
       {top ? renderBevel(top, 0, 1, shell * 1.8, '#3d3d38', 0.18) : null}
       {front ? renderBevel(front, 3, 2, shell * 1.3, '#ffffff', 0.22) : null}

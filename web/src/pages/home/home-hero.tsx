@@ -8,6 +8,7 @@ import {
   useTransform,
 } from 'framer-motion';
 
+import { HomeBee } from './home-bee';
 import { HomeFlowerO } from './home-flower-o';
 import './home-hero.css';
 
@@ -296,6 +297,7 @@ export function HomeHero() {
       <div className="home-hero__layer home-hero__layer--ink" aria-hidden="true">
         {baseName(true)}
       </div>
+      <HomeBee />
       <InkSplash onOpen={() => setStarted(true)} />
     </div>
   );

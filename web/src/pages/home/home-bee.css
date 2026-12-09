@@ -1,0 +1,48 @@
+/* Full-stage overlay inside .home-hero (z-index: 30, strictly above both the
+   base headline/flower layer and the ink outline layer). While resting in its
+   corner, it shares the hero's radial spotlight mask; once the 3-second hover
+   triggers flight, the mask is lifted so the insect flies freely over all text
+   and across the camera lens for the occlusion wipe transition. */
+
+.home-bee {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.38s ease;
+}
+
+.home-bee--masked {
+  -webkit-mask-image: radial-gradient(
+    circle var(--hero-spot-r, 0px) at var(--hero-spot-x, -999px) var(--hero-spot-y, -999px),
+    #000 calc(var(--hero-spot-r, 0px) + 1px),
+    transparent calc(var(--hero-spot-r, 0px) + 2px)
+  );
+  mask-image: radial-gradient(
+    circle var(--hero-spot-r, 0px) at var(--hero-spot-x, -999px) var(--hero-spot-y, -999px),
+    #000 calc(var(--hero-spot-r, 0px) + 1px),
+    transparent calc(var(--hero-spot-r, 0px) + 2px)
+  );
+}
+
+.home-bee--vanished {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.32s ease,
+    visibility 0s linear 0.32s;
+}
+
+.home-bee__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+@media (max-width: 1023px) {
+  .home-bee {
+    display: none;
+  }
+}

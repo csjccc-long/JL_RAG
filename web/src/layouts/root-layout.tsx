@@ -2,6 +2,7 @@ import { Outlet, useLocation } from 'react-router';
 import { cn } from '@/lib/utils';
 import { Routes } from '@/routes';
 import { Header } from './components/header';
+import { HomePetalTransition } from './components/home-petal-transition';
 
 export function RootLayoutContainer({ children }: React.PropsWithChildren) {
   const { pathname } = useLocation();
@@ -21,6 +22,7 @@ export function RootLayoutContainer({ children }: React.PropsWithChildren) {
       />
 
       <main className="size-full min-w-0 overflow-hidden">{children}</main>
+      <HomePetalTransition />
     </div>
   );
 }

@@ -5,8 +5,9 @@
   --ks-hall-wall: #e3e3df;
   --ks-hall-floor: #d7d7d4;
   --ks-hall-floor-far: #cdcdca;
-  --ks-hall-floor-near: #dededb;
-  --ks-hall-line: rgba(255, 255, 255, 0.95);
+  --ks-hall-floor-near: #e0e0dc;
+  --ks-hall-floor-sheen: #ffffff;
+  --ks-hall-line: rgba(255, 255, 255, 0.92);
   --ks-hall-baseboard: rgba(0, 0, 0, 0.1);
   --ks-hall-haze: #dedede;
   --ks-hall-vignette: #9a9a96;
@@ -46,6 +47,7 @@
   --ks-led: #7bb98a;
   --ks-led-warm: #e8a13a;
   --ks-tag-bg: rgba(255, 255, 255, 0.98);
+  --ks-tag-border: rgba(35, 35, 31, 0.08);
   --ks-tag-text: #23231f;
   --ks-tag-shadow: rgba(44, 44, 40, 0.24);
   --ks-thumb-1: #f5f7f1;
@@ -79,29 +81,30 @@
   --ks-hall-wall: #141416;
   --ks-hall-floor: #101012;
   --ks-hall-floor-far: #0c0c0e;
-  --ks-hall-floor-near: #141416;
-  --ks-hall-line: rgba(255, 255, 255, 0.07);
+  --ks-hall-floor-near: #151518;
+  --ks-hall-floor-sheen: #a8b4c8;
+  --ks-hall-line: rgba(255, 255, 255, 0.075);
   --ks-hall-baseboard: rgba(0, 0, 0, 0.45);
   --ks-hall-haze: #131315;
   --ks-hall-vignette: #000000;
-  --ks-rack-front: #3a3a3e;
-  --ks-rack-side: #2a2a2e;
-  --ks-rack-top: #46464a;
-  --ks-rack-door: #343438;
-  --ks-rack-shade: #2b2b2f;
-  --ks-rack-louver: rgba(255, 255, 255, 0.16);
-  --ks-rack-vent: rgba(255, 255, 255, 0.16);
-  --ks-rack-handle: rgba(255, 255, 255, 0.3);
-  --ks-rack-edge: rgba(0, 0, 0, 0.5);
+  --ks-rack-front: #ecece8;
+  --ks-rack-side: #bcbcb6;
+  --ks-rack-top: #f7f7f4;
+  --ks-rack-door: #e0e0db;
+  --ks-rack-shade: #c8c8c2;
+  --ks-rack-louver: rgba(32, 32, 30, 0.42);
+  --ks-rack-vent: rgba(48, 48, 44, 0.34);
+  --ks-rack-handle: rgba(26, 26, 24, 0.56);
+  --ks-rack-edge: rgba(40, 40, 38, 0.28);
   --ks-rack-contact: #0b0b0d;
-  --ks-yellow-front: #d6d548;
-  --ks-yellow-side: #b5b436;
-  --ks-yellow-top: #e4e36a;
-  --ks-yellow-door: #cfce3f;
-  --ks-yellow-shade: #b7b62f;
-  --ks-yellow-louver: rgba(40, 40, 0, 0.32);
-  --ks-yellow-vent: rgba(40, 40, 0, 0.3);
-  --ks-yellow-edge: rgba(0, 0, 0, 0.32);
+  --ks-yellow-front: #eceb38;
+  --ks-yellow-side: #d0cf24;
+  --ks-yellow-top: #f7f662;
+  --ks-yellow-door: #e4e330;
+  --ks-yellow-shade: #c7c61b;
+  --ks-yellow-louver: rgba(68, 64, 0, 0.44);
+  --ks-yellow-vent: rgba(68, 64, 0, 0.4);
+  --ks-yellow-edge: rgba(74, 70, 0, 0.34);
   --ks-coral-front: #cf7264;
   --ks-coral-side: #ad5c50;
   --ks-coral-top: #df8c7e;
@@ -119,7 +122,8 @@
   --ks-shadow: rgba(0, 0, 0, 0.58);
   --ks-led: #6ad07f;
   --ks-led-warm: #f0b455;
-  --ks-tag-bg: rgba(38, 40, 44, 0.97);
+  --ks-tag-bg: rgba(38, 40, 46, 0.96);
+  --ks-tag-border: rgba(255, 255, 255, 0.12);
   --ks-tag-text: #f2f3f0;
   --ks-tag-shadow: rgba(0, 0, 0, 0.55);
   --ks-thumb-1: #26282c;
@@ -295,6 +299,16 @@
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.ks-hall__petals {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
 .ks-scene {
