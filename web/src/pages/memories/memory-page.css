@@ -1,0 +1,220 @@
+/* Memories page: pure obsidian stage for the 3D geometric triangle brain */
+
+.mem-stage {
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(
+      62% 58% at 50% 48%,
+      rgba(56, 36, 98, 0.14) 0%,
+      rgba(24, 16, 40, 0.08) 46%,
+      rgba(2, 2, 5, 0) 76%
+    ),
+    #020205;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.mem-stage__header {
+  position: relative;
+  z-index: 10;
+}
+
+.mem-stage__content {
+  position: relative;
+  z-index: 10;
+}
+
+.mem-stage__footer {
+  position: relative;
+  z-index: 10;
+}
+
+.mem-stage__empty {
+  max-width: 340px !important;
+  padding: 28px 32px !important;
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(6, 7, 12, 0.24);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  transition:
+    border-color 0.25s ease,
+    background-color 0.25s ease;
+}
+
+.mem-stage__empty:hover {
+  border-color: rgba(255, 216, 77, 0.45);
+  background: rgba(10, 11, 18, 0.42);
+}
+
+.mem-stage__toggle {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(10, 10, 16, 0.68);
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  cursor: pointer;
+  transition:
+    border-color 0.25s ease,
+    background-color 0.25s ease,
+    color 0.25s ease,
+    transform 0.2s ease;
+}
+
+.mem-stage__toggle:hover {
+  border-color: rgba(255, 216, 77, 0.55);
+  background: rgba(18, 16, 28, 0.86);
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+.mem-stage__toggle[data-scattered='true'] {
+  border-color: rgba(192, 132, 252, 0.55);
+  box-shadow: 0 0 20px -6px rgba(168, 85, 247, 0.55);
+}
+
+.mem-stage__tuner {
+  position: absolute;
+  left: 20px;
+  bottom: 20px;
+  z-index: 25;
+  width: 272px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 9, 15, 0.8);
+  color: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 12px;
+}
+
+.mem-stage__tuner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mem-stage__tuner-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.mem-stage__tuner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mem-stage__tuner-icon,
+.mem-stage__tuner-close {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.78);
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.mem-stage__tuner-icon:hover,
+.mem-stage__tuner-close:hover {
+  border-color: rgba(255, 216, 77, 0.5);
+  color: #ffffff;
+}
+
+.mem-stage__tuner-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mem-stage__tuner-label {
+  display: flex;
+  justify-content: space-between;
+  color: rgba(255, 255, 255, 0.74);
+  font-size: 11px;
+}
+
+.mem-stage__tuner-row input[type='range'] {
+  width: 100%;
+  accent-color: #ffd836;
+  cursor: pointer;
+}
+
+.mem-stage__tuner-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.mem-stage__tuner-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.mem-stage__tuner-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 216, 77, 0.45);
+  background: rgba(255, 216, 77, 0.12);
+  color: #ffe270;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.mem-stage__tuner-copy:hover {
+  background: rgba(255, 216, 77, 0.22);
+  color: #ffffff;
+}
+
+.mem-stage__tuner-pill {
+  position: absolute;
+  left: 20px;
+  bottom: 20px;
+  z-index: 25;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(10, 10, 16, 0.68);
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 12px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  cursor: pointer;
+}
+
+.mem-stage__tuner-pill:hover {
+  border-color: rgba(255, 216, 77, 0.55);
+  color: #ffffff;
+}
