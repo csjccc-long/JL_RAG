@@ -153,7 +153,7 @@ export default function MemoryList() {
 
         {list?.data?.memory_list?.length || searchString ? (
           <>
-            <header className="mem-stage__header mb-4 min-w-0 px-5 pt-8">
+            <header className="mem-stage__header mb-4 min-w-0 px-5">
               <ListFilterBar
                 icon={<BrainLogo className="size-[1.1em] shrink-0" />}
                 title={t("memory")}
@@ -215,7 +215,7 @@ export default function MemoryList() {
             )}
           </>
         ) : (
-          <div className="mem-stage__content flex flex-1 items-center justify-center px-5">
+          <div className="mem-stage__content mem-stage__content--solo flex flex-1 items-center justify-center px-5">
             <EmptyAppCard
               showIcon
               size="large"
@@ -226,11 +226,13 @@ export default function MemoryList() {
           </div>
         )}
 
-        {viewPanelOpen ? (
-          <aside
-            className="mem-stage__tuner"
-            onWheel={(e) => e.stopPropagation()}
-          >
+        {import.meta.env.DEV && (
+          <>
+            {viewPanelOpen ? (
+              <aside
+                className="mem-stage__tuner"
+                onWheel={(e) => e.stopPropagation()}
+              >
             <div className="mem-stage__tuner-head">
               <span className="mem-stage__tuner-title">
                 <SlidersHorizontal className="size-3.5 text-amber-300" />
@@ -388,16 +390,18 @@ export default function MemoryList() {
           </button>
         )}
 
-        <button
-          type="button"
-          className="mem-stage__toggle"
-          data-scattered={isScattered ? "true" : "false"}
-          onClick={toggleScatter}
-          title={isScattered ? "聚合几何大脑" : "散开几何碎片"}
-        >
-          <Sparkles className="size-3.5 text-amber-300" />
-          <span>{isScattered ? "聚合大脑" : "散开碎片"}</span>
-        </button>
+            <button
+              type="button"
+              className="mem-stage__toggle"
+              data-scattered={isScattered ? "true" : "false"}
+              onClick={toggleScatter}
+              title={isScattered ? "聚合几何大脑" : "散开几何碎片"}
+            >
+              <Sparkles className="size-3.5 text-amber-300" />
+              <span>{isScattered ? "聚合大脑" : "散开碎片"}</span>
+            </button>
+          </>
+        )}
       </article>
       {/* {openCreateModal && (
         <RenameDialog
