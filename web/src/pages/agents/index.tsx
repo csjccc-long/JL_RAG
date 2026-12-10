@@ -22,6 +22,8 @@ import { useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
 import { AgentCard } from './agent-card';
+import { AgentDragonfly } from './agent-dragonfly';
+import { AgentWaterIntro } from './agent-water-intro';
 import { CompilationTemplateCard } from './compilation-template-card';
 import { CreateAgentDialog } from './create-agent-dialog';
 import { useCreateAgentOrPipeline } from './hooks/use-create-agent';
@@ -200,12 +202,14 @@ export default function Agents() {
               <LiquidTrail />
             </div>
 
-            <footer className="mt-4 px-5 pb-5">
-              <RAGFlowPagination
-                {...pick(pagination, 'current', 'pageSize')}
-                total={pagination.total}
-                onChange={handlePageChange}
-              />
+            <footer className="relative z-[26] mt-4 px-5 pb-5">
+              <div className="inline-flex items-center rounded-xl border border-border-default/60 bg-bg-base/88 px-4 py-2 shadow-sm backdrop-blur-md">
+                <RAGFlowPagination
+                  {...pick(pagination, 'current', 'pageSize')}
+                  total={pagination.total}
+                  onChange={handlePageChange}
+                />
+              </div>
             </footer>
           </>
         ) : searchString ? (
@@ -268,6 +272,9 @@ export default function Agents() {
           </div>
         )}
       </article>
+
+      <AgentWaterIntro />
+      <AgentDragonfly />
 
       {agentRenameVisible && (
         <RenameDialog

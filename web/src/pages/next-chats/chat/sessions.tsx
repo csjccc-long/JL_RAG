@@ -173,18 +173,18 @@ export function Sessions({ handleConversationCardClick }: SessionProps) {
 
   if (!visible) {
     return (
-      <div className="p-5">
+      <div className="w-14 shrink-0 rounded-2xl border border-border-default/60 bg-bg-base/85 shadow-[0_1px_3px_rgba(0,0,0,0.03)] backdrop-blur-sm flex flex-col items-center pt-3">
         <Button
-          variant="transparent"
+          variant="ghost"
           size="icon-sm"
-          className="border-0"
+          className="h-9 w-9 rounded-xl hover:bg-bg-card/80"
           onClick={switchVisible}
           data-testid="chat-detail-sessions-open"
         >
           <RAGFlowAvatar
             avatar={data.icon}
             name={data.name}
-            className="size-8 cursor-pointer"
+            className="size-7 cursor-pointer"
           />
         </Button>
       </div>
@@ -193,85 +193,95 @@ export function Sessions({ handleConversationCardClick }: SessionProps) {
 
   return (
     <aside
-      className="p-5 w-[296px] flex flex-col"
+      className="w-[264px] shrink-0 rounded-2xl border border-border-default/60 bg-bg-base/85 shadow-[0_1px_3px_rgba(0,0,0,0.03)] backdrop-blur-sm overflow-hidden flex flex-col"
       role="complementary"
       data-testid="chat-detail-sessions"
     >
-      <header className="flex items-center text-base justify-between gap-4">
-        <div className="flex gap-3 items-center min-w-0">
+      <header className="mx-2.5 mt-2.5 h-12 shrink-0 rounded-xl bg-bg-card/45 border border-border-default/40 px-3 flex items-center justify-between gap-2">
+        <div className="flex gap-2.5 items-center min-w-0">
           <RAGFlowAvatar
             avatar={data.icon}
             name={data.name}
-            className="size-8"
+            className="size-7 shrink-0"
           />
 
-          <span className="flex-1 truncate">{data.name}</span>
+          <span className="flex-1 truncate text-sm font-medium tracking-tight text-text-primary">
+            {data.name}
+          </span>
         </div>
 
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              onClick={showEmbedModal}
-              size="icon-xs"
-              data-testid="chat-detail-embed-open"
-            >
-              <LucideSend />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>{t('common.embedIntoSite')}</TooltipContent>
-        </Tooltip>
+        <div className="flex items-center gap-0.5 shrink-0">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                onClick={showEmbedModal}
+                size="icon-xs"
+                className="h-7 w-7 rounded-lg text-text-secondary hover:text-text-primary hover:bg-bg-card/80"
+                data-testid="chat-detail-embed-open"
+              >
+                <LucideSend className="size-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{t('common.embedIntoSite')}</TooltipContent>
+          </Tooltip>
 
-        <EmbedDialog
-          visible={embedVisible}
-          hideModal={hideEmbedModal}
-          token={id!}
-          from={SharedFrom.Chat}
-          beta={beta}
-          isAgent={false}
-        />
+          <EmbedDialog
+            visible={embedVisible}
+            hideModal={hideEmbedModal}
+            token={id!}
+            from={SharedFrom.Chat}
+            beta={beta}
+            isAgent={false}
+          />
 
-        <Button
-          variant="transparent"
-          size="icon-sm"
-          className="border-0 ml-auto"
-          onClick={switchVisible}
-          data-testid="chat-detail-sessions-close"
-        >
-          <LucidePanelLeftClose />
-        </Button>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="h-7 w-7 rounded-lg text-text-secondary hover:text-text-primary hover:bg-bg-card/80"
+            onClick={switchVisible}
+            data-testid="chat-detail-sessions-close"
+          >
+            <LucidePanelLeftClose className="size-4" />
+          </Button>
+        </div>
       </header>
 
-      <div className="flex justify-between items-center mb-4 pt-10">
-        <div className="flex items-center gap-3">
-          <span className="text-base font-bold">{t('chat.conversations')}</span>
+      <div className="flex justify-between items-center px-4 pt-4 pb-2.5">
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-medium uppercase tracking-wider text-text-secondary">
+            {t('chat.conversations')}
+          </span>
           <data
-            className="text-text-secondary text-xs"
+            className="rounded-full bg-bg-card px-1.5 py-0.5 text-[11px] leading-none text-text-secondary tabular-nums"
             value={conversationList.length}
           >
             {conversationList.length}
           </data>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1">
           {selectionMode ? (
             // Exit selection mode
             <Button
               variant="ghost"
               size="icon-xs"
+              className="h-7 w-7 rounded-lg text-text-secondary hover:text-text-primary"
               onClick={exitSelectionMode}
               data-testid="chat-detail-session-selection-exit"
             >
-              <LucideUndo2 size={16} />
+              <LucideUndo2 className="size-3.5" />
             </Button>
           ) : (
             // New conversation
             <Button
               variant="ghost"
               size="icon-xs"
+              className="h-7 w-7 rounded-lg text-text-secondary hover:text-text-primary hover:bg-bg-card/80"
               onClick={addTemporaryConversation}
               data-testid="chat-detail-session-new"
             >
-              <LucidePlus className="h-4 w-4" />
+              <LucidePlus className="size-4" />
             </Button>
           )}
 
@@ -292,15 +302,17 @@ export function Sessions({ handleConversationCardClick }: SessionProps) {
               <Button
                 variant="delete"
                 size="icon-xs"
+                className="h-7 w-7 rounded-lg"
                 data-testid="chat-detail-session-batch-delete"
               >
-                <LucideTrash2 />
+                <LucideTrash2 className="size-3.5" />
               </Button>
             </ConfirmDeleteDialog>
           ) : (
             <Button
               variant="ghost"
               size="icon-xs"
+              className="h-7 w-7 rounded-lg text-text-secondary hover:text-text-primary hover:bg-bg-card/80"
               onClick={selectionMode ? toggleSelectAll : toggleSelectionMode}
               data-testid={
                 selectionMode
@@ -308,32 +320,37 @@ export function Sessions({ handleConversationCardClick }: SessionProps) {
                   : 'chat-detail-session-selection-enable'
               }
             >
-              {selectionMode ? <LucideListChecks /> : <LucideCopyX />}
+              {selectionMode ? (
+                <LucideListChecks className="size-3.5" />
+              ) : (
+                <LucideCopyX className="size-3.5" />
+              )}
             </Button>
           )}
         </div>
       </div>
 
-      <div className="pb-4" role="search">
+      <div className="px-3 pb-3" role="search">
         <SearchInput
           onChange={handleInputChange}
           value={searchString}
+          className="h-8 rounded-lg bg-bg-card/50 border-border-default/60 text-xs"
           data-testid="chat-detail-session-search"
         ></SearchInput>
       </div>
 
-      <div className="flex-1 overflow-auto">
+      <div className="flex-1 overflow-auto px-2.5 pb-4 scrollbar-auto">
         {selectionMode ? (
-          <ul className="space-y-2" role="listbox" aria-multiselectable>
+          <ul className="space-y-1" role="listbox" aria-multiselectable>
             {conversationList.map((x) => (
               <li
                 key={x.id}
-                className="py-2"
+                className="rounded-lg px-2.5 py-2 hover:bg-bg-card/60 transition-colors"
                 role="option"
                 aria-selected={selectedIds.has(x.id)}
                 data-session-id={x.id}
               >
-                <label className="flex items-center gap-2">
+                <label className="flex items-center gap-2.5 cursor-pointer text-[13.5px] text-text-primary">
                   <Checkbox
                     checked={selectedIds.has(x.id)}
                     onCheckedChange={() => toggleSelection(x.id)}
@@ -348,19 +365,21 @@ export function Sessions({ handleConversationCardClick }: SessionProps) {
           </ul>
         ) : (
           <nav aria-label={t('chat.conversations')}>
-            <ul className="space-y-2">
+            <ul className="space-y-0.5">
               {conversationList.map((x) => (
                 <li
                   key={x.id}
                   className="
-                      group pr-3 flex items-center gap-1 rounded-lg
-                      aria-selected:bg-bg-card has-[>button:focus-visible]:bg-bg-card
+                      group pr-1.5 flex items-center gap-1 rounded-lg transition-colors duration-150
+                      text-text-secondary hover:text-text-primary hover:bg-bg-card/60
+                      aria-selected:bg-bg-card aria-selected:text-text-primary aria-selected:font-medium
+                      has-[>button:focus-visible]:bg-bg-card
                     "
                   aria-selected={conversationId === x.id}
                 >
                   <button
                     type="button"
-                    className="focus-visible:outline-none px-3 py-2 text-left flex-1 truncate"
+                    className="focus-visible:outline-none px-3 py-2 text-left text-[13.5px] leading-snug flex-1 truncate"
                     onClick={() => handleConversationCardClick(x.id, x.is_new)}
                     data-testid="chat-detail-session-item"
                     data-session-id={x.id}
@@ -368,15 +387,17 @@ export function Sessions({ handleConversationCardClick }: SessionProps) {
                     {x.name}
                   </button>
 
-                  <ConversationDropdown
-                    conversation={x}
-                    removeTemporaryConversation={removeTemporaryConversation}
-                  >
-                    <MoreButton
-                      data-testid="chat-detail-session-actions"
-                      data-session-id={x.id}
-                    ></MoreButton>
-                  </ConversationDropdown>
+                  <div className="opacity-0 group-hover:opacity-100 group-aria-selected:opacity-70 hover:!opacity-100 transition-opacity">
+                    <ConversationDropdown
+                      conversation={x}
+                      removeTemporaryConversation={removeTemporaryConversation}
+                    >
+                      <MoreButton
+                        data-testid="chat-detail-session-actions"
+                        data-session-id={x.id}
+                      ></MoreButton>
+                    </ConversationDropdown>
+                  </div>
                 </li>
               ))}
             </ul>

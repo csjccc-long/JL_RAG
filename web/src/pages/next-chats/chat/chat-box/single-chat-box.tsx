@@ -16,6 +16,8 @@ import { useCreateConversationBeforeUploadDocument } from '../../hooks/use-creat
 import { useSendMessage } from '../../hooks/use-send-chat-message';
 import { useMessageReferences } from '../../hooks/use-message-references';
 import { EmptyReference } from '../../utils';
+import { CollabTaskBar } from '../collab/collab-task-bar';
+import { useInChatCollabRunner } from '../collab/use-in-chat-collab-runner';
 import { useShowInternet } from '../use-show-internet';
 
 interface IProps {
@@ -32,6 +34,7 @@ export function SingleChatBox({ conversation }: IProps) {
     isUploading,
     handleInputChange,
     handlePressEnter,
+    submitNormalMessage,
     regenerateMessage,
     removeMessageById,
     handleUploadFile,
@@ -50,6 +53,16 @@ export function SingleChatBox({ conversation }: IProps) {
     useClickDrawer();
 
   const showInternet = useShowInternet();
+  const {
+    teams,
+    teamsLoading,
+    selectedTeam,
+    running: collabRunning,
+    handleSelectTeam,
+    handleChangeProcess,
+    handleStartCollaboration,
+    handleStopCollaboration,
+  } = useInChatCollabRunner();
 
   const messageReferences = useMessageReferences(
     messages,
@@ -80,12 +93,24 @@ export function SingleChatBox({ conversation }: IProps) {
   ]);
 
   return (
-    <section className="flex flex-col h-full gap-4">
+    <section className="flex flex-col h-full">
+      <CollabTaskBar
+        teams={teams}
+        teamsLoading={teamsLoading}
+        selectedTeam={selectedTeam}
+        running={collabRunning}
+        onSelectTeam={handleSelectTeam}
+        onChangeProcess={handleChangeProcess}
+        onStart={handleStartCollaboration}
+        onStop={handleStopCollaboration}
+        onFallbackToNormalChat={(q) => submitNormalMessage(q)}
+      />
+
       <div
         ref={messageContainerRef}
-        className="p-5 flex-1 overflow-auto min-h-0 scrollbar-auto"
+        className="flex-1 overflow-auto min-h-0 scrollbar-auto"
       >
-        <div className="w-full pr-5">
+        <div className="mx-auto w-full max-w-[780px] px-4 sm:px-6 pt-6 pb-8">
           {messages?.map((message, i) => (
             <MessageItem
               loading={
@@ -111,7 +136,7 @@ export function SingleChatBox({ conversation }: IProps) {
         <div ref={scrollRef} />
       </div>
 
-      <div className="p-5 pt-0">
+      <div className="shrink-0 mx-auto w-full max-w-[780px] px-4 sm:px-6 pt-2 pb-5">
         <NextMessageInput
           disabled={disabled}
           sendDisabled={sendDisabled}

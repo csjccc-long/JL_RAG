@@ -24,9 +24,17 @@ import { SavingButton } from './saving-button';
 import { useChatSettingSchema } from './use-chat-setting-schema';
 import { getWebSearchProvider } from '../web-search-api-key';
 
-type ChatSettingsProps = { hasSingleChatBox: boolean };
+type ChatSettingsProps = {
+  hasSingleChatBox: boolean;
+  visible?: boolean;
+  onToggle?: () => void;
+};
 
-export function ChatSettings({ hasSingleChatBox }: ChatSettingsProps) {
+export function ChatSettings({
+  hasSingleChatBox,
+  visible: controlledVisible,
+  onToggle,
+}: ChatSettingsProps) {
   const formSchema = useChatSettingSchema();
   const { data } = useFetchChat();
   const { updateChat, loading } = useUpdateChat();
@@ -34,8 +42,11 @@ export function ChatSettings({ hasSingleChatBox }: ChatSettingsProps) {
   const { id } = useParams();
   const { t } = useTranslation();
 
-  const { visible: settingVisible, switchVisible: switchSettingVisible } =
+  const { visible: internalVisible, switchVisible: switchInternalVisible } =
     useSetModalState(false);
+  const isControlled = controlledVisible !== undefined && onToggle !== undefined;
+  const settingVisible = isControlled ? controlledVisible : internalVisible;
+  const switchSettingVisible = isControlled ? onToggle : switchInternalVisible;
 
   type FormSchemaType = z.infer<typeof formSchema>;
 
@@ -150,8 +161,8 @@ export function ChatSettings({ hasSingleChatBox }: ChatSettingsProps) {
 
   return (
     <>
-      {settingVisible || (
-        <div className="p-5">
+      {!isControlled && !settingVisible && (
+        <div className="p-4">
           <Button
             onClick={switchSettingVisible}
             disabled={!hasSingleChatBox}
@@ -159,7 +170,7 @@ export function ChatSettings({ hasSingleChatBox }: ChatSettingsProps) {
             size="icon-sm"
             data-testid="chat-settings"
           >
-            <LucideSettings />
+            <LucideSettings className="size-4" />
           </Button>
         </div>
       )}
@@ -167,26 +178,27 @@ export function ChatSettings({ hasSingleChatBox }: ChatSettingsProps) {
       <section
         data-testid="chat-detail-settings"
         className={cn(
-          'transition-[width] ease-out duration-300 flex-shrink-0 flex flex-col overflow-hidden',
-          settingVisible ? 'w-[440px]' : 'w-0',
+          'transition-[width,opacity] ease-out duration-300 flex-shrink-0 flex flex-col overflow-hidden bg-bg-base/85 backdrop-blur-sm',
+          settingVisible
+            ? 'w-[400px] rounded-2xl border border-border-default/60 shadow-[0_1px_3px_rgba(0,0,0,0.03)] opacity-100'
+            : 'w-0 border-0 opacity-0',
         )}
       >
         {settingVisible && (
           <>
-            <div className="p-5 pb-2 flex justify-between items-center text-base">
-              {t('chat.chatSetting')}
+            <div className="mx-3 mt-2.5 h-12 px-3.5 rounded-xl bg-bg-card/45 border border-border-default/40 flex justify-between items-center shrink-0">
+              <span className="text-sm font-medium tracking-tight text-text-primary">
+                {t('chat.chatSetting')}
+              </span>
 
               <Button
-                variant="transparent"
+                variant="ghost"
                 size="icon-sm"
-                className="border-0"
+                className="text-text-secondary hover:text-text-primary"
                 onClick={switchSettingVisible}
                 data-testid="chat-detail-settings-close"
               >
-                <LucidePanelRightClose
-                  className="size-4 cursor-pointer"
-                  onClick={switchSettingVisible}
-                />
+                <LucidePanelRightClose className="size-4" />
               </Button>
             </div>
 
@@ -196,15 +208,16 @@ export function ChatSettings({ hasSingleChatBox }: ChatSettingsProps) {
                 className="flex-1 flex flex-col min-h-0"
               >
                 <ScrollArea viewportClassName="[&>div]:!block">
-                  <section className="p-5 space-y-6 overflow-auto flex-1 min-h-0">
+                  <section className="p-4 space-y-5 overflow-auto flex-1 min-h-0">
                     <ChatBasicSetting></ChatBasicSetting>
                     <ChatPromptEngine></ChatPromptEngine>
                   </section>
                 </ScrollArea>
 
-                <div className="p-5 pt-4 space-x-5 text-right">
+                <div className="mx-3 mb-3 px-3.5 py-2.5 rounded-xl bg-bg-card/45 border border-border-default/40 flex items-center justify-end gap-2.5 shrink-0">
                   <Button
                     variant={'outline'}
+                    size="sm"
                     onClick={switchSettingVisible}
                     data-testid="chat-detail-settings-cancel"
                   >

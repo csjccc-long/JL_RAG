@@ -104,7 +104,7 @@ export const AssistantGroupButton = ({
     <>
       <div
         className={cn(
-          'flex gap-1 transition-opacity',
+          'flex items-center gap-0.5 text-text-secondary transition-opacity duration-150',
           thumb ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
         )}
         role="toolbar"
@@ -210,7 +210,7 @@ export const UserGroupButton = ({
   const { t } = useTranslation();
 
   return (
-    <div className="flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+    <div className="flex items-center gap-0.5 text-text-secondary opacity-0 transition-opacity duration-150 group-hover:opacity-100">
       <CopyToClipboard
         text={content}
         className="border-0"

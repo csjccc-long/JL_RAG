@@ -124,47 +124,35 @@ const MessageItem = ({
             [styles.messageItemContentReverse]: item.role === MessageType.User,
           })}
         >
-          {visibleAvatar &&
-            (item.role === MessageType.User ? (
-              <RAGFlowAvatar
-                className="size-10"
-                avatar={avatar ?? "/logo.svg"}
-                isPerson
-                name={nickname}
-              />
-            ) : waiting ? (
-              <ThinkingAvatar size={40} className="text-accent-primary" />
-            ) : avatarDialog ? (
-              <RAGFlowAvatar
-                className="size-10"
-                avatar={avatarDialog}
-                isPerson
-              />
-            ) : (
-              <AgentAvatar seed={avatarSeed} size={40} />
-            ))}
+          {visibleAvatar && (
+            <div className="shrink-0 pt-0.5">
+              {item.role === MessageType.User ? (
+                <RAGFlowAvatar
+                  className="size-8"
+                  avatar={avatar ?? "/logo.svg"}
+                  isPerson
+                  name={nickname}
+                />
+              ) : waiting ? (
+                <ThinkingAvatar size={32} className="text-accent-primary" />
+              ) : avatarDialog ? (
+                <RAGFlowAvatar
+                  className="size-8"
+                  avatar={avatarDialog}
+                  isPerson
+                />
+              ) : (
+                <AgentAvatar seed={avatarSeed} size={32} />
+              )}
+            </div>
+          )}
 
-          <section className="flex min-w-0 gap-2 flex-1 flex-col">
-            {isAssistant ? (
-              index !== 0 && (
-                <AssistantGroupButton
-                  messageId={item.id}
-                  content={messageContent}
-                  prompt={item.prompt}
-                  showLikeButton={showLikeButton}
-                  audioBinary={item.audio_binary}
-                  showLoudspeaker={showLoudspeaker}
-                ></AssistantGroupButton>
-              )
-            ) : (
-              <UserGroupButton
-                content={messageContent}
-                messageId={item.id}
-                removeMessageById={removeMessageById}
-                regenerateMessage={regenerateMessage && handleRegenerateMessage}
-                sendLoading={sendLoading}
-              ></UserGroupButton>
+          <section
+            className={cn(
+              "flex min-w-0 flex-1 flex-col gap-2",
+              isUser ? "items-end" : "items-start",
             )}
+          >
             {/* Show message content if there's any text besides the download */}
             {(messageContent || sendLoading) && (
               <div
@@ -174,7 +162,9 @@ const MessageItem = ({
                       ? styles.messageTextDark
                       : styles.messageText
                     : styles.messageUserText,
-                  { "!bg-bg-card": !isAssistant },
+                  isAssistant
+                    ? "w-full text-[15px] leading-[1.72] text-text-primary"
+                    : "rounded-2xl rounded-tr-sm border border-border-default/60 bg-bg-card/90 px-4 py-2.5 text-[14.5px] leading-[1.65] text-text-primary shadow-[0_1px_2px_rgba(0,0,0,0.03)]",
                 )}
               >
                 {showThinking && (
@@ -185,7 +175,7 @@ const MessageItem = ({
                     glyphColor="rgb(var(--accent-primary))"
                     fontSize={13}
                     lingerAfterSettle={3}
-                    className="mb-1.5 text-text-secondary"
+                    className="mb-2 text-text-secondary"
                   />
                 )}
                 {waiting ? null : (
@@ -217,15 +207,39 @@ const MessageItem = ({
                 ></UploadedMessageFiles>
               )}
             {documentDownloadInfos.length > 0 && (
-              <div className="mt-3 space-y-3">
+              <div className="mt-2 w-full space-y-2.5">
                 {documentDownloadInfos.map((downloadInfo, index) => (
                   <div key={`${downloadInfo.filename}-${index}`}>
-                    {index > 0 && <div className="my-6 h-px bg-border" />}
+                    {index > 0 && <div className="my-4 h-px bg-border" />}
                     <DocumentDownloadButton downloadInfo={downloadInfo} />
                   </div>
                 ))}
               </div>
             )}
+            <div className={cn("pt-0.5", isUser ? "self-end" : "self-start")}>
+              {isAssistant ? (
+                index !== 0 && (
+                  <AssistantGroupButton
+                    messageId={item.id}
+                    content={messageContent}
+                    prompt={item.prompt}
+                    showLikeButton={showLikeButton}
+                    audioBinary={item.audio_binary}
+                    showLoudspeaker={showLoudspeaker}
+                  ></AssistantGroupButton>
+                )
+              ) : (
+                <UserGroupButton
+                  content={messageContent}
+                  messageId={item.id}
+                  removeMessageById={removeMessageById}
+                  regenerateMessage={
+                    regenerateMessage && handleRegenerateMessage
+                  }
+                  sendLoading={sendLoading}
+                ></UserGroupButton>
+              )}
+            </div>
           </section>
         </div>
       </section>

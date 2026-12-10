@@ -263,10 +263,11 @@ export function NextMessageInput({
       <form
         onSubmit={onSubmit}
         className="
-          group/composer relative flex w-full flex-col gap-2 rounded-3xl
-          border border-border-button bg-bg-component p-2.5 shadow-md
-          transition-all duration-300 outline-none
-          focus-within:border-accent-primary/60 focus-within:shadow-lg
+          group/composer relative flex w-full flex-col gap-2 rounded-2xl
+          border border-border-default/70 bg-bg-component/95 px-3.5 py-2.5
+          shadow-[0_2px_12px_rgba(0,0,0,0.04)] backdrop-blur-md
+          transition-all duration-200 outline-none
+          focus-within:border-text-secondary/40 focus-within:shadow-[0_4px_24px_rgba(0,0,0,0.08)]
         "
       >
         {resize === 'vertical' && (
@@ -313,8 +314,8 @@ export function NextMessageInput({
           onChange={onInputChange}
           placeholder={t('chat.messagePlaceholder')}
           className="
-            !min-h-[44px] max-h-[400px] w-full resize-none overflow-auto
-            border-0 bg-transparent px-1.5 py-1 text-base leading-relaxed md:text-base
+            !min-h-[42px] max-h-[360px] w-full resize-none overflow-auto
+            border-0 bg-transparent px-1 py-1 text-[15px] leading-relaxed md:text-[15px]
             !outline-none !shadow-none !ring-0 !ring-offset-0
             placeholder:text-text-disabled
           "

@@ -12,7 +12,7 @@ import notification from '@/utils/notification';
 import { trim } from 'lodash';
 import { useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useParams } from 'react-router';
+import { useParams } from 'react-router';
 import { v4 as uuid } from 'uuid';
 import { runChatCompletionStream } from '../chat-stream/run-stream';
 import {
@@ -21,10 +21,8 @@ import {
   useChatStreamStore,
   useIsChatStreaming,
 } from '../chat-stream/store';
-import {
-  buildAgentTeamUrl,
-  shouldRouteToAgentTeam,
-} from '@/utils/collaboration-intent';
+import { shouldRouteToAgentTeam } from '@/utils/collaboration-intent';
+import { useInChatCollabStore } from '../chat/collab/store';
 import { resolveResendOptions } from '../utils';
 import { useCreateConversationBeforeSendMessage } from './use-chat-url';
 import { useFindPrologueFromDialogList } from './use-select-conversation-list';
@@ -181,28 +179,20 @@ export const useSendMessage = () => {
     [conversationId, isStreaming, appendQuestion, sendMessage],
   );
 
-  const navigate = useNavigate();
-
   const { createConversationBeforeSendMessage } =
     useCreateConversationBeforeSendMessage();
 
-  const handlePressEnter = useCallback(
-    async ({
-      enableThinking,
-      enableInternet,
-    }: NextMessageInputOnPressEnterParameter) => {
-      if (trim(value) === '' || isStreaming) return;
+  const submitNormalMessage = useCallback(
+    async (
+      rawText: string,
+      {
+        enableThinking,
+        enableInternet,
+      }: NextMessageInputOnPressEnterParameter = {},
+    ) => {
+      if (trim(rawText) === '' || isStreaming) return;
 
-      // 任务明显需要多人分工（对比、调研、多个子问题……）时，不在单轮问答里
-      // 硬塞，而是带着任务跳到多智能体协作台，让团队去分发执行。
-      if (shouldRouteToAgentTeam(value)) {
-        navigate(buildAgentTeamUrl(value.trim()));
-        setValue('');
-        clearFiles();
-        return;
-      }
-
-      const data = await createConversationBeforeSendMessage(value);
+      const data = await createConversationBeforeSendMessage(rawText);
 
       if (data === undefined) {
         return;
@@ -225,19 +215,13 @@ export const useSendMessage = () => {
       const attachedFiles = files as IMessage['files'];
 
       const questionMessage: IMessage = {
-        content: value,
+        content: rawText,
         files: attachedFiles,
         id,
         role: MessageType.User,
         conversationId: targetConversationId,
       };
 
-      // A brand new conversation is persisted under a server-generated id, so
-      // the prologue seeded on the temporary id doesn't carry over. Seed the
-      // real session from the server's list (which holds just the prologue)
-      // BEFORE appending the question — hydrating afterwards would pass the
-      // authority check (not streaming yet) and wipe the question and
-      // placeholder that were just appended.
       if (currentMessages.length > 0) {
         hydrateFromServer(
           targetConversationId,
@@ -245,11 +229,6 @@ export const useSendMessage = () => {
         );
       }
 
-      // Route the question to the conversation it was asked in, not whichever
-      // is currently displayed.
-      //
-      // Snapshot the history before appendQuestion writes the question and its
-      // assistant placeholder into the store.
       const history =
         useChatStreamStore.getState().sessions[targetConversationId]
           ?.messages ?? [];
@@ -259,12 +238,10 @@ export const useSendMessage = () => {
       setValue('');
       sendMessage({
         currentConversationId: targetConversationId,
-        // For an existing conversation currentMessages is empty; fall back to
-        // the store's message list instead of sending an empty history.
         messages: currentMessages.length > 0 ? currentMessages : history,
         message: {
           id,
-          content: value.trim(),
+          content: rawText.trim(),
           role: MessageType.User,
           files: attachedFiles,
           conversationId: targetConversationId,
@@ -287,7 +264,6 @@ export const useSendMessage = () => {
       }
     },
     [
-      value,
       isStreaming,
       createConversationBeforeSendMessage,
       appendQuestion,
@@ -297,8 +273,28 @@ export const useSendMessage = () => {
       setValue,
       sendMessage,
       messageContainerRef,
-      navigate,
     ],
+  );
+
+  const handlePressEnter = useCallback(
+    async ({
+      enableThinking,
+      enableInternet,
+    }: NextMessageInputOnPressEnterParameter) => {
+      if (trim(value) === '' || isStreaming) return;
+
+      // 任务需要多智能体协作时，不再跳转到独立协作台，而是在当前对话内展开
+      // 协作编排栏并在右侧打开辅助流程泳道窗口。
+      if (shouldRouteToAgentTeam(value)) {
+        useInChatCollabStore.getState().triggerFromChat(value.trim());
+        setValue('');
+        clearFiles();
+        return;
+      }
+
+      await submitNormalMessage(value, { enableThinking, enableInternet });
+    },
+    [value, isStreaming, setValue, clearFiles, submitNormalMessage],
   );
 
   const stopOutputMessage = useCallback(() => {
@@ -307,6 +303,7 @@ export const useSendMessage = () => {
 
   return {
     handlePressEnter,
+    submitNormalMessage,
     handleInputChange,
     value,
     setValue,

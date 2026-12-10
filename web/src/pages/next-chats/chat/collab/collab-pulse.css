@@ -1,0 +1,20 @@
+@keyframes collabPulseComet {
+  0% {
+    stroke-dashoffset: 100;
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -30;
+    opacity: 0;
+  }
+}
+
+.collab-pulse-comet {
+  animation: collabPulseComet 1.25s cubic-bezier(0.25, 0.1, 0.25, 1) infinite;
+}
