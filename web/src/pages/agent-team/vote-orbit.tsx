@@ -390,7 +390,7 @@ const VoteOrbit = ({ workers, cards, running }: VoteOrbitProps) => {
               'radial-gradient(circle at 50% 46%, rgb(var(--text-primary) / 0.05), transparent 68%)',
           }}
         >
-          <VoteCoreVisual />
+          <VoteCoreVisual running={running} />
         </div>
 
         <svg

@@ -1,0 +1,481 @@
+/* RAG 搜索界面入场动画 + 常驻 3D 参差方柱地形背景（带鼠标范围性凹陷） */
+
+.search-entrance {
+  /* 莫兰迪冷暖配色：暖杏沙 vs 冷青瓷，附带 3D 柱体侧面明暗色阶 */
+  --se-warm-bg: #ead8c5;
+  --se-warm-wall-s: #d1baa2;
+  --se-warm-wall-s-deep: #b59a7f;
+  --se-warm-wall-e: #ba9f84;
+  --se-warm-wall-e-deep: #9c8167;
+  --se-warm-fg: #5c4938;
+
+  --se-cool-bg: #bfd0c8;
+  --se-cool-wall-s: #9cb3a8;
+  --se-cool-wall-s-deep: #7f998d;
+  --se-cool-wall-e: #839d91;
+  --se-cool-wall-e-deep: #688377;
+  --se-cool-fg: #2f4a42;
+
+  --se-backdrop: #ded8cd;
+  --se-accent: #9e622b;
+  --se-cell: 210px;
+  --se-shift-steps: 0;
+  --se-circle-ratio: 0.6;
+  --se-circle-peak: 1.2;
+
+  /* 仅覆盖页面内容容器，绝不遮挡顶部导航栏，且 z-index 低于页面内按钮 (z-20) */
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--se-backdrop);
+  perspective: 980px;
+  perspective-origin: 50% 50%;
+  font-family:
+    'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'PingFang SC',
+    'Microsoft YaHei', serif;
+  user-select: none;
+  transition: z-index 0s linear 400ms;
+}
+
+/* 结束进入常驻 3D 参差方柱背景：降回最底层 z-0，让搜索卡片、输入框与全部按钮稳居上层 */
+.search-entrance--terrain {
+  z-index: 0;
+}
+
+/* 转场升起遮挡阶段 & 具体搜索页揭幕初始覆盖阶段：立刻升至 z-30 遮挡页面内容（不遮挡顶部导航栏） */
+.search-entrance--rising,
+.search-entrance--detailCover {
+  z-index: 30;
+  transition: none;
+}
+
+/* 晃动外层：第 1 次左移顺势向左晃动，第 2 次右移顺势向右晃动 */
+.search-entrance__shake {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-style: preserve-3d;
+}
+
+.search-entrance--shift1 .search-entrance__shake {
+  animation: se-screen-sway-left 580ms cubic-bezier(0.37, 0, 0.63, 1) 100ms
+    both;
+}
+
+.search-entrance--shift2 .search-entrance__shake {
+  animation: se-screen-sway-right 620ms cubic-bezier(0.37, 0, 0.63, 1) 110ms
+    both;
+}
+
+@keyframes se-screen-sway-left {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  28% {
+    transform: translate3d(-18px, 4px, 0) rotate(-2.1deg);
+  }
+  58% {
+    transform: translate3d(11px, -3px, 0) rotate(1.35deg);
+  }
+  82% {
+    transform: translate3d(-5px, 1.5px, 0) rotate(-0.55deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+
+@keyframes se-screen-sway-right {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  28% {
+    transform: translate3d(22px, -4px, 0) rotate(2.4deg);
+  }
+  58% {
+    transform: translate3d(-13px, 3px, 0) rotate(-1.5deg);
+  }
+  82% {
+    transform: translate3d(6px, -1.5px, 0) rotate(0.6deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+
+/* 3D 镜头机位：进入贴地镜头后保持该视角直至背景常驻 */
+.search-entrance__camera {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transform: translate3d(0, 0, 0) rotateX(0deg) rotateZ(0deg);
+  transition: transform 640ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.search-entrance--lowAngle .search-entrance__camera,
+.search-entrance--flip .search-entrance__camera,
+.search-entrance--reverseFlip .search-entrance__camera,
+.search-entrance--terrain .search-entrance__camera,
+.search-entrance--rising .search-entrance__camera,
+.search-entrance--detailCover .search-entrance__camera {
+  transform: translate3d(0, 8%, 270px) rotateX(52deg) rotateZ(-2.5deg);
+}
+
+/* 棋盘整体偏移层：左移(-1)后右移(+1)，最终停在 +1 格 */
+.search-entrance__grid {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transform: translate3d(calc(var(--se-shift-steps) * var(--se-cell)), 0, 0);
+  transition: transform 440ms cubic-bezier(0.2, 0.92, 0.28, 1.04);
+  will-change: transform;
+}
+
+/* 同心环容器：原点在 (50% - 1*cell, 50%)，网格右移至 +1 格后恰好与屏幕中心重合 */
+.search-entrance__ring {
+  position: absolute;
+  left: calc(50% - 1 * var(--se-cell));
+  top: 50%;
+  width: 0;
+  height: 0;
+  transform-style: preserve-3d;
+  transform: rotateZ(0deg);
+  transition: transform 1280ms cubic-bezier(0.22, 1, 0.36, 1)
+    calc(var(--se-ring-delay, 0ms) + 100ms);
+  will-change: transform;
+}
+
+.search-entrance--flip .search-entrance__ring {
+  transform: rotateZ(var(--se-orbit, 180deg));
+}
+
+.search-entrance--reverseFlip .search-entrance__ring,
+.search-entrance--terrain .search-entrance__ring,
+.search-entrance--rising .search-entrance__ring,
+.search-entrance--detailCover .search-entrance__ring {
+  transform: rotateZ(45deg);
+  transition: transform 960ms cubic-bezier(0.22, 1, 0.36, 1)
+    var(--se-ring-delay, 0ms);
+}
+
+.search-entrance--detailCover .search-entrance__ring,
+.search-entrance--detailCover .search-entrance__camera,
+.search-entrance--detailCover .search-entrance__grid {
+  transition: none;
+}
+
+/* 单个格子 */
+.search-entrance__cell {
+  position: absolute;
+  left: calc(var(--se-dx) * var(--se-cell) - 0.5 * var(--se-cell));
+  top: calc(var(--se-dy) * var(--se-cell) - 0.5 * var(--se-cell));
+  width: var(--se-cell);
+  height: var(--se-cell);
+  transform-style: preserve-3d;
+  transform: translate3d(0, 0, 0);
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1)
+    var(--se-delay, 0ms);
+  will-change: transform;
+}
+
+.search-entrance--flip .search-entrance__cell {
+  transform: translate3d(
+    calc(var(--se-orbit-dx, 0) * var(--se-cell)),
+    calc(var(--se-orbit-dy, 0) * var(--se-cell)),
+    0
+  );
+}
+
+.search-entrance--reverseFlip .search-entrance__cell,
+.search-entrance--terrain .search-entrance__cell,
+.search-entrance--rising .search-entrance__cell,
+.search-entrance--detailCover .search-entrance__cell {
+  transform: translate3d(0, 0, 0);
+  transition: transform 760ms cubic-bezier(0.22, 1, 0.36, 1)
+    var(--se-delay, 0ms);
+}
+
+.search-entrance__card {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transform: rotateY(0deg);
+  transition: transform 640ms cubic-bezier(0.25, 0.85, 0.3, 1)
+    var(--se-delay, 0ms);
+}
+
+.search-entrance--flip .search-entrance__card {
+  transform: rotateY(180deg);
+}
+
+.search-entrance--reverseFlip .search-entrance__card,
+.search-entrance--terrain .search-entrance__card,
+.search-entrance--rising .search-entrance__card,
+.search-entrance--detailCover .search-entrance__card {
+  transform: rotateY(0deg);
+  transition: transform 720ms cubic-bezier(0.25, 0.85, 0.3, 1)
+    var(--se-delay, 0ms);
+}
+
+.search-entrance__face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform-style: preserve-3d;
+}
+
+.search-entrance__face--front {
+  background: transparent;
+  opacity: 1;
+  transition: opacity 0s linear calc(var(--se-delay, 0ms) + 320ms);
+}
+
+.search-entrance__face--back {
+  transform: rotateY(180deg);
+  background: transparent;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0s linear calc(var(--se-delay, 0ms) + 320ms),
+    visibility 0s linear calc(var(--se-delay, 0ms) + 320ms);
+}
+
+/* 翻面至 90° 侧身瞬间精确互斥切换：正方形立即隐藏、圆形立即显现，绝不同时出现 */
+.search-entrance--flip .search-entrance__face--front {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.search-entrance--flip .search-entrance__face--back {
+  opacity: 1;
+  visibility: visible;
+}
+
+/* 反转翻回 90° 侧身瞬间精确切回正方形正面、隐藏圆形背面 */
+.search-entrance--reverseFlip .search-entrance__face--front {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 0s linear calc(var(--se-delay, 0ms) + 360ms),
+    visibility 0s linear calc(var(--se-delay, 0ms) + 360ms);
+}
+
+.search-entrance--reverseFlip .search-entrance__face--back {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0s linear calc(var(--se-delay, 0ms) + 360ms),
+    visibility 0s linear calc(var(--se-delay, 0ms) + 360ms);
+}
+
+.search-entrance--terrain .search-entrance__face--back,
+.search-entrance--rising .search-entrance__face--back,
+.search-entrance--detailCover .search-entrance__face--back {
+  display: none;
+}
+
+/* 两种冷暖交替配色：暖杏沙 & 冷青瓷（含顶面与两道不透明 3D 侧面光影） */
+.search-entrance__tone-0 {
+  --se-face-bg: var(--se-warm-bg);
+  --se-wall-s: var(--se-warm-wall-s);
+  --se-wall-s-deep: var(--se-warm-wall-s-deep);
+  --se-wall-e: var(--se-warm-wall-e);
+  --se-wall-e-deep: var(--se-warm-wall-e-deep);
+  --se-stroke: var(--se-warm-fg);
+  color: var(--se-warm-fg);
+}
+
+.search-entrance__tone-1 {
+  --se-face-bg: var(--se-cool-bg);
+  --se-wall-s: var(--se-cool-wall-s);
+  --se-wall-s-deep: var(--se-cool-wall-s-deep);
+  --se-wall-e: var(--se-cool-wall-e);
+  --se-wall-e-deep: var(--se-cool-wall-e-deep);
+  --se-stroke: var(--se-cool-fg);
+  color: var(--se-cool-fg);
+}
+
+/* 顶面方盖：入场阶段紧贴 z=0，terrain 阶段沿 Z 轴升起至 var(--se-h)，鼠标靠近时纯 GPU 下凹 */
+.search-entrance__cap {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--se-face-bg);
+  box-shadow: inset 0 0 0 1px rgba(74, 63, 53, 0.12);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: translateZ(var(--se-h, 0px));
+  transition: transform 680ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+/* terrain / rising / detailCover 阶段留 1px 建筑微缝消除相邻柱面 Z-fighting，关闭 CSS transition 避免边缘闪烁 */
+.search-entrance--terrain .search-entrance__cap,
+.search-entrance--rising .search-entrance__cap,
+.search-entrance--detailCover .search-entrance__cap {
+  inset: 1px;
+  transition: none;
+  box-shadow: inset 0 0 0 1px rgba(255, 250, 244, 0.38);
+}
+
+/* 3D 立体方柱的两道不透明侧面：固定 120px 几何尺寸，仅用 GPU scaleY/scaleX 缩放，彻底消除每帧布局重排与边缘闪烁 */
+.search-entrance__wall {
+  position: absolute;
+  pointer-events: none;
+  backface-visibility: visible;
+  opacity: 0;
+  transition: opacity 420ms ease;
+  will-change: transform;
+}
+
+.search-entrance--terrain .search-entrance__wall,
+.search-entrance--rising .search-entrance__wall,
+.search-entrance--detailCover .search-entrance__wall {
+  opacity: 1;
+}
+
+.search-entrance__wall--south {
+  left: 1px;
+  right: 1px;
+  bottom: 1px;
+  height: 120px;
+  background: linear-gradient(180deg, var(--se-wall-s), var(--se-wall-s-deep));
+  transform-origin: bottom center;
+  transform: rotateX(-90deg) scaleY(var(--se-scale, 0));
+}
+
+.search-entrance__wall--east {
+  top: 1px;
+  bottom: 1px;
+  right: 1px;
+  width: 120px;
+  background: linear-gradient(90deg, var(--se-wall-e-deep), var(--se-wall-e));
+  transform-origin: right center;
+  transform: rotateY(90deg) scaleX(var(--se-scale, 0));
+}
+
+/* 镂空汉字：入场阶段清晰呈现，进入背景地形后柔化为淡雅建筑底纹 */
+.search-entrance__hollow {
+  font-size: calc(var(--se-cell) * 0.56);
+  font-weight: 900;
+  line-height: 1;
+  color: transparent;
+  -webkit-text-stroke: 2.2px var(--se-stroke);
+  letter-spacing: 0;
+  transition: opacity 600ms ease;
+}
+
+.search-entrance--terrain .search-entrance__hollow,
+.search-entrance--rising .search-entrance__hollow,
+.search-entrance--detailCover .search-entrance__hollow {
+  opacity: 0.22;
+}
+
+/* 背面双色圆形容器：基础直径 60%，翻面同时放大至 1.20（峰值 72% < 76.5% 弦距 < 100% 环距，永不重合）再缩回 */
+.search-entrance__circle {
+  width: calc(var(--se-cell) * var(--se-circle-ratio));
+  height: calc(var(--se-cell) * var(--se-circle-ratio));
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--se-face-bg);
+  box-shadow:
+    0 8px 20px rgba(47, 74, 66, 0.14),
+    inset 0 0 0 1px rgba(92, 73, 56, 0.12);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: scale(1);
+  will-change: transform;
+}
+
+.search-entrance--flip .search-entrance__circle {
+  animation: se-circle-scale-pulse 1220ms cubic-bezier(0.22, 1, 0.36, 1)
+    calc(var(--se-delay, 0ms) + 100ms) both;
+}
+
+@keyframes se-circle-scale-pulse {
+  0% {
+    transform: scale(0.92);
+  }
+  48% {
+    transform: scale(var(--se-circle-peak));
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.search-entrance__solid {
+  font-size: calc(var(--se-cell) * 0.36);
+  font-weight: 800;
+  line-height: 1;
+}
+
+/* 固定于容器正中的纯色偏旁与合成字锚点 */
+.search-entrance__anchor {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--se-cell);
+  height: var(--se-cell);
+  transform: translate(-50%, -50%) translateZ(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.search-entrance__radical {
+  font-size: calc(var(--se-cell) * 0.6);
+  font-weight: 900;
+  line-height: 1;
+  color: var(--se-accent);
+  animation: se-radical-in 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.search-entrance__combined {
+  font-size: calc(var(--se-cell) * 0.62);
+  font-weight: 900;
+  line-height: 1;
+  color: var(--se-accent);
+  animation: se-combine-pop 340ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
+}
+
+@keyframes se-radical-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes se-combine-pop {
+  0% {
+    transform: scale(0.86);
+    filter: brightness(1.15);
+  }
+  45% {
+    transform: scale(1.14);
+  }
+  100% {
+    transform: scale(1);
+    filter: brightness(1);
+  }
+}

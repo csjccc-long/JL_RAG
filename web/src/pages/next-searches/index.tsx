@@ -24,18 +24,50 @@ import { Button } from '@/components/ui/button';
 import { RAGFlowPagination } from '@/components/ui/ragflow-pagination';
 import { useTranslate } from '@/hooks/common-hooks';
 import { useGoToPreviousPageOnEmpty } from '@/hooks/logic-hooks';
+import { useNavigatePage } from '@/hooks/logic-hooks/navigate-hooks';
 import { buildOwnersFilter } from '@/utils/list-filter-util';
 import { pick } from 'lodash';
 import { Plus } from 'lucide-react';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useFetchSearchList, useRenameSearch } from './hooks';
 import { SearchCard } from './search-card';
+import SearchEntrance from './search-entrance';
 
 export default function SearchList() {
   // const { data } = useFetchFlowList();
   const { t } = useTranslate('search');
   const { t: tc } = useTranslate('common');
+  const { navigateToSearch } = useNavigatePage();
+  const [enteringSearch, setEnteringSearch] = useState(false);
+  const enterTimerRef = useRef<number>();
+
+  useEffect(
+    () => () => {
+      if (enterTimerRef.current) window.clearTimeout(enterTimerRef.current);
+    },
+    [],
+  );
+
+  // 点击具体搜索卡片时：先让 3D 立体方柱升起遮挡页面完成过渡，再跳转至具体搜索页
+  const handleEnterSearch = useCallback(
+    (id: string) => {
+      if (enteringSearch) return;
+      const reduceMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduceMotion) {
+        navigateToSearch(id)();
+        return;
+      }
+      setEnteringSearch(true);
+      enterTimerRef.current = window.setTimeout(() => {
+        navigateToSearch(id)();
+      }, 540);
+    },
+    [enteringSearch, navigateToSearch],
+  );
   // const [isEdit, setIsEdit] = useState(false);
   const {
     data: list,
@@ -91,13 +123,14 @@ export default function SearchList() {
   }, [isCreate, openCreateModalFun, searchUrl, setSearchUrl]);
 
   return (
-    <>
+    <div className="relative size-full min-w-0">
+      <SearchEntrance rising={enteringSearch} />
       {list?.data?.search_apps?.length || searchString ? (
         <article
           className="size-full min-w-0 flex flex-col"
           data-testid="search-list"
         >
-          <header className="mb-4 min-w-0 px-5 pt-8">
+          <header className="relative z-20 mb-4 min-w-0 px-5 pt-8">
             <ListFilterBar
               icon="searches"
               title={t('searchApps')}
@@ -119,12 +152,13 @@ export default function SearchList() {
 
           {list?.data?.search_apps?.length ? (
             <>
-              <CardContainer className="flex-1 overflow-auto px-5">
+              <CardContainer className="relative z-20 flex-1 overflow-auto px-5">
                 {list?.data.search_apps.map((x) => {
                   return (
                     <MosaicReveal key={x.id}>
                       <SearchCard
                         data={x}
+                        onEnterSearch={handleEnterSearch}
                         showSearchRenameModal={() => {
                           showSearchRenameModal(x);
                         }}
@@ -134,7 +168,7 @@ export default function SearchList() {
                 })}
               </CardContainer>
 
-              <footer className="mt-4 px-5 pb-5">
+              <footer className="relative z-20 mt-4 px-5 pb-5">
                 <RAGFlowPagination
                   {...pick(pagination, 'current', 'pageSize')}
                   total={list?.data.total}
@@ -143,7 +177,7 @@ export default function SearchList() {
               </footer>
             </>
           ) : (
-            <div className="flex-1 flex items-center justify-center">
+            <div className="relative z-20 flex-1 flex items-center justify-center">
               <EmptyAppCard
                 showIcon
                 size="large"
@@ -157,7 +191,7 @@ export default function SearchList() {
         </article>
       ) : (
         <article
-          className="size-full flex items-center justify-center"
+          className="relative z-20 size-full flex items-center justify-center"
           data-testid="search-list"
         >
           <EmptyAppCard
@@ -179,6 +213,6 @@ export default function SearchList() {
           title={initialSearchName || t('createSearch')}
         ></RenameDialog>
       )}
-    </>
+    </div>
   );
 }

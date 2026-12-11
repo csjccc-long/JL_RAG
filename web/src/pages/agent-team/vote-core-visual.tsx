@@ -1,121 +1,169 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 
+import {
+  CORE_CAMERA_FOV,
+  CORE_CAMERA_Z,
+  CORE_DETAIL,
+  CORE_NOISE_AMP,
+  CORE_NOISE_SCALE,
+  CORE_NOISE_SPEED,
+  CORE_RADIUS,
+  PULSE_FIELD_GLSL,
+  PULSE_RAMP_GLSL,
+  SNOISE_GLSL,
+  readCoreTheme,
+} from './core-mesh-shaders';
+
 /**
- * 圆盘中心的生成式核心：一层缓慢起伏的线框球，光点跟随指针。
+ * 圆盘中心的生成式核心：一层缓慢起伏的线框球，光点跟随指针，
+ * 并叠加沿网格棱线游走的炽热金橙色能量脉冲、顶点火花微粒与核心光晕。
  *
  * 它只负责“中心不该是空的”这件事：画布铺满内圆，不接收指针事件，
  * 也不参与成员卡/连线的布局。WebGL 不可用时静默退化成空画布。
  */
-const VERTEX_SHADER = `
+const WIRE_VERTEX_SHADER = /* glsl */ `
 uniform float time;
+uniform float pulseTime;
+uniform float pulseBoost;
+uniform float shellScale;
 
 varying vec3 vNormal;
 varying vec3 vPosition;
+varying float vPulse;
 
-vec3 mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
-vec4 mod289(vec4 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
-vec4 permute(vec4 x) { return mod289(((x * 34.0) + 1.0) * x); }
-vec4 taylorInvSqrt(vec4 r) { return 1.79284291400159 - 0.85373472095314 * r; }
-
-float snoise(vec3 v) {
-  const vec2 C = vec2(1.0 / 6.0, 1.0 / 3.0);
-  const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
-  vec3 i = floor(v + dot(v, C.yyy));
-  vec3 x0 = v - i + dot(i, C.xxx);
-  vec3 g = step(x0.yzx, x0.xyz);
-  vec3 l = 1.0 - g;
-  vec3 i1 = min(g.xyz, l.zxy);
-  vec3 i2 = max(g.xyz, l.zxy);
-  vec3 x1 = x0 - i1 + C.xxx;
-  vec3 x2 = x0 - i2 + C.yyy;
-  vec3 x3 = x0 - D.yyy;
-  i = mod289(i);
-  vec4 p = permute(permute(permute(
-    i.z + vec4(0.0, i1.z, i2.z, 1.0))
-    + i.y + vec4(0.0, i1.y, i2.y, 1.0))
-    + i.x + vec4(0.0, i1.x, i2.x, 1.0));
-  float n_ = 0.142857142857;
-  vec3 ns = n_ * D.wyz - D.xzx;
-  vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
-  vec4 x_ = floor(j * ns.z);
-  vec4 y_ = floor(j - 7.0 * x_);
-  vec4 x = x_ * ns.x + ns.yyyy;
-  vec4 y = y_ * ns.x + ns.yyyy;
-  vec4 h = 1.0 - abs(x) - abs(y);
-  vec4 b0 = vec4(x.xy, y.xy);
-  vec4 b1 = vec4(x.zw, y.zw);
-  vec4 s0 = floor(b0) * 2.0 + 1.0;
-  vec4 s1 = floor(b1) * 2.0 + 1.0;
-  vec4 sh = -step(h, vec4(0.0));
-  vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;
-  vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;
-  vec3 p0 = vec3(a0.xy, h.x);
-  vec3 p1 = vec3(a0.zw, h.y);
-  vec3 p2 = vec3(a1.xy, h.z);
-  vec3 p3 = vec3(a1.zw, h.w);
-  vec4 norm = taylorInvSqrt(vec4(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3)));
-  p0 *= norm.x;
-  p1 *= norm.y;
-  p2 *= norm.z;
-  p3 *= norm.w;
-  vec4 m = max(0.6 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.0);
-  m = m * m;
-  return 42.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));
-}
+${SNOISE_GLSL}
+${PULSE_FIELD_GLSL}
 
 void main() {
   vNormal = normalize(normalMatrix * normal);
-  float displacement = snoise(position * 2.0 + time * 0.5) * 0.22;
-  vec3 displaced = position + normal * displacement;
+  float displacement = snoise(position * ${CORE_NOISE_SCALE.toFixed(1)} + time * ${CORE_NOISE_SPEED.toFixed(1)}) * ${CORE_NOISE_AMP.toFixed(2)};
+  float pulse = computePulse(position, pulseTime, pulseBoost);
+  vPulse = pulse;
+
+  vec3 displaced = (position + normal * (displacement + pulse * 0.042)) * shellScale;
   vec4 world = modelMatrix * vec4(displaced, 1.0);
   vPosition = world.xyz;
   gl_Position = projectionMatrix * viewMatrix * world;
 }
 `;
 
-const FRAGMENT_SHADER = `
+const WIRE_FRAGMENT_SHADER = /* glsl */ `
 uniform vec3 color;
+uniform float baseAlpha;
 uniform vec3 pointLightPosition;
+uniform float glowOnly;
 
 varying vec3 vNormal;
 varying vec3 vPosition;
+varying float vPulse;
+
+${PULSE_RAMP_GLSL}
 
 void main() {
   vec3 normal = normalize(vNormal);
   vec3 lightDir = normalize(pointLightPosition - vPosition);
   float diffuse = max(dot(normal, lightDir), 0.0);
   float fresnel = pow(1.0 - abs(dot(normal, normalize(cameraPosition - vPosition))), 2.0);
-  vec3 finalColor = color * (0.88 + diffuse * 0.08 + fresnel * 0.2);
-  gl_FragColor = vec4(finalColor, __CORE_ALPHA__);
+
+  vec3 baseCol = color * (0.88 + diffuse * 0.08 + fresnel * 0.2);
+  vec3 pulseCol = pulseRamp(vPulse);
+
+  if (glowOnly > 0.5) {
+    float glowAlpha = smoothstep(0.18, 0.88, vPulse) * 0.86;
+    if (glowAlpha < 0.01) discard;
+    gl_FragColor = vec4(pulseCol, glowAlpha);
+    return;
+  }
+
+  float mixAmt = smoothstep(0.12, 0.72, vPulse);
+  vec3 finalColor = mix(baseCol, pulseCol, mixAmt);
+  float finalAlpha = mix(baseAlpha, 1.0, smoothstep(0.14, 0.68, vPulse));
+  gl_FragColor = vec4(finalColor, finalAlpha);
 }
 `;
 
-// 中心的生成式核心跟参考图一样只用黑白：暗色主题用纯白，
-// 亮色主题用近黑；暗色的线必须近乎不透明才不会被底色压成灰。
-const coreStyle = () => {
-  const raw = getComputedStyle(document.documentElement)
-    .getPropertyValue('--text-primary')
-    .trim();
-  const channels = raw
-    .replace(/,/g, ' ')
-    .split(/\s+/)
-    .filter(Boolean)
-    .map(Number);
-  const valid =
-    channels.length === 3 && channels.every((value) => Number.isFinite(value));
-  const isDark = valid ? channels[0] > 128 : true;
+const EMBER_VERTEX_SHADER = /* glsl */ `
+uniform float time;
+uniform float pulseTime;
+uniform float pulseBoost;
+uniform float pixelRatio;
 
-  return {
-    color: isDark
-      ? new THREE.Color(1, 1, 1)
-      : new THREE.Color(0.04, 0.04, 0.04),
-    alpha: isDark ? 1 : 0.52,
-  };
-};
+attribute float aSeed;
 
-const VoteCoreVisual = () => {
+varying float vPulse;
+varying float vSpark;
+
+${SNOISE_GLSL}
+${PULSE_FIELD_GLSL}
+
+void main() {
+  float displacement = snoise(position * ${CORE_NOISE_SCALE.toFixed(1)} + time * ${CORE_NOISE_SPEED.toFixed(1)}) * ${CORE_NOISE_AMP.toFixed(2)};
+  float pulse = computePulse(position, pulseTime, pulseBoost);
+  vec3 displaced = position + normal * (displacement + pulse * 0.052);
+
+  vec4 mvPosition = modelViewMatrix * vec4(displaced, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+
+  float flicker = 0.5 + 0.5 * sin(pulseTime * (3.6 + aSeed * 4.2) + aSeed * 41.0);
+  float rimSpark = smoothstep(0.72, 0.98, flicker) * 0.42;
+  vPulse = pulse;
+  vSpark = clamp(pulse * 1.15 + rimSpark * smoothstep(0.08, 0.45, pulse + 0.12), 0.0, 1.0);
+
+  float baseSize = mix(1.6, 7.2, smoothstep(0.16, 0.95, vSpark)) * (0.75 + 0.5 * aSeed);
+  gl_PointSize = baseSize * pixelRatio * (3.0 / max(-mvPosition.z, 0.6));
+}
+`;
+
+const EMBER_FRAGMENT_SHADER = /* glsl */ `
+varying float vPulse;
+varying float vSpark;
+
+${PULSE_RAMP_GLSL}
+
+void main() {
+  vec2 uv = gl_PointCoord - vec2(0.5);
+  float dist = length(uv);
+  if (dist > 0.5) discard;
+
+  float core = smoothstep(0.5, 0.0, dist);
+  float hot = pow(core, 1.8);
+  float alpha = hot * smoothstep(0.14, 0.82, vSpark) * 0.95;
+  if (alpha < 0.01) discard;
+
+  vec3 col = pulseRamp(vPulse);
+  gl_FragColor = vec4(col, alpha);
+}
+`;
+
+const FLARE_VERTEX_SHADER = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+const FLARE_FRAGMENT_SHADER = /* glsl */ `
+uniform float intensity;
+varying vec2 vUv;
+
+void main() {
+  float d = length(vUv - vec2(0.5)) * 2.0;
+  if (d > 1.0) discard;
+  float glow = pow(1.0 - d, 3.0);
+  gl_FragColor = vec4(vec3(0.0), glow * intensity);
+}
+`;
+
+interface VoteCoreVisualProps {
+  running?: boolean;
+}
+
+const VoteCoreVisual = ({ running = false }: VoteCoreVisualProps) => {
   const mountRef = useRef<HTMLDivElement>(null);
+  const runningRef = useRef(running);
+  runningRef.current = running;
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -132,52 +180,174 @@ const VoteCoreVisual = () => {
       return;
     }
 
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(pixelRatio);
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
     mount.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(75, width / height, 0.1, 1000);
-    camera.position.z = 3;
+    const camera = new THREE.PerspectiveCamera(
+      CORE_CAMERA_FOV,
+      width / height,
+      0.1,
+      1000,
+    );
+    camera.position.z = CORE_CAMERA_Z;
 
-    const geometry = new THREE.IcosahedronGeometry(1.05, 12);
-    const style = coreStyle();
-    const material = new THREE.ShaderMaterial({
+    const geometry = new THREE.IcosahedronGeometry(CORE_RADIUS, CORE_DETAIL);
+    const vertexCount = geometry.attributes.position.count;
+    const seeds = new Float32Array(vertexCount);
+    for (let i = 0; i < vertexCount; i += 1) {
+      // 确定性伪随机种子，让顶点火花自然错落
+      const s = Math.sin(i * 12.9898 + 78.233) * 43758.5453;
+      seeds[i] = s - Math.floor(s);
+    }
+    geometry.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
+
+    const theme = readCoreTheme();
+    const sharedPointLight = new THREE.Vector3(0, 0, 5);
+
+    const baseMaterial = new THREE.ShaderMaterial({
       uniforms: {
         time: { value: 0 },
-        pointLightPosition: { value: new THREE.Vector3(0, 0, 5) },
-        color: { value: style.color },
+        pulseTime: { value: 0 },
+        pulseBoost: { value: 1.0 },
+        shellScale: { value: 1.0 },
+        pointLightPosition: { value: sharedPointLight },
+        color: {
+          value: new THREE.Color(
+            theme.wireRgb[0],
+            theme.wireRgb[1],
+            theme.wireRgb[2],
+          ),
+        },
+        baseAlpha: { value: theme.wireAlpha },
+        glowOnly: { value: 0.0 },
       },
-      vertexShader: VERTEX_SHADER,
-      fragmentShader: FRAGMENT_SHADER.replace(
-        '__CORE_ALPHA__',
-        style.alpha.toFixed(2),
-      ),
+      vertexShader: WIRE_VERTEX_SHADER,
+      fragmentShader: WIRE_FRAGMENT_SHADER,
       wireframe: true,
       transparent: true,
       depthWrite: false,
     });
-    const mesh = new THREE.Mesh(geometry, material);
-    scene.add(mesh);
+
+    const glowMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        time: { value: 0 },
+        pulseTime: { value: 0 },
+        pulseBoost: { value: 1.0 },
+        shellScale: { value: 1.012 },
+        pointLightPosition: { value: sharedPointLight },
+        color: { value: new THREE.Color(0, 0, 0) },
+        baseAlpha: { value: 0.0 },
+        glowOnly: { value: 1.0 },
+      },
+      vertexShader: WIRE_VERTEX_SHADER,
+      fragmentShader: WIRE_FRAGMENT_SHADER,
+      wireframe: true,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+    });
+
+    const emberMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        time: { value: 0 },
+        pulseTime: { value: 0 },
+        pulseBoost: { value: 1.0 },
+        pixelRatio: { value: pixelRatio },
+      },
+      vertexShader: EMBER_VERTEX_SHADER,
+      fragmentShader: EMBER_FRAGMENT_SHADER,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+    });
+
+    const coreGroup = new THREE.Group();
+    const baseMesh = new THREE.Mesh(geometry, baseMaterial);
+    const glowMesh = new THREE.Mesh(geometry, glowMaterial);
+    const emberPoints = new THREE.Points(geometry, emberMaterial);
+    coreGroup.add(baseMesh, glowMesh, emberPoints);
+    scene.add(coreGroup);
+
+    // 两团随脉冲热点游走的柔和暗墨核心脉动光晕
+    const flareGeo = new THREE.PlaneGeometry(1.05, 1.05);
+    const flareMat1 = new THREE.ShaderMaterial({
+      uniforms: { intensity: { value: 0.18 } },
+      vertexShader: FLARE_VERTEX_SHADER,
+      fragmentShader: FLARE_FRAGMENT_SHADER,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+    });
+    const flareMat2 = new THREE.ShaderMaterial({
+      uniforms: { intensity: { value: 0.12 } },
+      vertexShader: FLARE_VERTEX_SHADER,
+      fragmentShader: FLARE_FRAGMENT_SHADER,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+    });
+    const flare1 = new THREE.Mesh(flareGeo, flareMat1);
+    const flare2 = new THREE.Mesh(flareGeo, flareMat2);
+    scene.add(flare1, flare2);
 
     const reduceMotion = window.matchMedia(
       '(prefers-reduced-motion: reduce)',
     ).matches;
 
     let frameId = 0;
+    let currentBoost = 1.0;
 
     const render = () => {
       renderer.render(scene, camera);
     };
 
     const animate = () => {
-      const time = performance.now() * 0.0003;
-      material.uniforms.time.value = time;
-      mesh.rotation.y += 0.0005;
-      mesh.rotation.x += 0.0002;
+      const now = performance.now();
+      const time = now * 0.0003;
+      const targetBoost = runningRef.current ? 1.32 : 1.0;
+      currentBoost += (targetBoost - currentBoost) * 0.06;
+      const pulseTime = now * (runningRef.current ? 0.00145 : 0.00115);
+
+      baseMaterial.uniforms.time.value = time;
+      baseMaterial.uniforms.pulseTime.value = pulseTime;
+      baseMaterial.uniforms.pulseBoost.value = currentBoost;
+
+      glowMaterial.uniforms.time.value = time;
+      glowMaterial.uniforms.pulseTime.value = pulseTime;
+      glowMaterial.uniforms.pulseBoost.value = currentBoost;
+
+      emberMaterial.uniforms.time.value = time;
+      emberMaterial.uniforms.pulseTime.value = pulseTime;
+      emberMaterial.uniforms.pulseBoost.value = currentBoost;
+
+      coreGroup.rotation.y += 0.0005;
+      coreGroup.rotation.x += 0.0002;
+
+      // 让两团核心光晕跟随脉冲主方向游走并呼吸
+      const r1 = 0.52;
+      flare1.position.set(
+        Math.cos(pulseTime * 0.78) * r1,
+        Math.sin(pulseTime * 0.56) * r1 * 0.85,
+        0.22 + Math.sin(pulseTime * 0.78) * 0.25,
+      );
+      const breath1 = 0.72 + 0.28 * Math.sin(pulseTime * 2.3);
+      flareMat1.uniforms.intensity.value = 0.18 * breath1 * currentBoost;
+
+      const r2 = 0.58;
+      flare2.position.set(
+        -Math.sin(pulseTime * 0.64) * r2,
+        Math.cos(pulseTime * 0.86) * r2 * 0.85,
+        0.18 + Math.cos(pulseTime * 0.64) * 0.22,
+      );
+      const breath2 = 0.68 + 0.32 * Math.cos(pulseTime * 1.9 + 1.1);
+      flareMat2.uniforms.intensity.value = 0.12 * breath2 * currentBoost;
+
       render();
       if (!reduceMotion) frameId = requestAnimationFrame(animate);
     };
@@ -195,7 +365,7 @@ const VoteCoreVisual = () => {
         .clone()
         .add(direction.multiplyScalar(distance));
 
-      material.uniforms.pointLightPosition.value.copy(position);
+      sharedPointLight.copy(position);
     };
 
     const handleResize = () => {
@@ -208,6 +378,9 @@ const VoteCoreVisual = () => {
     };
 
     if (reduceMotion) {
+      baseMaterial.uniforms.pulseTime.value = 1.6;
+      glowMaterial.uniforms.pulseTime.value = 1.6;
+      emberMaterial.uniforms.pulseTime.value = 1.6;
       render();
     } else {
       animate();
@@ -225,7 +398,12 @@ const VoteCoreVisual = () => {
       observer?.disconnect();
       window.removeEventListener('pointermove', handlePointerMove);
       geometry.dispose();
-      material.dispose();
+      flareGeo.dispose();
+      baseMaterial.dispose();
+      glowMaterial.dispose();
+      emberMaterial.dispose();
+      flareMat1.dispose();
+      flareMat2.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === mount) {
         mount.removeChild(renderer.domElement);

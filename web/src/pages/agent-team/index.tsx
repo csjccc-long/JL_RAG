@@ -23,6 +23,7 @@ import { useTeamRun } from './hooks/use-team-run';
 import ResultDial from './result-dial';
 import { teamKey } from './team-list';
 import TeamHover from './team-hover';
+import AgentTeamEntrance from './agent-team-entrance';
 import VoteOrbit from './vote-orbit';
 import { IDelegationLike, buildBoardCards } from './utils/board';
 import { IAgentTeamSummary } from './utils/extract-teams';
@@ -49,7 +50,18 @@ const AgentTeamPage = () => {
   const [task, setTask] = useState(searchParams.get('task') ?? '');
   const [createOpen, setCreateOpen] = useState(false);
   const [pendingAgent, setPendingAgent] = useState<string>();
+  const [entrancePhase, setEntrancePhase] = useState<
+    'playing' | 'settling' | 'done'
+  >('playing');
   const autoRunRef = useRef(false);
+
+  const handleEntranceSettling = useCallback(() => {
+    setEntrancePhase((prev) => (prev === 'playing' ? 'settling' : prev));
+  }, []);
+
+  const handleEntranceComplete = useCallback(() => {
+    setEntrancePhase('done');
+  }, []);
 
   const { progress } = useTeamProgress(taskId, running);
 
@@ -231,13 +243,24 @@ const AgentTeamPage = () => {
 
       <div className="relative min-h-0 flex-1">
         <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_340px] gap-4">
-          <div className="flex min-h-0 items-center justify-center">
+          <div
+            data-testid="agent-team-stage"
+            className="flex min-h-0 items-center justify-center"
+          >
             {isVoteTeam ? (
-              <VoteOrbit
-                workers={selectedTeam?.workers ?? []}
-                cards={cards}
-                running={running}
-              />
+              <div
+                className={
+                  entrancePhase === 'playing'
+                    ? 'flex h-full w-full items-center justify-center opacity-0 transition-opacity duration-500 ease-out'
+                    : 'flex h-full w-full items-center justify-center opacity-100 transition-opacity duration-500 ease-out'
+                }
+              >
+                <VoteOrbit
+                  workers={selectedTeam?.workers ?? []}
+                  cards={cards}
+                  running={running}
+                />
+              </div>
             ) : null}
           </div>
 
@@ -285,6 +308,13 @@ const AgentTeamPage = () => {
         taken={teams.map((team) => team.agentTitle)}
         onCreated={handleCreated}
       />
+
+      {entrancePhase !== 'done' ? (
+        <AgentTeamEntrance
+          onSettling={handleEntranceSettling}
+          onComplete={handleEntranceComplete}
+        />
+      ) : null}
     </section>
   );
 };

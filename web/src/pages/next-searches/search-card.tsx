@@ -15,11 +15,16 @@ import { SearchLens } from "./search-lens";
 interface IProps {
   data: ISearchAppProps;
   showSearchRenameModal: (data: ISearchAppProps) => void;
+  onEnterSearch?: (id: string) => void;
 }
 
 const TILT_MAX = 18;
 
-export function SearchCard({ data, showSearchRenameModal }: IProps) {
+export function SearchCard({
+  data,
+  showSearchRenameModal,
+  onEnterSearch,
+}: IProps) {
   const { navigateToSearch } = useNavigatePage();
   const { t } = useTranslation();
 
@@ -100,7 +105,13 @@ export function SearchCard({ data, showSearchRenameModal }: IProps) {
       data-agent-name={data.name}
       data-search-name={data.name}
       tabIndex={0}
-      onClick={navigateToSearch(data?.id)}
+      onClick={() => {
+        if (onEnterSearch && data?.id) {
+          onEnterSearch(data.id);
+        } else {
+          navigateToSearch(data?.id)();
+        }
+      }}
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
       style={
