@@ -89,7 +89,9 @@ export type EntranceStage =
   | 'reverseFlip'
   | 'terrain'
   | 'rising'
-  | 'detailCover';
+  | 'detailCover'
+  | 'detailFadeOut'
+  | 'done';
 
 export type SearchEntranceMode = 'entrance' | 'detailReveal';
 
@@ -284,7 +286,7 @@ export default function SearchEntrance({
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     if (reduceMotion) {
-      setStage('terrain');
+      setStage(mode === 'detailReveal' ? 'done' : 'terrain');
       onComplete?.();
       return;
     }
@@ -294,14 +296,19 @@ export default function SearchEntrance({
     window.addEventListener('resize', updateSize);
 
     if (mode === 'detailReveal') {
-      // 具体搜索页：先以升起的 3D 方柱遮挡，随后平滑回落揭幕进入交互背景
-      const timer = window.setTimeout(() => {
-        setStage('terrain');
-        onComplete?.();
-      }, 60);
+      // 具体搜索页：先以升起的 3D 方柱遮挡，随后波浪回落揭幕，最后淡出并彻底卸载，
+      // 避免常驻 3D 图层与具体搜索页内的输入框/弹窗/抽屉发生合成闪烁或遮挡。
+      const revealTimers = [
+        window.setTimeout(() => setStage('terrain'), 50),
+        window.setTimeout(() => setStage('detailFadeOut'), 620),
+        window.setTimeout(() => {
+          setStage('done');
+          onComplete?.();
+        }, 940),
+      ];
       return () => {
         window.removeEventListener('resize', updateSize);
-        window.clearTimeout(timer);
+        revealTimers.forEach((id) => window.clearTimeout(id));
       };
     }
 
@@ -338,7 +345,12 @@ export default function SearchEntrance({
 
   // 地形背景阶段与转场升起/回落阶段：统一用 rAF 驱动 3D 方柱高度，保证丝滑无跳变
   useEffect(() => {
-    if (stage !== 'terrain' && stage !== 'rising' && stage !== 'detailCover') {
+    if (
+      stage !== 'terrain' &&
+      stage !== 'rising' &&
+      stage !== 'detailCover' &&
+      stage !== 'detailFadeOut'
+    ) {
       return;
     }
 
@@ -369,7 +381,7 @@ export default function SearchEntrance({
       );
     }
 
-    if (stage === 'detailCover') {
+    if (stage === 'detailCover' || stage === 'detailFadeOut') {
       return;
     }
 
@@ -481,6 +493,8 @@ export default function SearchEntrance({
     };
   }, [stage, mode, cells, cellSize]);
 
+  if (stage === 'done') return null;
+
   // intro: 0 → shift1(左移): -1 → shift2 及后续(右移): +1
   const shiftSteps = stage === 'intro' ? 0 : stage === 'shift1' ? -1 : 1;
   const isPostFlip =
@@ -488,10 +502,19 @@ export default function SearchEntrance({
     stage === 'reverseFlip' ||
     stage === 'terrain' ||
     stage === 'rising' ||
-    stage === 'detailCover';
+    stage === 'detailCover' ||
+    stage === 'detailFadeOut';
   const isPillarActive =
-    stage === 'terrain' || stage === 'rising' || stage === 'detailCover';
+    stage === 'terrain' ||
+    stage === 'rising' ||
+    stage === 'detailCover' ||
+    stage === 'detailFadeOut';
   const combinedGlyph = !isPostFlip ? lockedGlyph : null;
+
+  const isDetailMode = mode === 'detailReveal';
+  const rootClassName = isDetailMode
+    ? `search-entrance search-entrance--detailMode search-entrance--${stage}`
+    : `search-entrance search-entrance--${stage}`;
 
   return (
     <div
@@ -500,7 +523,7 @@ export default function SearchEntrance({
       data-stage={stage}
       data-shift={shiftSteps}
       aria-hidden="true"
-      className={`search-entrance search-entrance--${stage}`}
+      className={rootClassName}
       style={
         {
           '--se-cell': `${cellSize}px`,

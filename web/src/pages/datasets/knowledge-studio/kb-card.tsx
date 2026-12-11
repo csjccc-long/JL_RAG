@@ -3,6 +3,7 @@ import { MoreButton } from '@/components/more-button';
 import { SharedBadge } from '@/components/shared-badge';
 import { useNavigatePage } from '@/hooks/logic-hooks/navigate-hooks';
 import { IDataset } from '@/interfaces/database/dataset';
+import { requestDatasetBeeTransition } from '@/layouts/components/dataset-bee-transition';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DatasetDropdown } from '../dataset-dropdown';
@@ -31,18 +32,36 @@ export function KnowledgeCard({
   const openDataset = navigateToDataset(dataset.id);
   const ready = dataset.status === '1';
 
-  const handleOpen = useCallback(() => {
-    openDataset();
-  }, [openDataset]);
+  const triggerOpen = useCallback(
+    (originX?: number, originY?: number) => {
+      const started = requestDatasetBeeTransition({
+        commit: openDataset,
+        originX,
+        originY,
+      });
+      if (!started) {
+        openDataset();
+      }
+    },
+    [openDataset],
+  );
+
+  const handleOpen = useCallback(
+    (event: React.MouseEvent<HTMLElement>) => {
+      triggerOpen(event.clientX, event.clientY);
+    },
+    [triggerOpen],
+  );
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLElement>) => {
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
-        openDataset();
+        const rect = event.currentTarget.getBoundingClientRect();
+        triggerOpen(rect.left + rect.width * 0.5, rect.top + rect.height * 0.5);
       }
     },
-    [openDataset],
+    [triggerOpen],
   );
 
   const handleMoreClick = useCallback((event: React.MouseEvent) => {

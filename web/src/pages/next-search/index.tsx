@@ -55,7 +55,7 @@ export default function SearchPage() {
       data-testid="search-detail"
     >
       <SearchEntrance mode="detailReveal" />
-      <div className="relative z-20 flex gap-3 w-full bg-bg-base/80 backdrop-blur-[2px] border-0.5 border-border-button min-w-[1280px] ">
+      <div className="relative z-20 flex gap-3 w-full bg-bg-base border-0.5 border-border-button min-w-[1280px] ">
         <div className="flex-1 min-w-0">
           {!isSearching && (
             <div className="animate-fade-in-down">
