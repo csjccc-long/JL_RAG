@@ -33,3 +33,10 @@
   height: 100%;
   pointer-events: none;
 }
+
+/* 转场触发瞬间立即隐藏知识库原页面上的环境蜜蜂，避免同时出现两只蜜蜂 */
+html.dataset-bee-transitioning .ks-melli-bee {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  transition: none !important;
+}

@@ -6,13 +6,15 @@ import { Button } from "@/components/ui/button";
 import { RAGFlowPagination } from "@/components/ui/ragflow-pagination";
 import { useTranslate } from "@/hooks/common-hooks";
 import { useGoToPreviousPageOnEmpty } from "@/hooks/logic-hooks";
+import { useNavigatePage } from "@/hooks/logic-hooks/navigate-hooks";
 import { Routes } from "@/routes";
 import { pick } from "lodash";
 import { BrainCircuit, Check, Copy, Plus, RotateCcw, SlidersHorizontal, Sparkles } from "lucide-react";
-import { UIEvent, WheelEvent, useCallback, useEffect, useState } from "react";
+import { UIEvent, WheelEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router";
 import { AddOrEditModal } from "./add-or-edit-modal";
+import { assignMemoryRegions } from "./brain-regions";
 import { defaultMemoryFields } from "./constants";
 import {
   BrainViewConfig,
@@ -29,7 +31,11 @@ export default function MemoryList() {
   const { t } = useTranslate("memories");
   const { t: tHindsight } = useTranslation();
   const navigate = useNavigate();
+  const { navigateToMemory } = useNavigatePage();
   const [addOrEditType, setAddOrEditType] = useState<"add" | "edit">("add");
+  const [hoveredMemoryId, setHoveredMemoryId] = useState<string | null>(null);
+  const [enteringMemoryId, setEnteringMemoryId] = useState<string | null>(null);
+  const enterTimerRef = useRef<number>();
   // const [isEdit, setIsEdit] = useState(false);
   const {
     data: list,
@@ -92,7 +98,51 @@ export default function MemoryList() {
     window.setTimeout(() => setCopiedView(false), 1800);
   }, [viewConfig]);
 
-  const scatterValue = scatterManual ? 1 : scrollScatter;
+  const memoryItems = useMemo(
+    () => list?.data?.memory_list ?? [],
+    [list?.data?.memory_list],
+  );
+
+  const { leftItems, rightItems, activeRegions } = useMemo(
+    () => assignMemoryRegions(memoryItems),
+    [memoryItems],
+  );
+
+  const activeRegionSlot = useMemo(() => {
+    if (!hoveredMemoryId) return -1;
+    return activeRegions.findIndex((r) => r.memoryId === hoveredMemoryId);
+  }, [hoveredMemoryId, activeRegions]);
+
+  useEffect(
+    () => () => {
+      if (enterTimerRef.current) window.clearTimeout(enterTimerRef.current);
+    },
+    [],
+  );
+
+  // 进入具体记忆时：触发 3D 大脑模型全部散开作为过渡，再跳转至对应记忆详情页
+  const handleEnterMemory = useCallback(
+    (id: string) => {
+      if (enteringMemoryId) return;
+      const reduced =
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (reduced) {
+        navigateToMemory(id)();
+        return;
+      }
+      setHoveredMemoryId(null);
+      setEnteringMemoryId(id);
+      enterTimerRef.current = window.setTimeout(() => {
+        navigateToMemory(id)();
+      }, 680);
+    },
+    [enteringMemoryId, navigateToMemory],
+  );
+
+  const isEntering = Boolean(enteringMemoryId);
+  const scatterValue = isEntering ? 1 : scatterManual ? 1 : scrollScatter;
 
   const handleListScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
     const el = event.currentTarget;
@@ -142,13 +192,20 @@ export default function MemoryList() {
   return (
     <>
       <article
-        className="dark mem-stage size-full min-w-0 flex flex-col overflow-hidden"
+        className={
+          isEntering
+            ? "dark mem-stage mem-stage--entering size-full min-w-0 flex flex-col overflow-hidden"
+            : "dark mem-stage size-full min-w-0 flex flex-col overflow-hidden"
+        }
         data-testid="memory-list"
         onWheel={handleStageWheel}
       >
         <GeometricBrainBackground
           scatter={scatterValue}
           viewConfig={viewConfig}
+          regions={activeRegions}
+          activeRegionSlot={activeRegionSlot}
+          bursting={isEntering}
         />
 
         {list?.data?.memory_list?.length || searchString ? (
@@ -174,23 +231,75 @@ export default function MemoryList() {
               </ListFilterBar>
             </header>
 
-            {list?.data?.memory_list?.length ? (
+            {memoryItems.length ? (
               <>
-                <div
-                  data-memory-scroll
-                  onScroll={handleListScroll}
-                  className="mem-stage__content grid flex-1 content-start gap-x-32 gap-y-5 overflow-auto px-5 grid-cols-[repeat(auto-fill,minmax(248px,1fr))]"
-                >
-                  {list?.data.memory_list.map((x) => (
-                    <MemoryCard
-                      key={x.id}
-                      data={x}
-                      showMemoryRenameModal={() => {
-                        setAddOrEditType("edit");
-                        showMemoryRenameModal(x);
-                      }}
-                    />
-                  ))}
+                <div className="mem-stage__split flex-1 min-h-0 px-5">
+                  <div
+                    data-memory-scroll
+                    onScroll={handleListScroll}
+                    className="mem-stage__wing mem-stage__wing--left"
+                  >
+                    {leftItems.map(({ item, assignment }) => (
+                      <MemoryCard
+                        key={item.id}
+                        data={item}
+                        region={assignment.region}
+                        isFocused={hoveredMemoryId === item.id}
+                        isDimmed={
+                          hoveredMemoryId !== null && hoveredMemoryId !== item.id
+                        }
+                        onHoverChange={(hovered) =>
+                          setHoveredMemoryId((prev) =>
+                            hovered
+                              ? item.id
+                              : prev === item.id
+                                ? null
+                                : prev,
+                          )
+                        }
+                        onEnterMemory={handleEnterMemory}
+                        showMemoryRenameModal={() => {
+                          setAddOrEditType("edit");
+                          showMemoryRenameModal(item);
+                        }}
+                      />
+                    ))}
+                  </div>
+
+                  {/* 中央留空，让 3D 几何大脑完整呈现并展示各记忆对应的高亮皮层分区 */}
+                  <div className="mem-stage__center" aria-hidden="true" />
+
+                  <div
+                    data-memory-scroll
+                    onScroll={handleListScroll}
+                    className="mem-stage__wing mem-stage__wing--right"
+                  >
+                    {rightItems.map(({ item, assignment }) => (
+                      <MemoryCard
+                        key={item.id}
+                        data={item}
+                        region={assignment.region}
+                        isFocused={hoveredMemoryId === item.id}
+                        isDimmed={
+                          hoveredMemoryId !== null && hoveredMemoryId !== item.id
+                        }
+                        onHoverChange={(hovered) =>
+                          setHoveredMemoryId((prev) =>
+                            hovered
+                              ? item.id
+                              : prev === item.id
+                                ? null
+                                : prev,
+                          )
+                        }
+                        onEnterMemory={handleEnterMemory}
+                        showMemoryRenameModal={() => {
+                          setAddOrEditType("edit");
+                          showMemoryRenameModal(item);
+                        }}
+                      />
+                    ))}
+                  </div>
                 </div>
 
                 <footer className="mem-stage__footer mt-4 px-5 pb-5">

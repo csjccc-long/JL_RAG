@@ -1,6 +1,7 @@
 /* Memories page: pure obsidian stage for the 3D geometric triangle brain */
 
 .mem-stage {
+  --mem-nav-offset: 80px;
   position: relative;
   isolation: isolate;
   background:
@@ -17,6 +18,11 @@
 .mem-stage__header {
   position: relative;
   z-index: 10;
+  padding-top: calc(var(--mem-nav-offset) + 24px);
+  transition:
+    opacity 0.34s ease,
+    transform 0.34s ease,
+    filter 0.34s ease;
 }
 
 .mem-stage__content {
@@ -24,9 +30,67 @@
   z-index: 10;
 }
 
+/* 左右两侧翼容器布局：中央留给 3D 大脑模型，左右两侧分别承接记忆实体卡片 */
+.mem-stage__split {
+  position: relative;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: minmax(256px, 310px) minmax(0, 1fr) minmax(256px, 310px);
+  gap: 24px;
+  align-items: stretch;
+  transition:
+    opacity 0.34s ease,
+    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.34s ease;
+}
+
+.mem-stage__wing {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+  overflow-x: visible;
+  padding: 6px 4px 18px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+.mem-stage__center {
+  pointer-events: none;
+}
+
+.mem-stage__content--solo {
+  padding-top: var(--mem-nav-offset);
+}
+
 .mem-stage__footer {
   position: relative;
   z-index: 10;
+  transition: opacity 0.3s ease;
+}
+
+/* 进入具体记忆时：两侧卡片与顶底栏同步淡出，让 3D 大脑全部散开铺满视野作为过渡 */
+.mem-stage--entering .mem-stage__header,
+.mem-stage--entering .mem-stage__footer {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.mem-stage--entering .mem-stage__split {
+  opacity: 0;
+  filter: blur(8px);
+  transform: scale(0.96);
+  pointer-events: none;
+}
+
+@media (max-width: 960px) {
+  .mem-stage__split {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mem-stage__center {
+    display: none;
+  }
 }
 
 .mem-stage__empty {

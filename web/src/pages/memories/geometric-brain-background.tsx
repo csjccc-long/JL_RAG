@@ -1,6 +1,10 @@
 import { cn } from '@/lib/utils';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import {
+  AssignedMemoryRegion,
+  MAX_BRAIN_REGIONS,
+} from './brain-regions';
 
 export interface BrainViewConfig {
   /** Yaw in radians (horizontal rotation around Y axis) */
@@ -27,6 +31,12 @@ interface GeometricBrainBackgroundProps {
   /** 0 = assembled 3D brain, 1 = scattered knowledge fragments */
   scatter?: number;
   viewConfig?: BrainViewConfig;
+  /** 已关联到大脑模型的记忆实体皮层分区 */
+  regions?: AssignedMemoryRegion[];
+  /** 当前 hover 的记忆在 regions 数组中的下标（-1 或 null 表示无悬停） */
+  activeRegionSlot?: number | null;
+  /** 进入具体记忆时快速爆发散开 */
+  bursting?: boolean;
   className?: string;
 }
 
@@ -625,6 +635,12 @@ const VERTEX_SHADER = /* glsl */ `
   uniform vec2 uMouseNdc;
   uniform float uMouseActive;
   uniform float uAspect;
+  uniform vec3 uRegionCenters[${MAX_BRAIN_REGIONS}];
+  uniform vec3 uRegionColors[${MAX_BRAIN_REGIONS}];
+  uniform float uRegionRadii[${MAX_BRAIN_REGIONS}];
+  uniform int uRegionCount;
+  uniform int uActiveRegion;
+  uniform float uActiveMix;
 
   varying vec3 vColor;
   varying vec3 vNormal;
@@ -670,14 +686,38 @@ const VERTEX_SHADER = /* glsl */ `
     vec3 viewSurfNorm = normalize(normalMatrix * aSurfNormal);
     float frontMask = smoothstep(-0.2, 0.45, viewSurfNorm.z);
     hover *= mix(frontMask, 1.0, max(ease, aAmbient));
-    vHover = hover;
+    // 记忆实体对应的皮层分区权重（常态柔和区分，悬停时高亮对应区域并压暗其余区域）
+    float anyRegionWeight = 0.0;
+    vec3 regionTint = vec3(0.0);
+    float activeRegionWeight = 0.0;
+    vec3 activeRegionColor = vec3(1.0);
 
-    // Gently push hovered 3D tetrahedrons outward along the cortical normal
-    center += aSurfNormal * (hover * 0.075 * (1.0 - aAmbient));
+    if (aAmbient < 0.5 && uRegionCount > 0) {
+      for (int i = 0; i < ${MAX_BRAIN_REGIONS}; i++) {
+        if (i >= uRegionCount) break;
+        float d = distance(aHomePos, uRegionCenters[i]);
+        float w = 1.0 - smoothstep(uRegionRadii[i] * 0.42, uRegionRadii[i], d);
+        if (w > anyRegionWeight) {
+          anyRegionWeight = w;
+          regionTint = uRegionColors[i];
+        }
+        if (i == uActiveRegion) {
+          activeRegionWeight = w;
+          activeRegionColor = uRegionColors[i];
+        }
+      }
+    }
+
+    float regionFocus = activeRegionWeight * uActiveMix * (1.0 - ease * 0.85);
+    float combinedHover = max(hover, regionFocus);
+    vHover = combinedHover;
+
+    // Gently push hovered / active-region 3D tetrahedrons outward along the cortical normal
+    center += aSurfNormal * ((hover * 0.075 + regionFocus * 0.105) * (1.0 - aAmbient));
 
     // True 3D orientation: flush to sculpted cortical surface when assembled,
     // tumbling volumetrically in 3D on hover / scatter / ambient
-    float spinRate = 0.18 + aAmbient * 0.35 + ease * 0.65 + hover * 0.85;
+    float spinRate = 0.18 + aAmbient * 0.35 + ease * 0.65 + combinedHover * 0.85;
     float spinAngle = aPhase + uTime * spinRate;
 
     vec3 alignedPos = surfaceBasis(normalize(aSurfNormal)) * rotateAxis(position, vec3(0.0, 0.0, 1.0), aPhase * 0.35 + uTime * 0.08);
@@ -686,14 +726,14 @@ const VERTEX_SHADER = /* glsl */ `
     vec3 tumbledPos = rotateAxis(position, aRotAxis, spinAngle);
     vec3 tumbledNorm = rotateAxis(normal, aRotAxis, spinAngle);
 
-    float tumbleMix = clamp(ease * 1.2 + aAmbient + hover * 0.7, 0.0, 1.0);
+    float tumbleMix = clamp(ease * 1.2 + aAmbient + hover * 0.7 + regionFocus * 0.45, 0.0, 1.0);
     vec3 shapedPos = mix(alignedPos, tumbledPos, tumbleMix);
     vec3 shapedNorm = normalize(mix(alignedNorm, tumbledNorm, tumbleMix));
 
     float pulse = sin(uTime * 1.35 + aHomePos.x * 2.8 + aHomePos.y * 2.3 + aPhase * 0.35);
     float baseSize = 0.0108 * aScale;
     float scatterGrow = mix(1.0, 2.45, ease);
-    float hoverGrow = 1.0 + hover * 3.65;
+    float hoverGrow = 1.0 + hover * 3.65 + regionFocus * 1.35;
     float finalScale = baseSize * scatterGrow * hoverGrow * (1.0 + pulse * 0.03);
 
     vec3 worldPos = center + shapedPos * finalScale;
@@ -714,14 +754,27 @@ const VERTEX_SHADER = /* glsl */ `
     float reliefLight = (0.86 + fresnel * 0.56) * (1.0 - aSulcus * 0.52 * (1.0 - ease));
     col *= mix(reliefLight, 1.0, max(ease, aAmbient));
 
+    // 常态下用柔和专属色区分每个记忆实体对应的皮层区域
+    float restTintMix = anyRegionWeight * 0.54 * (1.0 - ease * 0.65) * (1.0 - uActiveMix * 0.7);
+    col = mix(col, regionTint * (1.12 + pulse * 0.08), restTintMix);
+
+    // 悬停某记忆容器时：对应大脑皮层区域强烈点亮，其余区域退暗形成聚焦反差
+    if (uActiveMix > 0.001) {
+      float dimFactor = mix(1.0, 0.24, uActiveMix * (1.0 - activeRegionWeight) * (1.0 - ease));
+      col *= dimFactor;
+      vec3 brightRegion = mix(activeRegionColor * 1.45, vec3(1.0, 1.0, 1.0), 0.26 + fresnel * 0.25);
+      col = mix(col, brightRegion, clamp(regionFocus * 0.94, 0.0, 1.0));
+    }
+
     // Hover spotlight turns 3D tetrahedrons crisp luminous white
     col = mix(col, vec3(1.0, 1.0, 1.0), clamp(hover * 0.94, 0.0, 1.0));
     vColor = col;
 
     float depthFade = smoothstep(-2.4, 0.85, mvPos.z + 3.2);
     float baseAlpha = aAmbient > 0.5 ? (0.36 + 0.44 * depthFade) : (0.64 + 0.36 * depthFade);
-    float sulcusFade = aSulcus * 0.46 * (1.0 - ease) * (1.0 - hover * 0.72);
-    vAlpha = clamp(baseAlpha + fresnel * 0.22 + hover * 0.42 - sulcusFade, 0.16, 1.0);
+    float sulcusFade = aSulcus * 0.46 * (1.0 - ease) * (1.0 - combinedHover * 0.72);
+    float dimAlpha = mix(1.0, 0.34, uActiveMix * (1.0 - activeRegionWeight) * (1.0 - aAmbient) * (1.0 - ease));
+    vAlpha = clamp((baseAlpha + fresnel * 0.22 + combinedHover * 0.45 - sulcusFade) * dimAlpha, 0.12, 1.0);
   }
 `;
 
@@ -757,6 +810,9 @@ const FRAGMENT_SHADER = /* glsl */ `
 export function GeometricBrainBackground({
   scatter = 0,
   viewConfig = DEFAULT_BRAIN_VIEW,
+  regions = [],
+  activeRegionSlot = null,
+  bursting = false,
   className,
 }: GeometricBrainBackgroundProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -764,6 +820,15 @@ export function GeometricBrainBackground({
   scatterTargetRef.current = scatter;
   const viewConfigRef = useRef<BrainViewConfig>(viewConfig);
   viewConfigRef.current = viewConfig;
+  const regionsRef = useRef<AssignedMemoryRegion[]>(regions);
+  regionsRef.current = regions;
+  const activeSlotRef = useRef<number>(
+    typeof activeRegionSlot === 'number' ? activeRegionSlot : -1,
+  );
+  activeSlotRef.current =
+    typeof activeRegionSlot === 'number' ? activeRegionSlot : -1;
+  const burstingRef = useRef(bursting);
+  burstingRef.current = bursting;
 
   useEffect(() => {
     const container = containerRef.current;
@@ -804,6 +869,16 @@ export function GeometricBrainBackground({
     );
     scene.add(brainGroup);
 
+    const regionCentersArr = Array.from(
+      { length: MAX_BRAIN_REGIONS },
+      () => new THREE.Vector3(),
+    );
+    const regionColorsArr = Array.from(
+      { length: MAX_BRAIN_REGIONS },
+      () => new THREE.Color(),
+    );
+    const regionRadiiArr = new Array<number>(MAX_BRAIN_REGIONS).fill(0.42);
+
     const uniforms = {
       uTime: { value: 0 },
       uScatter: { value: scatterTargetRef.current },
@@ -811,6 +886,12 @@ export function GeometricBrainBackground({
       uMouseNdc: { value: new THREE.Vector2(99, 99) },
       uMouseActive: { value: 0 },
       uAspect: { value: 1 },
+      uRegionCenters: { value: regionCentersArr },
+      uRegionColors: { value: regionColorsArr },
+      uRegionRadii: { value: regionRadiiArr },
+      uRegionCount: { value: 0 },
+      uActiveRegion: { value: -1 },
+      uActiveMix: { value: 0 },
     };
 
     const resize = () => {
@@ -946,7 +1027,32 @@ export function GeometricBrainBackground({
       }
 
       const targetScatter = scatterTargetRef.current;
-      currentScatter += (targetScatter - currentScatter) * Math.min(1, dt * 4.5);
+      const scatterSpeed = burstingRef.current ? 7.8 : 4.5;
+      currentScatter +=
+        (targetScatter - currentScatter) * Math.min(1, dt * scatterSpeed);
+
+      // 同步已关联记忆实体的皮层区域 uniform
+      const activeRegions = regionsRef.current;
+      const count = Math.min(activeRegions.length, MAX_BRAIN_REGIONS);
+      uniforms.uRegionCount.value = count;
+      for (let i = 0; i < count; i += 1) {
+        const spec = activeRegions[i].region;
+        regionCentersArr[i].set(spec.center[0], spec.center[1], spec.center[2]);
+        regionColorsArr[i].set(spec.color);
+        regionRadiiArr[i] = spec.radius;
+      }
+
+      const slot = activeSlotRef.current;
+      const hasActive = slot >= 0 && slot < count && !burstingRef.current;
+      if (hasActive) {
+        uniforms.uActiveRegion.value = slot;
+      }
+      const targetMix = hasActive ? 1 : 0;
+      uniforms.uActiveMix.value +=
+        (targetMix - uniforms.uActiveMix.value) * Math.min(1, dt * 8.0);
+      if (uniforms.uActiveMix.value < 0.01 && !hasActive) {
+        uniforms.uActiveRegion.value = -1;
+      }
 
       mouseSmooth.lerp(mouseTarget, Math.min(1, dt * 8.5));
       uniforms.uMouseActive.value +=
@@ -970,17 +1076,20 @@ export function GeometricBrainBackground({
       }
 
       const vc = viewConfigRef.current;
+      const focusSpec = hasActive ? activeRegions[slot]?.region : null;
+      const focusBiasY = focusSpec ? focusSpec.focusRotY * uniforms.uActiveMix.value : 0;
+      const focusBiasX = focusSpec ? focusSpec.focusRotX * uniforms.uActiveMix.value : 0;
       const swayY = vc.lockView
         ? 0
         : Math.sin(elapsed * 0.2) * 0.1 +
-          mouseSmooth.x * 0.24 * uniforms.uMouseActive.value;
+          mouseSmooth.x * 0.18 * uniforms.uMouseActive.value * (1 - uniforms.uActiveMix.value * 0.65);
       const swayX = vc.lockView
         ? 0
         : Math.cos(elapsed * 0.17) * 0.05 -
-          mouseSmooth.y * 0.16 * uniforms.uMouseActive.value;
+          mouseSmooth.y * 0.12 * uniforms.uMouseActive.value * (1 - uniforms.uActiveMix.value * 0.65);
 
-      const targetRotY = vc.rotY + swayY;
-      const targetRotX = vc.rotX + swayX;
+      const targetRotY = vc.rotY + swayY + focusBiasY;
+      const targetRotX = vc.rotX + swayX + focusBiasX;
       const targetRotZ = vc.rotZ;
 
       const damp = vc.lockView ? Math.min(1, dt * 14) : Math.min(1, dt * 3.5);

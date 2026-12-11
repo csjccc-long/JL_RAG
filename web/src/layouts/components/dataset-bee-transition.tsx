@@ -404,6 +404,7 @@ export function DatasetBeeTransition() {
       if (!eng) return false;
 
       runningRef.current = true;
+      document.documentElement.classList.add('dataset-bee-transitioning');
       setActive(true);
       eng.resize();
 
@@ -434,6 +435,7 @@ export function DatasetBeeTransition() {
             req.commit();
           }
           runningRef.current = false;
+          document.documentElement.classList.remove('dataset-bee-transitioning');
           setActive(false);
           if (scrimRef.current) scrimRef.current.style.opacity = '0';
           if (canvasRef.current) canvasRef.current.style.opacity = '0';
@@ -449,6 +451,7 @@ export function DatasetBeeTransition() {
       disposed = true;
       activeListener = null;
       runningRef.current = false;
+      document.documentElement.classList.remove('dataset-bee-transitioning');
       loadedRef.current = false;
       initStartedRef.current = false;
       window.cancelAnimationFrame(rafId);

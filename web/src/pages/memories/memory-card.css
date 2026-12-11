@@ -1,46 +1,111 @@
-/* Memory tile on the memories page: the dot field is the artwork. */
+/* Memory tile on the memories page: bilateral cortical-linked card with hover focus & sibling blur. */
 
 .mmem {
+  --mmem-region: #3ed9a0;
   position: relative;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  height: 220px;
+  height: 196px;
   width: 100%;
   overflow: hidden;
   border-radius: 18px;
   background:
-    radial-gradient(120% 92% at 50% 0%, rgb(var(--accent-primary) / 0.1), transparent 62%),
-    #0e0f11;
+    radial-gradient(
+      120% 92% at 50% 0%,
+      color-mix(in srgb, var(--mmem-region) 16%, transparent),
+      transparent 62%
+    ),
+    rgba(12, 13, 18, 0.78);
+  border: 1px solid color-mix(in srgb, var(--mmem-region) 24%, rgba(255, 255, 255, 0.08));
   box-shadow: 0 12px 30px -22px rgb(0 0 0 / 0.9);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   cursor: pointer;
   outline: none;
   isolation: isolate;
   transition:
-    transform 0.35s cubic-bezier(0.2, 0.7, 0.3, 1),
-    box-shadow 0.35s ease;
+    transform 0.34s cubic-bezier(0.2, 0.75, 0.3, 1),
+    box-shadow 0.34s ease,
+    border-color 0.34s ease,
+    opacity 0.32s ease,
+    filter 0.34s ease;
 }
 
 .mmem:hover,
 .mmem:focus-visible,
-.mmem:focus-within {
-  z-index: 20;
-  transform: translateY(-3px);
+.mmem:focus-within,
+.mmem--focused {
+  z-index: 25;
+  transform: translateY(-4px) scale(1.025);
+  border-color: color-mix(in srgb, var(--mmem-region) 78%, #ffffff);
   box-shadow:
-    0 28px 52px -28px rgb(0 0 0 / 0.95),
-    0 0 0 1px rgb(var(--accent-primary) / 0.18);
+    0 28px 52px -24px rgb(0 0 0 / 0.95),
+    0 0 28px -8px color-mix(in srgb, var(--mmem-region) 65%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--mmem-region) 42%, transparent);
+}
+
+/* 当其他容器处于 hover 聚焦态时，其余容器自动柔焦模糊并压低不透明度以突出当前容器 */
+.mmem--dimmed {
+  opacity: 0.34;
+  filter: blur(4px) saturate(0.55);
+  transform: scale(0.975);
 }
 
 .mmem .pfield canvas {
   cursor: pointer;
-  color: color-mix(in srgb, rgb(var(--accent-primary)) 76%, rgb(var(--state-success)));
+  color: var(--mmem-region);
+}
+
+/* 左上角大脑皮层分区对应标识，与 3D 模型高亮区域颜色一一对应 */
+.mmem-region {
+  position: absolute;
+  left: 12px;
+  top: 11px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(6, 8, 14, 0.68);
+  border: 1px solid color-mix(in srgb, var(--mmem-region) 45%, transparent);
+  color: color-mix(in srgb, var(--mmem-region) 82%, #ffffff);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  transition:
+    background-color 0.28s ease,
+    border-color 0.28s ease,
+    box-shadow 0.28s ease;
+}
+
+.mmem--focused .mmem-region,
+.mmem:hover .mmem-region {
+  background: color-mix(in srgb, var(--mmem-region) 22%, rgba(8, 10, 16, 0.85));
+  border-color: var(--mmem-region);
+  box-shadow: 0 0 14px -4px var(--mmem-region);
+}
+
+.mmem-region__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--mmem-region);
+  box-shadow: 0 0 8px var(--mmem-region);
 }
 
 .mmem-foot {
   position: relative;
   z-index: 1;
-  padding: 34px 14px 12px;
-  background: linear-gradient(180deg, transparent, rgb(8 9 11 / 0.72) 46%, rgb(8 9 11 / 0.92));
+  padding: 30px 14px 12px;
+  background: linear-gradient(
+    180deg,
+    transparent,
+    rgb(8 9 11 / 0.72) 46%,
+    rgb(8 9 11 / 0.92)
+  );
   pointer-events: none;
 }
 
@@ -56,16 +121,17 @@
   width: 6px;
   flex-shrink: 0;
   border-radius: 999px;
-  background: #3ed9a0;
-  box-shadow: 0 0 9px #3ed9a0;
+  background: var(--mmem-region);
+  box-shadow: 0 0 9px var(--mmem-region);
   transition:
     background 0.3s ease,
     box-shadow 0.3s ease;
 }
 
-.mmem:hover .mmem-led {
-  background: #78ffca;
-  box-shadow: 0 0 16px #78ffca;
+.mmem:hover .mmem-led,
+.mmem--focused .mmem-led {
+  background: color-mix(in srgb, var(--mmem-region) 70%, #ffffff);
+  box-shadow: 0 0 16px var(--mmem-region);
 }
 
 .mmem-meta {
