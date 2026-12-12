@@ -1,23 +1,92 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { BoxModel, BoxSurface, createCamera, Point, Tone } from './model';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { BoxModel, BoxSurface, Camera3D, createCamera, Point, Tone } from './model';
 import { FloorPetals } from './petals';
+
+/**
+ * 知识库 3D 展厅入场镜头桥接状态：
+ * 由 KnowledgeHall 在入场俯冲围绕期间每帧更新，供 DatasetMelliBee 读取，
+ * 实现蜜蜂模型第三人称跟随镜头视角并在镜头内有机随机游走。
+ */
+export interface KsIntroCameraBridge {
+  active: boolean;
+  progress: number;
+  /** 当前镜头相对终态的偏航角差 (rad)，用于蜜蜂顺势压翼转弯 */
+  yawDelta: number;
+  /** 当前镜头俯冲角速度估计 (0..1)，用于增强振翅与俯冲倾角 */
+  diveSpeed: number;
+}
+
+declare global {
+  interface Window {
+    __ksIntroBridge?: KsIntroCameraBridge;
+  }
+}
 
 const VIEW_W = 1440;
 const VIEW_H = 900;
 
-const CAMERA = createCamera({
+const REST_CAM_OPTS = {
   focal: 1700,
   originX: 720,
   originY: 666,
   tilt: (31 * Math.PI) / 180,
   eye: 7.6,
   yaw: (-10 * Math.PI) / 180,
-});
+};
 
-const project = CAMERA.project;
-const floorY = (z: number) => project(0, 0, z).y;
+const CAMERA = createCamera(REST_CAM_OPTS);
+
+const INTRO_DURATION_MS = 2150;
 
 const deg = (value: number) => (value * Math.PI) / 180;
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+const smoothstep = (e0: number, e1: number, x: number) => {
+  const t = clamp((x - e0) / (e1 - e0), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+const easeOutQuart = (t: number) => 1 - Math.pow(1 - clamp(t, 0, 1), 4);
+const easeInOutCubic = (t: number) =>
+  t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+/**
+ * 入场镜头曲线：起始远离高空俯视（eye=19.6, tilt=59°, yaw=-54°），
+ * 随后快速围绕弧线俯冲靠近到展厅默认视角。
+ */
+function buildIntroCamera(progress: number): {
+  cam: Camera3D;
+  yawDelta: number;
+  diveSpeed: number;
+} {
+  const p = clamp(progress, 0, 1);
+  if (p >= 1) {
+    return { cam: CAMERA, yawDelta: 0, diveSpeed: 0 };
+  }
+
+  const approach = easeOutQuart(p);
+  const orbitArc = Math.sin(p * Math.PI) * deg(16); // 围绕弧线外摆增强环绕感
+  const startYaw = deg(-54);
+  const yaw = startYaw + (REST_CAM_OPTS.yaw - startYaw) * easeInOutCubic(p) + orbitArc;
+  const tilt = deg(59) + (REST_CAM_OPTS.tilt - deg(59)) * approach;
+  const eye = 19.6 + (REST_CAM_OPTS.eye - 19.6) * approach;
+  const focal = 1180 + (REST_CAM_OPTS.focal - 1180) * approach;
+  const originY = 535 + (REST_CAM_OPTS.originY - 535) * approach;
+
+  const cam = createCamera({
+    focal,
+    originX: REST_CAM_OPTS.originX,
+    originY,
+    tilt,
+    eye,
+    yaw,
+  });
+
+  const diveSpeed = Math.sin(p * Math.PI) * (1 - p * 0.35);
+  return {
+    cam,
+    yawDelta: yaw - REST_CAM_OPTS.yaw,
+    diveSpeed,
+  };
+}
 
 interface GroupSpec {
   key: string;
@@ -38,8 +107,6 @@ const buildGroup = (spec: GroupSpec): BoxModel[] => {
   const cos = Math.cos(yaw);
   const sin = Math.sin(yaw);
 
-  // Solve the world x that projects onto the requested screen column, so the
-  // composition stays controllable while the camera keeps its heading.
   const sinCam = Math.sin(CAMERA.yaw);
   const cosCam = Math.cos(CAMERA.yaw);
   const sinTilt = Math.sin(CAMERA.tilt);
@@ -75,10 +142,6 @@ const buildGroup = (spec: GroupSpec): BoxModel[] => {
 
 const WALL_Z = 24.4;
 
-/* Balanced gallery-grade spatial composition:
-   - Rear wing banks with generous architectural aisles
-   - Staggered mid-ground yellow accent bank & right-hand companion bank
-   - Gently curved foreground showcase units with the coral centerpiece stepped forward */
 const GROUPS: GroupSpec[] = [
   { key: 'north-left', tone: 'white', z: 22.8, screenCenter: 268, screenUnit: 46, screenHeight: 86, count: 4, depth: 1.15 },
   { key: 'north-mid', tone: 'white', z: 22.8, screenCenter: 735, screenUnit: 47, screenHeight: 90, count: 5, depth: 1.15 },
@@ -92,7 +155,6 @@ const GROUPS: GroupSpec[] = [
 ];
 
 const BOXES: BoxModel[] = GROUPS.flatMap(buildGroup);
-
 const SORTED_BOXES = [...BOXES].sort((left, right) => right.z - left.z);
 
 const cross2D = (o: Point, a: Point, b: Point) =>
@@ -109,7 +171,7 @@ const buildBoxHull = (box: BoxModel): Point[] => {
       for (const y of [base, base + box.h]) {
         const lx = (sx * box.w) / 2;
         const lz = (sz * box.d) / 2;
-        pts.push(project(box.x + lx * cos - lz * sin, y, box.z + lx * sin + lz * cos));
+        pts.push(CAMERA.project(box.x + lx * cos - lz * sin, y, box.z + lx * sin + lz * cos));
       }
     }
   }
@@ -133,21 +195,76 @@ const pointInHull = (pt: Point, hull: Point[]) => {
   return true;
 };
 
-/* Front-to-back hit-testing list so pointer hover always picks the nearest visible model. */
 const HIT_BOXES = [...SORTED_BOXES]
   .reverse()
   .map((box) => ({ key: box.key, hull: buildBoxHull(box) }));
 
 const LAG_BOX = BOXES.find((box) => box.key === 'unit-lag-0') ?? BOXES[0];
 
-const WALL_BASE = floorY(WALL_Z);
-
 const TILE = 1.6;
 const FLOOR_LINES_X = Array.from({ length: 21 }, (_, index) => (index - 10) * TILE);
 const FLOOR_LINES_Z = Array.from({ length: 11 }, (_, index) => 8 + index * TILE);
 
-/** Projected footprint of a box with optional directional cast-shadow offset. */
-const footprint = (box: BoxModel, expand: number, shiftX = 0, shiftZ = 0) => {
+interface FloorWaveTile {
+  key: string;
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+  /** 从左上（远左）到右下（近右）的参差波浪起点进度 [0..0.68] */
+  startAt: number;
+  /** 每块地板略微参差的波峰高度 */
+  crestAmp: number;
+  /** 交替微弱明暗色差，增强正方形地板立体层次 */
+  alt: 0 | 1;
+}
+
+const buildFloorWaveTiles = (): FloorWaveTile[] => {
+  const tiles: FloorWaveTile[] = [];
+  const minIx = -9;
+  const maxIx = 9;
+  const minIz = 0;
+  const maxIz = 9; // z from 8 + iz*1.6 up to 24.0
+  const spanX = maxIx - minIx;
+  const spanZ = maxIz - minIz;
+
+  // 按远到近 (iz 降序) 排布，保证 SVG 画家算法前景压背景不穿插
+  for (let iz = maxIz; iz >= minIz; iz -= 1) {
+    for (let ix = minIx; ix <= maxIx; ix += 1) {
+      const x0 = ix * TILE;
+      const x1 = (ix + 1) * TILE;
+      const z0 = 8 + iz * TILE;
+      const z1 = Math.min(WALL_Z, z0 + TILE);
+      // 左上角 = 低 ix + 高 iz；右下角 = 高 ix + 低 iz
+      const diag = ((ix - minIx) / spanX + (maxIz - iz) / spanZ) * 0.5;
+      const hash = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453;
+      const jitter = (hash - Math.floor(hash) - 0.5) * 0.11;
+      const startAt = clamp(diag * 0.56 + jitter + 0.04, 0, 0.64);
+      const crestAmp = 0.24 + (hash - Math.floor(hash)) * 0.24;
+      tiles.push({
+        key: `ft-${ix}-${iz}`,
+        x0,
+        x1,
+        z0,
+        z1,
+        startAt,
+        crestAmp,
+        alt: (((ix + iz) & 1) as 0 | 1),
+      });
+    }
+  }
+  return tiles;
+};
+
+const FLOOR_WAVE_TILES = buildFloorWaveTiles();
+
+const footprint = (
+  box: BoxModel,
+  cam: Camera3D,
+  expand: number,
+  shiftX = 0,
+  shiftZ = 0,
+) => {
   const yaw = box.yaw ?? 0;
   const cos = Math.cos(yaw);
   const sin = Math.sin(yaw);
@@ -155,7 +272,7 @@ const footprint = (box: BoxModel, expand: number, shiftX = 0, shiftZ = 0) => {
   const at = (sx: number, sz: number) => {
     const lx = (sx * box.w * expand) / 2;
     const lz = (sz * box.d * expand) / 2;
-    return project(
+    return cam.project(
       box.x + shiftX + lx * cos - lz * sin,
       base,
       box.z + shiftZ + lx * sin + lz * cos,
@@ -175,10 +292,62 @@ const estimateLabelWidth = (text: string) => {
   return Math.min(320, Math.max(108, width + 38));
 };
 
+const ptsStr = (pts: Point[]) =>
+  pts.map((p) => p.x.toFixed(1) + ',' + p.y.toFixed(1)).join(' ');
+
 export function KnowledgeHall({ label }: { label: string }) {
   const uid = useId().replace(/:/g, '');
   const hallRef = useRef<HTMLDivElement | null>(null);
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+
+  const reducedMotion =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const [introProgress, setIntroProgress] = useState<number>(() =>
+    reducedMotion ? 1 : 0,
+  );
+
+  // 入场镜头俯冲围绕 + 正方形地板左上至右下参差波浪加载，并同步桥接状态给蜜蜂第三视角跟随
+  useEffect(() => {
+    if (reducedMotion) {
+      window.__ksIntroBridge = { active: false, progress: 1, yawDelta: 0, diveSpeed: 0 };
+      setIntroProgress(1);
+      return;
+    }
+
+    const startedAt = performance.now();
+    let rafId = 0;
+
+    const step = (now: number) => {
+      const p = clamp((now - startedAt) / INTRO_DURATION_MS, 0, 1);
+      const { yawDelta, diveSpeed } = buildIntroCamera(p);
+      window.__ksIntroBridge = {
+        active: p < 1,
+        progress: p,
+        yawDelta,
+        diveSpeed,
+      };
+      setIntroProgress(p);
+      if (p < 1) {
+        rafId = window.requestAnimationFrame(step);
+      }
+    };
+
+    window.__ksIntroBridge = {
+      active: true,
+      progress: 0,
+      yawDelta: deg(-44),
+      diveSpeed: 0.4,
+    };
+    rafId = window.requestAnimationFrame(step);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.__ksIntroBridge = { active: false, progress: 1, yawDelta: 0, diveSpeed: 0 };
+    };
+  }, [reducedMotion]);
 
   useEffect(() => {
     const onPointerMove = (e: PointerEvent) => {
@@ -221,6 +390,14 @@ export function KnowledgeHall({ label }: { label: string }) {
     };
   }, []);
 
+  const activeCamera = useMemo(
+    () => buildIntroCamera(introProgress).cam,
+    [introProgress],
+  );
+  const isIntro = introProgress < 1;
+  const wallBase = activeCamera.project(0, 0, WALL_Z).y;
+  const gridOpacity = isIntro ? smoothstep(0.68, 1.0, introProgress) : 1;
+
   const ids = {
     wall: 'ks-wall-' + uid,
     floor: 'ks-floor-grad-' + uid,
@@ -238,7 +415,11 @@ export function KnowledgeHall({ label }: { label: string }) {
   const shades = { face: ids.shade, top: ids.topShade, side: ids.sideShade };
 
   const labelWidth = estimateLabelWidth(label);
-  const lagTop = project(LAG_BOX.x, (LAG_BOX.y0 ?? 0) + LAG_BOX.h, LAG_BOX.z);
+  const lagTop = activeCamera.project(
+    LAG_BOX.x,
+    (LAG_BOX.y0 ?? 0) + LAG_BOX.h,
+    LAG_BOX.z,
+  );
   const labelX = lagTop.x;
   const labelY = lagTop.y - 48;
 
@@ -289,7 +470,12 @@ export function KnowledgeHall({ label }: { label: string }) {
             <stop offset="100%" stopColor="var(--ks-hall-vignette)" stopOpacity="0.18" />
           </radialGradient>
           <clipPath id={ids.clip}>
-            <rect x="0" y={WALL_BASE} width={VIEW_W} height={VIEW_H - WALL_BASE} />
+            <rect
+              x="0"
+              y={Math.max(0, wallBase)}
+              width={VIEW_W}
+              height={Math.max(0, VIEW_H - Math.max(0, wallBase))}
+            />
           </clipPath>
           <filter id={ids.blur} x="-70%" y="-220%" width="240%" height="540%">
             <feGaussianBlur stdDeviation="8" />
@@ -305,16 +491,77 @@ export function KnowledgeHall({ label }: { label: string }) {
         <rect x="0" y="0" width={VIEW_W} height={VIEW_H} fill={'url(#' + ids.floor + ')'} />
         <rect
           x="0"
-          y={WALL_BASE}
+          y={Math.max(0, wallBase)}
           width={VIEW_W}
-          height={VIEW_H - WALL_BASE}
+          height={Math.max(0, VIEW_H - Math.max(0, wallBase))}
           fill={'url(#' + ids.floorGlow + ')'}
         />
 
-        <g clipPath={'url(#' + ids.clip + ')'} fill="none" strokeLinecap="round">
+        {/* 入场阶段：正方形地板从左上到右下参差波浪起伏加载 */}
+        {isIntro ? (
+          <g clipPath={'url(#' + ids.clip + ')'}>
+            {FLOOR_WAVE_TILES.map((tile) => {
+              const localU = clamp((introProgress - tile.startAt) / 0.34, 0, 1);
+              if (localU <= 0.005) return null;
+              // 先从地底升起并带参差波峰过冲，再平滑落平到 y=0
+              const rise = easeOutQuart(localU);
+              const waveCrest = Math.sin(localU * Math.PI) * tile.crestAmp;
+              const tileY = -1.15 * (1 - rise) + waveCrest;
+              const fade = smoothstep(0, 0.32, localU);
+              const settleFade = 1 - smoothstep(0.84, 1.0, introProgress);
+              const op = fade * (0.26 + 0.74 * settleFade);
+
+              const p00 = activeCamera.project(tile.x0, tileY, tile.z0);
+              const p10 = activeCamera.project(tile.x1, tileY, tile.z0);
+              const p11 = activeCamera.project(tile.x1, tileY, tile.z1);
+              const p01 = activeCamera.project(tile.x0, tileY, tile.z1);
+
+              // 升起期间给近侧边缘加一道立体厚度裙边，强化参差波浪方块感
+              const skirtDepth = Math.max(0, (1 - localU) * 0.42 + waveCrest * 0.55);
+              const s00 =
+                skirtDepth > 0.02
+                  ? activeCamera.project(tile.x0, tileY - skirtDepth, tile.z0)
+                  : null;
+              const s10 =
+                skirtDepth > 0.02
+                  ? activeCamera.project(tile.x1, tileY - skirtDepth, tile.z0)
+                  : null;
+
+              return (
+                <g key={tile.key} opacity={op.toFixed(3)}>
+                  {s00 && s10 ? (
+                    <polygon
+                      points={ptsStr([p00, p10, s10, s00])}
+                      fill="var(--ks-hall-line)"
+                      fillOpacity="0.34"
+                    />
+                  ) : null}
+                  <polygon
+                    points={ptsStr([p00, p10, p11, p01])}
+                    fill={
+                      tile.alt === 0
+                        ? 'var(--ks-hall-floor)'
+                        : 'var(--ks-hall-floor-near)'
+                    }
+                    stroke="var(--ks-hall-line)"
+                    strokeWidth="1.15"
+                    strokeOpacity="0.62"
+                  />
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+
+        <g
+          clipPath={'url(#' + ids.clip + ')'}
+          fill="none"
+          strokeLinecap="round"
+          opacity={gridOpacity}
+        >
           {FLOOR_LINES_Z.map((lineZ) => {
-            const left = project(-60, 0, lineZ);
-            const right = project(60, 0, lineZ);
+            const left = activeCamera.project(-60, 0, lineZ);
+            const right = activeCamera.project(60, 0, lineZ);
             return (
               <line
                 key={'floor-z-' + lineZ}
@@ -329,8 +576,8 @@ export function KnowledgeHall({ label }: { label: string }) {
             );
           })}
           {FLOOR_LINES_X.map((lineX) => {
-            const far = project(lineX, 0, WALL_Z);
-            const near = project(lineX, 0, 9.4);
+            const far = activeCamera.project(lineX, 0, WALL_Z);
+            const near = activeCamera.project(lineX, 0, 9.4);
             return (
               <line
                 key={'floor-x-' + lineX}
@@ -346,10 +593,16 @@ export function KnowledgeHall({ label }: { label: string }) {
           })}
         </g>
 
-        <rect x="0" y="0" width={VIEW_W} height={WALL_BASE + 1} fill={'url(#' + ids.wall + ')'} />
         <rect
           x="0"
-          y={WALL_BASE - 1.2}
+          y="0"
+          width={VIEW_W}
+          height={Math.max(0, wallBase + 1)}
+          fill={'url(#' + ids.wall + ')'}
+        />
+        <rect
+          x="0"
+          y={wallBase - 1.2}
           width={VIEW_W}
           height="1.6"
           fill="var(--ks-hall-baseboard)"
@@ -357,7 +610,7 @@ export function KnowledgeHall({ label }: { label: string }) {
         />
         <rect
           x="0"
-          y={WALL_BASE}
+          y={wallBase}
           width={VIEW_W}
           height="22"
           fill={'url(#' + ids.haze + ')'}
@@ -370,16 +623,14 @@ export function KnowledgeHall({ label }: { label: string }) {
               className="ks-pop-shadow"
               style={{ animationDelay: index * 54 + 'ms' }}
             >
-              {/* Soft directional studio cast shadow */}
               <polygon
-                points={footprint(spec, 1.18, 0.24, -0.14)}
+                points={footprint(spec, activeCamera, 1.18, 0.24, -0.14)}
                 fill="var(--ks-shadow)"
                 opacity="0.34"
                 filter={'url(#' + ids.blur + ')'}
               />
-              {/* Tight ambient-occlusion contact shadow */}
               <polygon
-                points={footprint(spec, 1.035, 0.04, -0.02)}
+                points={footprint(spec, activeCamera, 1.035, 0.04, -0.02)}
                 fill="var(--ks-shadow)"
                 opacity="0.58"
                 filter={'url(#' + ids.blurSoft + ')'}
@@ -388,14 +639,18 @@ export function KnowledgeHall({ label }: { label: string }) {
             <g className="ks-pop" style={{ animationDelay: index * 54 + 'ms' }}>
               <BoxSurface
                 box={hoveredKey === spec.key ? { ...spec, tone: 'yellow' } : spec}
-                camera={CAMERA}
+                camera={activeCamera}
                 shades={shades}
               />
             </g>
           </g>
         ))}
 
-        <g className="ks-hall-tag" filter={'url(#' + ids.tagShadow + ')'}>
+        <g
+          className="ks-hall-tag"
+          filter={'url(#' + ids.tagShadow + ')'}
+          opacity={isIntro ? smoothstep(0.65, 0.98, introProgress) : 1}
+        >
           <rect
             x={labelX - labelWidth / 2}
             y={labelY}
@@ -446,13 +701,15 @@ export function KnowledgeHall({ label }: { label: string }) {
         />
       </svg>
 
-      <FloorPetals
-        camera={CAMERA}
-        viewW={VIEW_W}
-        viewH={VIEW_H}
-        wallZ={WALL_Z}
-        obstacles={BOXES}
-      />
+      {!isIntro ? (
+        <FloorPetals
+          camera={CAMERA}
+          viewW={VIEW_W}
+          viewH={VIEW_H}
+          wallZ={WALL_Z}
+          obstacles={BOXES}
+        />
+      ) : null}
     </div>
   );
 }
