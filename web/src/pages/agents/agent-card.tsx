@@ -11,6 +11,7 @@ import {
 import { AgentCategory } from "@/constants/agent";
 import { useNavigatePage } from "@/hooks/logic-hooks/navigate-hooks";
 import { AgentListItemType, IFlow } from "@/interfaces/database/agent";
+import { requestAgentDragonflyTransition } from "@/layouts/components/agent-dragonfly-transition";
 import { cn } from "@/lib/utils";
 import { formatDate } from "@/utils/date";
 import { Tag } from "lucide-react";
@@ -157,15 +158,28 @@ export function AgentCard({ data, showAgentRenameModal }: DatasetCardProps) {
     !hasDesc && !hasTags && "liquid-agent--compact",
   );
 
-  const handleClick = () => {
-    // navigateToAgent is curried: it returns the handler, so it has to be called
-    navigateToAgent(data?.id, data.canvas_category as AgentCategory)();
+  const triggerOpen = (originX?: number, originY?: number) => {
+    const commit = () =>
+      navigateToAgent(data?.id, data.canvas_category as AgentCategory)();
+    const started = requestAgentDragonflyTransition({
+      commit,
+      originX,
+      originY,
+    });
+    if (!started) {
+      commit();
+    }
+  };
+
+  const handleClick = (event: React.MouseEvent<HTMLElement>) => {
+    triggerOpen(event.clientX, event.clientY);
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      handleClick();
+      const rect = event.currentTarget.getBoundingClientRect();
+      triggerOpen(rect.left + rect.width * 0.5, rect.top + rect.height * 0.5);
     }
   };
 

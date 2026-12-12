@@ -104,6 +104,7 @@ type SurfaceRipple = {
 
 const COLS = 150;
 const GRAVITY = 1950;
+const START_FILL = 0.7;
 const PEAK_FILL = 0.9;
 const REST_FILL = 0.1;
 const MAX_RIPPLES = 8;
@@ -327,7 +328,7 @@ export function AgentWaterIntro() {
     };
 
     let phase: 'rising' | 'peak_hold' | 'draining' | 'resting' = reduced ? 'resting' : 'rising';
-    let fillRatio = reduced ? REST_FILL : 0.0;
+    let fillRatio = reduced ? REST_FILL : START_FILL;
     let peakReached = reduced;
     let phaseTime = 0;
     let totalTime = 0;

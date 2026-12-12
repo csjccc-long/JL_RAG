@@ -1,6 +1,7 @@
 import { Outlet, useLocation } from 'react-router';
 import { cn } from '@/lib/utils';
 import { Routes } from '@/routes';
+import { AgentDragonflyTransition } from './components/agent-dragonfly-transition';
 import { DatasetBeeTransition } from './components/dataset-bee-transition';
 import { Header } from './components/header';
 import { HomePetalTransition } from './components/home-petal-transition';
@@ -46,6 +47,7 @@ export function RootLayoutContainer({ children }: React.PropsWithChildren) {
       <main className="size-full min-w-0 overflow-hidden">{children}</main>
       <HomePetalTransition />
       <DatasetBeeTransition />
+      <AgentDragonflyTransition />
     </div>
   );
 }
