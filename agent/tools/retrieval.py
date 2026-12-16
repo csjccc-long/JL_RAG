@@ -72,6 +72,10 @@ class RetrievalParam(ToolParamBase):
         self.cross_languages = []
         self.toc_enhance = False
         self.meta_data_filter = {}
+        # ECC Iterative Retrieval controls (opt-in, backward compatible)
+        self.iterative_retrieval = False
+        self.max_retrieval_rounds = 3
+        self.relevance_threshold = 0.55
 
     def check(self):
         self.check_decimal_float(self.similarity_threshold, "[Retrieval] Similarity threshold")
@@ -196,21 +200,48 @@ class Retrieval(ToolBase, ABC):
 
         if kbs:
             query = re.sub(r"^user[:：\s]*", "", query, flags=re.IGNORECASE)
-            kbinfos = await settings.retriever.retrieval(
-                query,
-                embd_mdl,
-                [kb.tenant_id for kb in kbs],
-                filtered_kb_ids,
-                1,
-                self._param.top_n,
-                self._param.similarity_threshold,
-                1 - self._param.keywords_similarity_weight,
-                top=self._param.top_k,
-                doc_ids=doc_ids,
-                aggs=True,
-                rerank_mdl=rerank_mdl,
-                rank_feature=label_question(query, kbs),
-            )
+
+            async def _single_search(q: str):
+                return await settings.retriever.retrieval(
+                    q,
+                    embd_mdl,
+                    [kb.tenant_id for kb in kbs],
+                    filtered_kb_ids,
+                    1,
+                    self._param.top_n,
+                    self._param.similarity_threshold,
+                    1 - self._param.keywords_similarity_weight,
+                    top=self._param.top_k,
+                    doc_ids=doc_ids,
+                    aggs=True,
+                    rerank_mdl=rerank_mdl,
+                    rank_feature=label_question(q, kbs),
+                )
+
+            if getattr(self._param, "iterative_retrieval", False):
+                from agent.tools.iterative_retrieval import IterativeRetrievalConfig, IterativeRetriever
+
+                doc_aggs_merged: list[dict] = []
+
+                async def _search_chunks(q: str):
+                    res = await _single_search(q)
+                    if res.get("doc_aggs"):
+                        doc_aggs_merged.extend(res["doc_aggs"])
+                    return res.get("chunks") or []
+
+                ir = IterativeRetriever(
+                    _search_chunks,
+                    config=IterativeRetrievalConfig(
+                        max_rounds=int(getattr(self._param, "max_retrieval_rounds", 3) or 3),
+                        relevance_threshold=float(getattr(self._param, "relevance_threshold", 0.55) or 0.55),
+                        target_chunks=max(1, int(self._param.top_n)),
+                        max_total_chunks=max(int(self._param.top_n), 12),
+                    ),
+                )
+                ir_result = await ir.retrieve(query)
+                kbinfos = {"chunks": ir_result.chunks, "doc_aggs": doc_aggs_merged}
+            else:
+                kbinfos = await _single_search(query)
             if self.check_if_canceled("Retrieval processing"):
                 return
 
@@ -254,6 +285,16 @@ class Retrieval(ToolBase, ABC):
         if not kbinfos["chunks"]:
             self.set_output("formalized_content", self._param.empty_response)
             return
+
+        # Register high-signal chunks into active AgentTeam Shared Evidence Blackboard if present
+        try:
+            from agent.team_blackboard import current_blackboard
+
+            board = current_blackboard()
+            if board is not None:
+                board.add_batch(kbinfos["chunks"], worker_id=self._id)
+        except Exception:
+            pass
 
         # Format the chunks for JSON output (similar to how other tools do it)
         json_output = kbinfos["chunks"].copy()

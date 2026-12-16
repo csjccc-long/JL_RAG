@@ -41,6 +41,7 @@ from agent.delegation import (
     DelegationError,
     DelegationRecord,
     HIERARCHICAL_PROCESS,
+    PLAN_AND_EXECUTE_PROCESS,
     SEQUENTIAL_PROCESS,
     CONSENSUS_PROCESS,
     DEBATE_PROCESS,
@@ -52,8 +53,23 @@ from agent.delegation import (
     WorkerSpec,
     delegation_scope,
 )
-
+from agent.team_blackboard import EvidenceBlackboard, blackboard_scope
+from agent.team_hooks import DelegationContext, StopContext, TeamHookManager
+from agent.team_planner import (
+    DAGTaskSpec,
+    PLANNER_OUTPUT_INSTRUCTION,
+    build_fallback_dag,
+    parse_plan_dag,
+    topological_layers,
+)
 from agent.team_progress import record_finish, record_start, reset_progress
+from agent.team_verifier import (
+    HANDOFF_OUTPUT_INSTRUCTION,
+    ModelRouter,
+    StrategicCompactor,
+    WorkerVerifier,
+    parse_handoff,
+)
 from agent.tools.base import ToolBase, ToolParamBase
 """
 AgentTeamParam 定义了这个组件的配置面，支持多个流程模式：
@@ -131,10 +147,23 @@ def _custom_header_dict(value: Mapping[str, Any] | None) -> dict[str, Any]:
     return deepcopy(dict(value))
 
 
-def _create_worker_agent(canvas, owner_id: str, custom_header: Mapping[str, Any] | None, worker: WorkerSpec):
+def _create_worker_agent(
+    canvas,
+    owner_id: str,
+    custom_header: Mapping[str, Any] | None,
+    worker: WorkerSpec,
+    *,
+    llm_id_override: str = "",
+    extra_sys_prompt: str = "",
+):
     from agent.component import component_class
 
     agent_config = deepcopy(dict(worker.agent_config))
+    if llm_id_override:
+        agent_config["llm_id"] = llm_id_override
+    if extra_sys_prompt:
+        base_sys = str(agent_config.get("sys_prompt") or "").strip()
+        agent_config["sys_prompt"] = f"{base_sys}\n\n{extra_sys_prompt}".strip() if base_sys else extra_sys_prompt
     team_header = _custom_header_dict(custom_header)
     worker_header = agent_config.get("custom_header")
     agent_config["custom_header"] = _custom_header_dict(worker_header) if isinstance(worker_header, Mapping) else team_header
@@ -163,9 +192,18 @@ async def _execute_worker_agent(
     expected_output: str,
     reasoning: str,
     worker_agent=None,
+    llm_id_override: str = "",
+    extra_sys_prompt: str = "",
 ) -> str:
     if worker_agent is None:
-        worker_agent = _create_worker_agent(canvas, owner_id, custom_header, worker)
+        worker_agent = _create_worker_agent(
+            canvas,
+            owner_id,
+            custom_header,
+            worker,
+            llm_id_override=llm_id_override,
+            extra_sys_prompt=extra_sys_prompt,
+        )
     worker_context = context
     if worker_context:
         worker_context += "\n\n"
@@ -549,6 +587,19 @@ class AgentTeamParam(ComponentParamBase):
         self.max_depth = 3
         self.worker_timeout = 300
         self.custom_header = {}
+        # ECC harness enhancements (all backward-compatible defaults)
+        self.enable_hooks = True
+        self.redact_pii = False
+        self.enable_blackboard = True
+        self.enable_verification = True
+        self.max_verify_retries = 1
+        self.use_structured_handoff = False
+        self.compact_rounds = True
+        self.role_models = {}
+        self.escalation_llm_id = ""
+        self.enable_instincts = False
+        self.enable_skills = True
+        self.fallback_skill = "general-qa"
 
     def check(self):
         if self.process not in AGENT_TEAM_PROCESSES:
@@ -579,6 +630,12 @@ class AgentTeamParam(ComponentParamBase):
                 raise ValueError("[AgentTeam] judge is not supported by the hierarchical process")
             return True
 
+        if self.process == PLAN_AND_EXECUTE_PROCESS:
+            _agent_params_from_spec(self.manager, component="AgentTeam")
+            if self.judge.strip():
+                registry.resolve(self.judge.strip())
+            return True
+
         if self.manager:
             raise ValueError(f"[AgentTeam] Manager is not supported by the {self.process} process")
         team_tasks = _resolve_team_tasks(registry, self.tasks, self.process)
@@ -603,6 +660,17 @@ class AgentTeam(ComponentBase):
         self._delegations: list[DelegationRecord] = []
         self._manager_agent = None
         self._delegate_tool = None
+        self._hook_manager = TeamHookManager.default(
+            prefer_unused_workers=True,
+            redact_pii=bool(getattr(param, "redact_pii", False)),
+            enable_cache=bool(getattr(param, "enable_hooks", True)),
+        )
+        self._blackboard = EvidenceBlackboard(task_id=self._progress_task_id)
+        self._verifier = WorkerVerifier(verify_citations=bool(getattr(param, "enable_blackboard", True)))
+        self._model_router = ModelRouter(
+            role_models=dict(getattr(param, "role_models", None) or {}),
+            escalation_llm_id=str(getattr(param, "escalation_llm_id", "") or ""),
+        )
 
     def get_input_elements(self) -> dict[str, Any]:
         if self._param.process != HIERARCHICAL_PROCESS:
@@ -664,17 +732,183 @@ class AgentTeam(ComponentBase):
         if created_time is not None:
             self.set_output("_created_time", created_time)
         reset_progress(self._progress_task_id)
-        if self._param.process == SEQUENTIAL_PROCESS:
-            return await self._invoke_sequential_async(**kwargs)
-        if self._param.process == PARALLEL_PROCESS:
-            return await self._invoke_parallel_async(**kwargs)
-        if self._param.process == VOTE_PROCESS:
-            return await self._invoke_vote_async(**kwargs)
-        if self._param.process == DEBATE_PROCESS:
-            return await self._invoke_debate_async(**kwargs)
-        if self._param.process == CONSENSUS_PROCESS:
-            return await self._invoke_consensus_async(**kwargs)
-        return await self._invoke_hierarchical_async(**kwargs)
+        self._blackboard = EvidenceBlackboard(task_id=self._progress_task_id)
+        if hasattr(self, "_hook_manager") and self._hook_manager is not None:
+            self._hook_manager.reset()
+        with blackboard_scope(self._blackboard):
+            if self._param.process == SEQUENTIAL_PROCESS:
+                return await self._invoke_sequential_async(**kwargs)
+            if self._param.process == PARALLEL_PROCESS:
+                return await self._invoke_parallel_async(**kwargs)
+            if self._param.process == VOTE_PROCESS:
+                return await self._invoke_vote_async(**kwargs)
+            if self._param.process == DEBATE_PROCESS:
+                return await self._invoke_debate_async(**kwargs)
+            if self._param.process == CONSENSUS_PROCESS:
+                return await self._invoke_consensus_async(**kwargs)
+            if self._param.process == PLAN_AND_EXECUTE_PROCESS:
+                return await self._invoke_plan_and_execute_async(**kwargs)
+            return await self._invoke_hierarchical_async(**kwargs)
+
+    def _build_role_agent(self, role: str, extra_sys_prompt: str = ""):
+        from agent.component import component_class
+
+        manager_params = _agent_params_from_spec(self._param.manager, component="AgentTeam")
+        base_sys = str(manager_params.get("sys_prompt") or "").strip()
+        if extra_sys_prompt:
+            manager_params["sys_prompt"] = f"{base_sys}\n\n{extra_sys_prompt}".strip() if base_sys else extra_sys_prompt
+        routed_llm = self._model_router.resolve_for_role(role, str(manager_params.get("llm_id") or ""))
+        if routed_llm:
+            manager_params["llm_id"] = routed_llm
+        team_header = _custom_header_dict(self._param.custom_header)
+        manager_header = manager_params.get("custom_header")
+        manager_params["custom_header"] = _custom_header_dict(manager_header) if isinstance(manager_header, Mapping) else team_header
+        # Planner and Synthesizer do not call DelegateTask directly
+        manager_params["tools"] = []
+        param = component_class("AgentParam")()
+        param.update(manager_params)
+        param.check()
+        return component_class("Agent")(self._canvas, f"{self._id}-->{role}", param)
+
+    async def _invoke_plan_and_execute_async(self, **kwargs):
+        user_prompt = str(kwargs.get("user_prompt") or "").strip()
+        runtime_context = str(kwargs.get("context") or "").strip()
+
+        # Phase 1: Planner produces structured DAG JSON (no tool execution)
+        planner_sys = f"{PLANNER_OUTPUT_INSTRUCTION}\n\nAvailable workers:\n{self._registry.describe()}"
+        planner_fallback = False
+        try:
+            planner = self._build_role_agent("planner", extra_sys_prompt=planner_sys)
+            await planner._invoke_async(
+                user_prompt=user_prompt,
+                context=runtime_context,
+                reasoning="Decompose the user request into a structured task DAG.",
+            )
+            if planner.error():
+                raise DelegationError(str(planner.error()))
+            plan_text = str(planner.output("content") or "")
+            dag_tasks = parse_plan_dag(plan_text, self._registry)
+        except Exception as exc:
+            _logger.warning("[AgentTeam] planner fallback triggered: %s", exc)
+            planner_fallback = True
+            dag_tasks = build_fallback_dag(user_prompt, self._registry)
+
+        layers = topological_layers(dag_tasks)
+
+        # Phase 2: Deterministic topological wave execution with Handoff cards + Blackboard
+        completed_handoffs: dict[str, dict[str, Any]] = {}
+        all_results: list[dict[str, Any]] = []
+        semaphore = asyncio.Semaphore(self._param.max_concurrency)
+
+        for layer_idx, layer in enumerate(layers, start=1):
+            async def _run_dag_node(node: DAGTaskSpec) -> dict[str, Any]:
+                dep_cards = []
+                for dep_id in node.depends_on:
+                    dep_info = completed_handoffs.get(dep_id)
+                    if dep_info and dep_info.get("card"):
+                        dep_cards.append(f"UPSTREAM [{dep_id}]:\n{dep_info['card']}")
+                upstream_ctx = "\n\n".join(dep_cards)
+                spec = TeamTaskSpec(
+                    index=node.index,
+                    worker=node.worker,
+                    task=node.task,
+                    context=node.context,
+                    expected_output=node.expected_output,
+                )
+                extra_instr = HANDOFF_OUTPUT_INSTRUCTION if getattr(self._param, "use_structured_handoff", False) else ""
+                async with semaphore:
+                    res = await self._run_task(
+                        spec,
+                        process=PLAN_AND_EXECUTE_PROCESS,
+                        round_index=layer_idx,
+                        previous_context=upstream_ctx,
+                        user_prompt=user_prompt,
+                        runtime_context=runtime_context,
+                        expected_output_instruction=extra_instr,
+                    )
+                handoff = parse_handoff(res.get("content", ""))
+                completed_handoffs[node.id] = {
+                    "task_id": node.id,
+                    "worker_id": node.worker.id,
+                    "status": res["status"],
+                    "handoff": handoff.as_dict(),
+                    "card": handoff.format_card(worker_id=node.worker.id),
+                }
+                res["dag_task_id"] = node.id
+                res["depends_on"] = list(node.depends_on)
+                res["handoff"] = handoff.as_dict()
+                return res
+
+            layer_results = await asyncio.gather(*(_run_dag_node(node) for node in layer))
+            all_results.extend(layer_results)
+
+        self._sort_delegations()
+        self.set_output("delegations", [record.as_dict() for record in self._delegations])
+
+        # Phase 3: Synthesizer combines compact handoff cards + blackboard evidence
+        handoff_summary = "\n\n".join(
+            f"[{item['task_id']} / {item['worker_id']}] ({item['status']}):\n{item['card']}"
+            for item in completed_handoffs.values()
+        )
+        bb_index = self._blackboard.format_index() if getattr(self._param, "enable_blackboard", True) else ""
+        synth_context = "\n\n".join(part for part in (runtime_context, handoff_summary, bb_index) if part)
+        final_content = handoff_summary
+        try:
+            synthesizer = self._build_role_agent(
+                "synthesizer",
+                extra_sys_prompt="Synthesize the worker findings into a clear, accurate final answer. Cite shared evidence IDs [E#] when available. Do not invent facts.",
+            )
+            await synthesizer._invoke_async(
+                user_prompt=user_prompt,
+                context=synth_context,
+                reasoning="Synthesize completed DAG worker results into the final answer.",
+            )
+            if not synthesizer.error() and str(synthesizer.output("content") or "").strip():
+                final_content = str(synthesizer.output("content"))
+        except Exception as exc:
+            _logger.warning("[AgentTeam] synthesizer fallback to handoff summary: %s", exc)
+
+        succeeded = sum(r["status"] == "ok" for r in all_results)
+        status = "ok" if succeeded == len(all_results) else "partial" if succeeded else "error"
+        payload = {
+            "process": PLAN_AND_EXECUTE_PROCESS,
+            "status": status,
+            "planner_fallback": planner_fallback,
+            "plan": [
+                {
+                    "id": t.id,
+                    "worker_id": t.worker.id,
+                    "task": t.task,
+                    "depends_on": list(t.depends_on),
+                }
+                for t in dag_tasks
+            ],
+            "layers": [[t.id for t in layer] for layer in layers],
+            "results": all_results,
+            "handoffs": list(completed_handoffs.values()),
+            "evidence": self._blackboard.list_items(),
+            "votes": [],
+            "rounds": [{"round": idx + 1, "tasks": [t.id for t in layer]} for idx, layer in enumerate(layers)],
+            "consensus": False,
+            "winner": None,
+        }
+        if getattr(self._param, "enable_hooks", True) and hasattr(self, "_hook_manager"):
+            stop_ctx = StopContext(
+                process=PLAN_AND_EXECUTE_PROCESS,
+                registered_workers=tuple(w.id for w in self._registry.workers),
+                delegated_workers={r["worker_id"] for r in all_results if r["status"] == "ok"},
+                delegations=[record.as_dict() for record in self._delegations],
+                final_content=final_content,
+                structured=payload,
+            )
+            self._hook_manager.run_on_stop(stop_ctx)
+
+        self.set_output("content", final_content)
+        self.set_output("structured", payload)
+        self.set_output("delegations", [record.as_dict() for record in self._delegations])
+        if not succeeded:
+            self.set_output("_ERROR", "plan_and_execute process produced no successful worker output")
+        return final_content
 
     async def _invoke_hierarchical_async(self, **kwargs):
         manager, delegate_tool = self._build_manager_agent()
@@ -1151,7 +1385,14 @@ class AgentTeam(ComponentBase):
         async def run(task: TeamTaskSpec) -> dict[str, Any]:
             task_previous_context = previous_context
             if previous_responses is not None:
-                task_previous_context = build_previous_round_context(previous_responses, task.index)
+                if getattr(self._param, "compact_rounds", True) and process in (DEBATE_PROCESS, CONSENSUS_PROCESS):
+                    task_previous_context = StrategicCompactor.compact_round(
+                        previous_responses,
+                        round_index=max(round_index - 1, 1),
+                        exclude_task_index=task.index,
+                    )
+                else:
+                    task_previous_context = build_previous_round_context(previous_responses, task.index)
             async with semaphore:
                 return await self._run_task(
                     task,
@@ -1367,17 +1608,132 @@ class AgentTeam(ComponentBase):
             )
         )
 
+    def _collect_extra_sys_prompt_and_sections(self, task: str, worker: WorkerSpec) -> tuple[str, tuple[str, ...]]:
+        """Enrich worker system prompt with matched Instincts and 3-layer resolved Skills.
+
+        Returns (extra_sys_prompt, required_sections) so WorkerVerifier can enforce
+        mandatory playbook sections on the worker output.
+        """
+        blocks: list[str] = []
+        required_sections: tuple[str, ...] = ()
+        if getattr(self._param, "enable_instincts", False):
+            try:
+                from agent.instincts import get_default_instinct_store
+
+                tenant_id = self._canvas.get_tenant_id() if hasattr(self._canvas, "get_tenant_id") else "default"
+                matched = get_default_instinct_store().match_instincts(task, tenant_id=tenant_id, domain=worker.role)
+                if matched:
+                    blocks.append(get_default_instinct_store().format_instincts_prompt(matched))
+            except Exception as exc:
+                _logger.debug("[AgentTeam] instinct lookup skipped: %s", exc)
+        if getattr(self._param, "enable_skills", True):
+            try:
+                from agent.skills_loader import DEFAULT_FALLBACK_SKILL, get_default_skill_registry
+
+                raw_bound = worker.agent_config.get("skills") or ()
+                if isinstance(raw_bound, str):
+                    raw_bound = [raw_bound]
+                fallback_name = getattr(self._param, "fallback_skill", DEFAULT_FALLBACK_SKILL)
+                registry = get_default_skill_registry()
+                resolved_skills = registry.resolve(
+                    task,
+                    bound_skills=raw_bound,
+                    fallback_skill=fallback_name,
+                    max_skills=2,
+                )
+                if resolved_skills:
+                    blocks.append(registry.format_skills_prompt(resolved_skills))
+                    required_sections = registry.collect_required_sections(resolved_skills)
+            except Exception as exc:
+                _logger.debug("[AgentTeam] skill lookup skipped: %s", exc)
+        return "\n\n".join(b for b in blocks if b), required_sections
+
     async def _run_worker(self, worker: WorkerSpec, *, task: str, context: str, expected_output: str) -> str:
-        return await _execute_worker_agent(
-            self._canvas,
-            self._id,
-            self._param.custom_header,
-            worker,
+        use_hooks = bool(getattr(self._param, "enable_hooks", True)) and hasattr(self, "_hook_manager") and self._hook_manager is not None
+        use_blackboard = bool(getattr(self._param, "enable_blackboard", True)) and hasattr(self, "_blackboard") and self._blackboard is not None
+        use_verify = bool(getattr(self._param, "enable_verification", True)) and hasattr(self, "_verifier") and self._verifier is not None
+        max_retries = max(0, int(getattr(self._param, "max_verify_retries", 1)))
+
+        effective_context = context
+        if use_blackboard and len(self._blackboard) > 0:
+            bb_index = self._blackboard.format_index()
+            if bb_index and bb_index not in effective_context:
+                effective_context = f"{effective_context}\n\n{bb_index}".strip() if effective_context else bb_index
+
+        hook_ctx = DelegationContext(
+            worker_id=worker.id,
             task=task,
-            context=context,
+            context=effective_context,
             expected_output=expected_output,
-            reasoning=f"AgentTeam selected worker {worker.id} for this task.",
+            process=self._param.process,
         )
+        if use_hooks:
+            self._hook_manager.run_pre_delegate(hook_ctx, registry=self._registry)
+            if hook_ctx.blocked:
+                raise DelegationError(hook_ctx.block_reason or "delegation blocked by hook")
+            if hook_ctx.cached_result is not None:
+                return hook_ctx.cached_result
+            effective_context = hook_ctx.context
+
+        extra_sys, required_sections = self._collect_extra_sys_prompt_and_sections(task, worker)
+        base_llm = str(worker.agent_config.get("llm_id") or "")
+        routed_llm = self._model_router.resolve_for_role(worker.role or "worker", base_llm) if hasattr(self, "_model_router") else base_llm
+        current_llm = routed_llm
+
+        attempt_context = effective_context
+        last_result = ""
+        for attempt in range(max_retries + 1):
+            last_result = await _execute_worker_agent(
+                self._canvas,
+                self._id,
+                self._param.custom_header,
+                worker,
+                task=task,
+                context=attempt_context,
+                expected_output=expected_output,
+                reasoning=f"AgentTeam selected worker {worker.id} for this task (attempt {attempt + 1}).",
+                llm_id_override=current_llm if current_llm != base_llm else "",
+                extra_sys_prompt=extra_sys,
+            )
+            hook_ctx.worker_result = last_result
+            if use_hooks:
+                self._hook_manager.run_post_worker(hook_ctx)
+                last_result = hook_ctx.worker_result
+
+            if not use_verify:
+                return last_result
+
+            verdict = await self._verifier.verify(
+                last_result,
+                task=task,
+                blackboard=self._blackboard if use_blackboard else None,
+                required_sections=required_sections,
+            )
+            if verdict.ok:
+                return last_result
+
+            if attempt < max_retries:
+                # Escalate model tier on retry if configured
+                if hasattr(self, "_model_router"):
+                    escalated = self._model_router.resolve_escalation(current_llm)
+                    if escalated:
+                        current_llm = escalated
+                attempt_context = f"{effective_context}\n\n{verdict.retry_feedback}".strip()
+                if getattr(self._param, "enable_instincts", False):
+                    try:
+                        from agent.instincts import get_default_instinct_store
+
+                        tenant_id = self._canvas.get_tenant_id() if hasattr(self._canvas, "get_tenant_id") else "default"
+                        get_default_instinct_store().record_from_failure(
+                            tenant_id=tenant_id,
+                            domain=worker.role or "general",
+                            trigger_pattern=task[:80],
+                            error_text="; ".join(verdict.errors),
+                        )
+                    except Exception:
+                        pass
+
+        return last_result
 
     def _build_manager_agent(self):
         from agent.component import component_class

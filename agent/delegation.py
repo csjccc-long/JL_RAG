@@ -37,12 +37,13 @@ and audit records. Strategy execution stays in the AgentTeam component.
 
 SEQUENTIAL_PROCESS = "sequential" #按顺序执行的 AgentTeam 任务
 HIERARCHICAL_PROCESS = "hierarchical" #按层级执行的 AgentTeam 任务
+PLAN_AND_EXECUTE_PROCESS = "plan_and_execute" #规划与执行解耦的动态 DAG 协作模式
 PARALLEL_PROCESS = "parallel" #并行执行的 AgentTeam 任务
 VOTE_PROCESS = "vote"   #投票式执行的 AgentTeam 任务
 DEBATE_PROCESS = "debate"   #辩论式执行的 AgentTeam 任务
 CONSENSUS_PROCESS = "consensus" #共识式执行的 AgentTeam 任务
 COLLABORATION_PROCESSES = frozenset((PARALLEL_PROCESS, VOTE_PROCESS, DEBATE_PROCESS, CONSENSUS_PROCESS))
-AGENT_TEAM_PROCESSES = frozenset((SEQUENTIAL_PROCESS, HIERARCHICAL_PROCESS)) | COLLABORATION_PROCESSES
+AGENT_TEAM_PROCESSES = frozenset((SEQUENTIAL_PROCESS, HIERARCHICAL_PROCESS, PLAN_AND_EXECUTE_PROCESS)) | COLLABORATION_PROCESSES
 
 
 class DelegationError(ValueError):

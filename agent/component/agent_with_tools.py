@@ -102,6 +102,11 @@ class AgentParam(LLMParam, ToolParamBase):
         self.max_rounds = 5
         self.description = ""
         self.custom_header = {}
+        # 3-layer guaranteed Skills & Instincts support for standalone Agent runs
+        self.enable_skills = True
+        self.skills = []
+        self.fallback_skill = "general-qa"
+        self.enable_instincts = False
 
 
 class Agent(LLM, ToolBase):
@@ -159,6 +164,46 @@ class Agent(LLM, ToolBase):
     def _append_system_prompt(msg: list[dict], extra_prompt: str) -> None:
         if extra_prompt and msg and msg[0]["role"] == "system":
             msg[0]["content"] += "\n" + extra_prompt
+
+    def _resolve_skill_and_instinct_prompt(self, query_text: str, msg: list[dict]) -> tuple[str, tuple[str, ...]]:
+        """Resolve 3-layer guaranteed Skills and optional Instincts for standalone Agent runs."""
+        existing_sys = str(msg[0].get("content") or "") if msg and msg[0].get("role") == "system" else ""
+        if "MANDATORY PLAYBOOKS" in existing_sys:
+            return "", ()
+        query = query_text.strip()
+        if not query and msg:
+            for item in reversed(msg):
+                if item.get("role") == "user" and str(item.get("content") or "").strip():
+                    query = str(item["content"]).strip()
+                    break
+        blocks: list[str] = []
+        required_sections: tuple[str, ...] = ()
+        if getattr(self._param, "enable_instincts", False):
+            try:
+                from agent.instincts import get_default_instinct_store
+
+                tenant_id = self._canvas.get_tenant_id() if hasattr(self._canvas, "get_tenant_id") else "default"
+                matched = get_default_instinct_store().match_instincts(query, tenant_id=tenant_id)
+                if matched:
+                    blocks.append(get_default_instinct_store().format_instincts_prompt(matched))
+            except Exception as exc:
+                _logger.debug("[Agent] instinct lookup skipped: %s", exc)
+        if getattr(self._param, "enable_skills", True):
+            try:
+                from agent.skills_loader import DEFAULT_FALLBACK_SKILL, get_default_skill_registry
+
+                raw_bound = getattr(self._param, "skills", None) or ()
+                if isinstance(raw_bound, str):
+                    raw_bound = [raw_bound]
+                fallback_name = getattr(self._param, "fallback_skill", DEFAULT_FALLBACK_SKILL)
+                registry = get_default_skill_registry()
+                resolved = registry.resolve(query, bound_skills=raw_bound, fallback_skill=fallback_name, max_skills=2)
+                if resolved:
+                    blocks.append(registry.format_skills_prompt(resolved))
+                    required_sections = registry.collect_required_sections(resolved)
+            except Exception as exc:
+                _logger.debug("[Agent] skill lookup skipped: %s", exc)
+        return "\n\n".join(b for b in blocks if b), required_sections
 
     @staticmethod
     def _clean_formatted_answer(ans: str) -> str:
@@ -272,7 +317,9 @@ class Agent(LLM, ToolBase):
         has_message_downstream = any(self._canvas.get_component_obj(cid).component_name.lower() == "message" for cid in downstreams)
         if has_message_downstream and not (ex and ex["goto"]) and not output_schema:
             _logger.debug("[Agent] Entering streaming mode (has message downstream)")
-            self.set_output("content", partial(self.stream_output_with_tools_async, prompt, deepcopy(msg), user_defined_prompt))
+            stream_skill_prompt, _ = self._resolve_skill_and_instinct_prompt(user_prompt_text, msg)
+            stream_prompt = f"{prompt}\n\n{stream_skill_prompt}".strip() if stream_skill_prompt else prompt
+            self.set_output("content", partial(self.stream_output_with_tools_async, stream_prompt, deepcopy(msg), user_defined_prompt))
             return
 
         msg, fit_error = self._fit_messages(prompt, msg)
@@ -284,8 +331,28 @@ class Agent(LLM, ToolBase):
             return
 
         self._append_system_prompt(msg, schema_prompt)
-        _logger.debug("[Agent] Calling LLM with %d messages, has_schema=%s", len(msg), bool(schema_prompt))
+        skill_prompt, required_sections = self._resolve_skill_and_instinct_prompt(user_prompt_text, msg)
+        self._append_system_prompt(msg, skill_prompt)
+        _logger.debug("[Agent] Calling LLM with %d messages, has_schema=%s, has_skill=%s", len(msg), bool(schema_prompt), bool(skill_prompt))
         ans = await self._generate_async(msg)
+
+        # Layer 3 enforcement for standalone Agent: verify mandatory skill sections and retry once if missed
+        if required_sections and ans and ans.find("**ERROR**") < 0:
+            try:
+                from agent.team_verifier import WorkerVerifier
+
+                verdict = WorkerVerifier(verify_citations=False).check_l1(ans, required_sections=required_sections)
+                if not verdict.ok:
+                    retry_msgs = [
+                        *msg,
+                        {"role": "assistant", "content": ans},
+                        {"role": "user", "content": verdict.retry_feedback},
+                    ]
+                    retry_ans = await self._generate_async(retry_msgs)
+                    if retry_ans and retry_ans.find("**ERROR**") < 0:
+                        ans = retry_ans
+            except Exception as exc:
+                _logger.debug("[Agent] skill section verification skipped: %s", exc)
 
         if ans.find("**ERROR**") >= 0:
             logging.error(f"Agent._chat got error. response: {ans}")
