@@ -7,7 +7,7 @@ import { useFetchChat, useGetChatSearchParams } from '@/hooks/use-chat-request';
 import { useFetchUserInfo } from '@/hooks/use-user-setting-request';
 import { IClientConversation } from '@/interfaces/database/chat';
 import { buildMessageUuidWithRole } from '@/utils/chat';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import {
   useGetSendButtonDisabled,
   useSendButtonDisabled,
@@ -18,6 +18,7 @@ import { useMessageReferences } from '../../hooks/use-message-references';
 import { EmptyReference } from '../../utils';
 import { CollabTaskBar } from '../collab/collab-task-bar';
 import { useInChatCollabRunner } from '../collab/use-in-chat-collab-runner';
+import { ChatMascotAvatar } from '../components/chat-mascot-avatar';
 import { useShowInternet } from '../use-show-internet';
 
 interface IProps {
@@ -69,6 +70,14 @@ export function SingleChatBox({ conversation }: IProps) {
     conversation.reference,
   );
 
+  const shortModelName = useMemo(() => {
+    const raw = currentDialog?.llm_id || '';
+    return raw ? raw.split('@')[0] : '';
+  }, [currentDialog?.llm_id]);
+
+  const activeMascotSeed = conversationId || currentDialog?.id || 'maus';
+  const isFreshConversation = (messages?.length ?? 0) <= 1;
+
   useEffect(() => {
     // Skip when the conversation prop is stale — its id doesn't match the
     // URL's current conversationId. This happens during a switch (e.g.
@@ -110,7 +119,25 @@ export function SingleChatBox({ conversation }: IProps) {
         ref={messageContainerRef}
         className="flex-1 overflow-auto min-h-0 scrollbar-auto"
       >
-        <div className="mx-auto w-full max-w-[780px] px-4 sm:px-6 pt-6 pb-8">
+        <div className="mx-auto w-full max-w-[820px] px-4 sm:px-6 pt-6 pb-8">
+          {isFreshConversation && currentDialog?.name && (
+            <div className="mb-6 flex flex-col items-center text-center pt-2 pb-1">
+              <ChatMascotAvatar
+                seed={activeMascotSeed}
+                size={56}
+                showStatus
+              />
+              <h2 className="mt-3 text-[16px] font-semibold tracking-tight text-text-primary">
+                {currentDialog.name}
+              </h2>
+              {currentDialog.description && (
+                <p className="mt-1 max-w-[460px] text-[13px] leading-relaxed text-text-secondary">
+                  {currentDialog.description}
+                </p>
+              )}
+            </div>
+          )}
+
           {messages?.map((message, i) => (
             <MessageItem
               loading={
@@ -122,8 +149,9 @@ export function SingleChatBox({ conversation }: IProps) {
               item={message}
               nickname={userInfo.nickname}
               avatar={userInfo.avatar}
-              avatarDialog={currentDialog.icon}
-              avatarSeed={currentDialog.id}
+              avatarSeed={activeMascotSeed}
+              assistantName={currentDialog.name}
+              modelName={shortModelName}
               reference={messageReferences.get(message) ?? EmptyReference}
               clickDocumentButton={clickDocumentButton}
               index={i}
@@ -136,35 +164,37 @@ export function SingleChatBox({ conversation }: IProps) {
         <div ref={scrollRef} />
       </div>
 
-      <div className="shrink-0 mx-auto w-full max-w-[780px] px-4 sm:px-6 pt-2 pb-5">
-        <NextMessageInput
-          disabled={disabled}
-          sendDisabled={sendDisabled}
-          sendLoading={sendLoading}
-          value={value}
-          resize="vertical"
-          onInputChange={handleInputChange}
-          onPressEnter={handlePressEnter}
-          conversationId={conversationId}
-          createConversationBeforeUploadDocument={
-            createConversationBeforeUploadDocument
-          }
-          stopOutputMessage={stopOutputMessage}
-          onUpload={handleUploadFile}
-          isUploading={isUploading}
-          removeFile={removeFile}
-          showReasoning
-          showInternet={showInternet}
-          showMemoryMode
-        />
-        {visible && (
-          <PdfSheet
-            visible={visible}
-            hideModal={hideModal}
-            documentId={documentId}
-            chunk={selectedChunk}
-          ></PdfSheet>
-        )}
+      <div className="relative shrink-0 bg-gradient-to-t from-bg-base via-bg-base/95 to-transparent">
+        <div className="mx-auto w-full max-w-[820px] px-4 sm:px-6 pt-2 pb-4">
+          <NextMessageInput
+            disabled={disabled}
+            sendDisabled={sendDisabled}
+            sendLoading={sendLoading}
+            value={value}
+            resize="vertical"
+            onInputChange={handleInputChange}
+            onPressEnter={handlePressEnter}
+            conversationId={conversationId}
+            createConversationBeforeUploadDocument={
+              createConversationBeforeUploadDocument
+            }
+            stopOutputMessage={stopOutputMessage}
+            onUpload={handleUploadFile}
+            isUploading={isUploading}
+            removeFile={removeFile}
+            showReasoning
+            showInternet={showInternet}
+            showMemoryMode
+          />
+          {visible && (
+            <PdfSheet
+              visible={visible}
+              hideModal={hideModal}
+              documentId={documentId}
+              chunk={selectedChunk}
+            ></PdfSheet>
+          )}
+        </div>
       </div>
     </section>
   );

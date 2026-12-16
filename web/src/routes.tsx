@@ -346,6 +346,26 @@ const routeConfigOptions = [
             Component: () => import('@/pages/user-setting/dashboard'),
           },
           {
+            path: `${Routes.UserSetting}${Routes.DataHub}`,
+            Component: () => import('@/pages/datahub'),
+          },
+          {
+            path: `${Routes.UserSetting}${Routes.DataHubMetrics}`,
+            Component: () => import('@/pages/datahub/metrics'),
+          },
+          {
+            path: `${Routes.UserSetting}${Routes.DataHubLineage}`,
+            Component: () => import('@/pages/datahub/lineage'),
+          },
+          {
+            path: `${Routes.UserSetting}${Routes.DataHubQuality}`,
+            Component: () => import('@/pages/datahub/quality'),
+          },
+          {
+            path: `${Routes.UserSetting}${Routes.DataHubOperations}`,
+            Component: () => import('@/pages/datahub/operations'),
+          },
+          {
             path: `${Routes.UserSetting}/profile`,
             Component: () => import('@/pages/user-setting/profile'),
           },

@@ -14,6 +14,8 @@
  *  limitations under the License.
  */
 
+import { HumanoidParticleField } from '@/components/humanoid-particle-field';
+import { useIsDarkTheme } from '@/components/theme-provider';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -108,6 +110,7 @@ const WebhookDeliveries = ({
 
 const GovernanceTab = ({ bank }: GovernanceTabProps) => {
   const { t } = useTranslation();
+  const isDark = useIsDarkTheme();
   const { data: banks, isLoading: banksLoading } = useHindsightBanks();
   const { data: directives, isLoading: directivesLoading } =
     useHindsightDirectives(bank);
@@ -159,9 +162,16 @@ const GovernanceTab = ({ bank }: GovernanceTabProps) => {
     <>
       <OrbitalTab
         starKey="governance"
-        hint={t('hindsight.orbitHint')}
+        hint={t('hindsight.universeHint')}
         drawerLabel={t('hindsight.dataPanel')}
         features={features}
+        customField={
+          <HumanoidParticleField
+            className="memory-sky__field"
+            isDark={isDark}
+            mode="governance"
+          />
+        }
       >
         <OrbitalPanel id="banks">
       <Card>

@@ -51,7 +51,7 @@ import {
 } from '@/interfaces/database/datahub';
 import { cn } from '@/lib/utils';
 
-import { DataHubShell } from './components/datahub-shell';
+import { DataHubShell, useDataHubBasePath } from './components/datahub-shell';
 
 const DEFAULT_START = dayjs().subtract(5, 'month').startOf('month');
 
@@ -97,25 +97,35 @@ export default function DataHubMetricsPage() {
       title="指标卡"
       description="每个指标是一份版本化的口径定义；运行结果受调用方的空间与行级规则约束。"
     >
-      <div className="grid gap-4 xl:grid-cols-[320px_1fr]">
-        <div>
-          <Input
-            placeholder="搜索指标 code 或名称"
-            value={keyword}
-            onChange={handleKeywordChange}
-          />
-          <div className="mt-2 space-y-2">
-            {items.map((row: IDataHubMetric) => (
-              <MetricListItem
-                key={row.code}
-                metric={row}
-                selected={row.code === selectedRef}
-                onSelect={handleSelect}
-              />
-            ))}
-            {items.length === 0 && !loading ? (
-              <p className="text-sm text-text-secondary">没有匹配的指标</p>
-            ) : null}
+      <div className="grid gap-4 xl:grid-cols-[340px_1fr]">
+        <div className="dh-card">
+          <div className="dh-card__head">
+            <div>
+              <h2 className="dh-card__title">指标清单</h2>
+              <p className="dh-card__sub">共 {items.length} 个指标</p>
+            </div>
+          </div>
+          <div className="dh-card__pad space-y-3">
+            <Input
+              placeholder="搜索指标 code 或名称"
+              value={keyword}
+              onChange={handleKeywordChange}
+            />
+            <div className="space-y-2">
+              {items.map((row: IDataHubMetric) => (
+                <MetricListItem
+                  key={row.code}
+                  metric={row}
+                  selected={row.code === selectedRef}
+                  onSelect={handleSelect}
+                />
+              ))}
+              {items.length === 0 && !loading ? (
+                <p className="py-4 text-center text-sm text-text-secondary">
+                  没有匹配的指标
+                </p>
+              ) : null}
+            </div>
           </div>
         </div>
 
@@ -123,9 +133,11 @@ export default function DataHubMetricsPage() {
           {selectedRef ? (
             <MetricDetail metric={metric} />
           ) : (
-            <p className="text-sm text-text-secondary">
-              选择左侧任一指标，查看口径定义、对账历史并试跑。
-            </p>
+            <div className="dh-card">
+              <div className="dh-empty-box">
+                <p>选择左侧任一指标，查看口径定义、对账历史并试跑。</p>
+              </div>
+            </div>
           )}
         </div>
       </div>
@@ -221,8 +233,13 @@ function MetricListItem({
 }
 
 function MetricDetail({ metric }: { metric?: IDataHubMetric }) {
+  const basePath = useDataHubBasePath();
   if (!metric || !metric.code) {
-    return <p className="text-sm text-text-secondary">加载中…</p>;
+    return (
+      <div className="dh-card dh-card__pad">
+        <p className="text-sm text-text-secondary">加载中…</p>
+      </div>
+    );
   }
 
   const latestVersion = (metric.versions ?? [])[0];
@@ -234,7 +251,7 @@ function MetricDetail({ metric }: { metric?: IDataHubMetric }) {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-md border border-border-button p-4">
+      <div className="dh-card dh-card__pad">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-lg font-semibold">{metric.name}</h2>
@@ -268,7 +285,7 @@ function MetricDetail({ metric }: { metric?: IDataHubMetric }) {
           ) : null}
           <Link
             className="text-accent-primary underline"
-            to={`/datahub/lineage?ref=${encodeURIComponent(metric.code)}`}
+            to={`${basePath}/lineage?ref=${encodeURIComponent(metric.code)}`}
           >
             血缘
           </Link>

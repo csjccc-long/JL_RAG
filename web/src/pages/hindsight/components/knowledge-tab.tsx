@@ -14,6 +14,8 @@
  *  limitations under the License.
  */
 
+import { HumanoidParticleField } from '@/components/humanoid-particle-field';
+import { useIsDarkTheme } from '@/components/theme-provider';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -56,6 +58,7 @@ type KnowledgeTabProps = {
 
 const KnowledgeTab = ({ bank }: KnowledgeTabProps) => {
   const { t } = useTranslation();
+  const isDark = useIsDarkTheme();
   const { data: models, isLoading: modelsLoading } =
     useHindsightMentalModels(bank);
   const { data: observations, isLoading: observationsLoading } =
@@ -113,6 +116,7 @@ const KnowledgeTab = ({ bank }: KnowledgeTabProps) => {
         hint={t('hindsight.orbitHint')}
         drawerLabel={t('hindsight.dataPanel')}
         features={features}
+        customField={<HumanoidParticleField isDark={isDark} mode="knowledge" />}
       >
         <OrbitalPanel id="models">
       <Card>

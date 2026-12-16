@@ -16,6 +16,7 @@ import { DatasetCreatingDialog } from './dataset-creating-dialog';
 import { useSaveKnowledge } from './hooks';
 import { countOf, formatRelativeTime, toTimestamp } from './knowledge-studio/format';
 import { KnowledgeCard } from './knowledge-studio/kb-card';
+import { DatasetMelliBee } from './knowledge-studio/melli-bee';
 import { OverviewCard } from './knowledge-studio/overview-card';
 import { KnowledgeHall } from './knowledge-studio/scene';
 import { useRenameDataset } from './use-rename-dataset';
@@ -210,10 +211,12 @@ export default function Datasets() {
             >
               <RotateCw className={loading ? 'animate-spin' : undefined} />
             </Button>
-            <Button className="ks-actions__create" onClick={handleCreate}>
-              <Plus className="size-[1em]" />
-              {t('knowledgeList.createKnowledgeBase')}
-            </Button>
+            <div className="ks-actions__create-wrap">
+              <Button className="ks-actions__create" onClick={handleCreate}>
+                <Plus className="size-[1em]" />
+                {t('knowledgeList.createKnowledgeBase')}
+              </Button>
+            </div>
           </div>
         </header>
 
@@ -232,12 +235,13 @@ export default function Datasets() {
           </div>
         ) : datasets.length ? (
           <div className="ks-cards">
-            {datasets.map((dataset) => (
+            {datasets.map((dataset, index) => (
               <KnowledgeCard
                 key={dataset.id}
                 dataset={dataset}
                 accent={dataset.id === accentDatasetId}
                 showDatasetRenameModal={showDatasetRenameModal}
+                staggerIndex={index}
               />
             ))}
             <OverviewCard
@@ -246,6 +250,7 @@ export default function Datasets() {
               chunks={totals.chunks}
               recent={recentDatasets}
               onCreate={handleCreate}
+              staggerIndex={datasets.length}
             />
           </div>
         ) : (
@@ -284,6 +289,8 @@ export default function Datasets() {
           </footer>
         )}
       </article>
+
+      <DatasetMelliBee />
 
       {visible && (
         <DatasetCreatingDialog

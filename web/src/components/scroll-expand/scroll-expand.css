@@ -1,0 +1,380 @@
+.scroll-expand {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  --se-accent: 156 120 235;
+  --se-accent-hex: #a78bfa;
+}
+
+.scroll-expand[data-accent='memories'] {
+  --se-accent: 56 189 248;
+  --se-accent-hex: #38bdf8;
+}
+
+.scroll-expand[data-accent='knowledge'] {
+  --se-accent: 129 140 248;
+  --se-accent-hex: #818cf8;
+}
+
+.scroll-expand[data-accent='reflect'] {
+  --se-accent: 251 191 36;
+  --se-accent-hex: #fbbf24;
+}
+
+.scroll-expand[data-accent='governance'] {
+  --se-accent: 244 63 94;
+  --se-accent-hex: #fb7185;
+}
+
+.scroll-expand--scroller {
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  overscroll-behavior: contain;
+}
+
+.scroll-expand--scroller::-webkit-scrollbar {
+  display: none;
+}
+
+.scroll-expand__track {
+  position: relative;
+  width: 100%;
+}
+
+.scroll-expand__stage {
+  position: sticky;
+  top: 0;
+  width: 100%;
+  overflow: hidden;
+  --se-title-size: 4rem;
+}
+
+.scroll-expand__frame {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0% 0% 0% 0% round 0px);
+  will-change: clip-path;
+}
+
+.scroll-expand__media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  will-change: transform;
+  transform-origin: center;
+}
+
+/* Crisp glowing boundary box that tracks the shrunk container frame */
+.scroll-expand__border {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: 1.5px solid rgb(var(--se-accent) / 48%);
+  box-shadow:
+    0 0 0 1px rgb(var(--se-accent) / 14%) inset,
+    0 18px 48px -18px rgb(var(--se-accent) / 38%),
+    0 0 28px -8px rgb(var(--se-accent) / 32%);
+  opacity: 0;
+  will-change: opacity, inset, border-radius;
+}
+
+.scroll-expand__scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 65% 65% at 50% 50%,
+    transparent 35%,
+    color-mix(in srgb, var(--bg-base) 24%, transparent) 100%
+  );
+  opacity: 0;
+}
+
+/* Layer holding all feature cards whose centers sit right on the shrunk container's boundary */
+.scroll-expand__cards {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+  will-change: opacity, transform;
+}
+
+.scroll-expand__cards[data-interactive='on'] .scroll-expand__card {
+  pointer-events: auto;
+}
+
+.scroll-expand__card {
+  position: absolute;
+  width: 212px;
+  padding: 13px 16px;
+  border-radius: 14px;
+  border: 1px solid rgb(var(--se-accent) / 36%);
+  background: color-mix(in srgb, var(--bg-component) 92%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow:
+    0 10px 28px -10px rgba(0, 0, 0, 0.28),
+    0 0 20px -8px rgb(var(--se-accent) / 30%);
+  color: rgb(var(--text-primary));
+  text-align: left;
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.18s ease,
+    background-color 0.18s ease,
+    box-shadow 0.2s ease;
+}
+
+.scroll-expand__card:hover,
+.scroll-expand__card[data-active='on'] {
+  transform: translate(-50%, -50%) scale(1.045);
+  border-color: rgb(var(--se-accent) / 82%);
+  background: var(--bg-component);
+  box-shadow:
+    0 14px 34px -10px rgba(0, 0, 0, 0.34),
+    0 0 26px -4px rgb(var(--se-accent) / 48%);
+  z-index: 6;
+}
+
+.scroll-expand__card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.scroll-expand__card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.scroll-expand__card-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--se-accent-hex);
+  box-shadow: 0 0 10px rgb(var(--se-accent) / 90%);
+}
+
+.scroll-expand__card-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: rgb(var(--text-primary));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scroll-expand__card-arrow {
+  font-size: 12px;
+  color: rgb(var(--text-secondary) / 70%);
+  transition: transform 0.18s ease, color 0.18s ease;
+}
+
+.scroll-expand__card:hover .scroll-expand__card-arrow,
+.scroll-expand__card[data-active='on'] .scroll-expand__card-arrow {
+  color: var(--se-accent-hex);
+  transform: translateX(2px);
+}
+
+.scroll-expand__card-sub {
+  margin: 5px 0 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: rgb(var(--text-secondary) / 78%);
+}
+
+/* Scroll hint & quick-toggle button */
+.scroll-expand__hint-btn {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  z-index: 5;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 16px;
+  border-radius: 999px;
+  border: 1px solid rgb(var(--se-accent) / 38%);
+  background: color-mix(in srgb, var(--bg-component) 86%, transparent);
+  backdrop-filter: blur(10px);
+  color: rgb(var(--text-primary) / 88%);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition:
+    border-color 0.18s ease,
+    background-color 0.18s ease,
+    box-shadow 0.18s ease,
+    opacity 0.2s ease,
+    transform 0.2s ease;
+}
+
+.scroll-expand__hint-btn:hover {
+  border-color: rgb(var(--se-accent) / 78%);
+  background: var(--bg-component);
+  box-shadow: 0 0 20px -4px rgb(var(--se-accent) / 48%);
+}
+
+.scroll-expand__restore-btn {
+  position: absolute;
+  right: 18px;
+  top: 16px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid rgb(var(--text-primary) / 16%);
+  background: color-mix(in srgb, var(--bg-component) 86%, transparent);
+  backdrop-filter: blur(10px);
+  color: rgb(var(--text-primary) / 84%);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color 0.18s ease,
+    background-color 0.18s ease,
+    opacity 0.2s ease;
+}
+
+.scroll-expand__restore-btn:hover {
+  border-color: rgb(var(--se-accent) / 68%);
+  background: var(--bg-component);
+}
+
+/* Expanded left-side floating interactive data card panel */
+.scroll-expand__panel-backdrop[data-open='off'],
+.scroll-expand__panel[data-open='off'] {
+  display: none;
+}
+
+.scroll-expand__panel-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  background: rgba(0, 0, 0, 0.12);
+  animation: se-fade-in 0.18s ease-out;
+}
+
+.scroll-expand__panel {
+  position: absolute;
+  left: 18px;
+  top: 18px;
+  bottom: 18px;
+  z-index: 9;
+  width: min(460px, calc(100% - 36px));
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  border: 1px solid rgb(var(--se-accent) / 42%);
+  background: color-mix(in srgb, var(--bg-component) 96%, transparent);
+  box-shadow:
+    0 20px 56px -14px rgba(0, 0, 0, 0.32),
+    0 0 28px -10px rgb(var(--se-accent) / 30%);
+  overflow: hidden;
+  animation: se-panel-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.scroll-expand__panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid rgb(var(--text-primary) / 10%);
+}
+
+.scroll-expand__panel-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.scroll-expand__panel-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgb(var(--text-primary) / 12%);
+  background: transparent;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: rgb(var(--text-secondary));
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.scroll-expand__panel-tab:hover,
+.scroll-expand__panel-tab[data-active='on'] {
+  border-color: rgb(var(--se-accent) / 62%);
+  background: rgb(var(--se-accent) / 14%);
+  color: rgb(var(--text-primary));
+}
+
+.scroll-expand__panel-close {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid rgb(var(--text-primary) / 12%);
+  background: transparent;
+  color: rgb(var(--text-secondary));
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.scroll-expand__panel-close:hover {
+  background: rgb(var(--text-primary) / 10%);
+  color: rgb(var(--text-primary));
+}
+
+.scroll-expand__panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 16px 18px;
+  overscroll-behavior: contain;
+}
+
+@keyframes se-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes se-panel-in {
+  from {
+    opacity: 0;
+    transform: translate3d(-18px, 0, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}

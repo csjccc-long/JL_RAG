@@ -12,11 +12,12 @@ import {
 import { Segmented, SegmentedValue } from '@/components/ui/segmented';
 import { useRowSelection } from '@/hooks/logic-hooks/use-row-selection';
 import { useFetchFileList, useGetFolderId } from '@/hooks/use-file-request';
-import { LayoutGrid, List, LucidePlus } from 'lucide-react';
+import { LayoutDashboard, LayoutGrid, List, LucidePlus } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CreateFolderDialog } from './create-folder-dialog';
 import { FileBreadcrumb } from './file-breadcrumb';
+import { FileManagerBoard } from './file-manager-board';
 import { FilesTable } from './files-table';
 import { FolderGrid } from './folder-grid';
 import { FolderTreeMenu } from './folder-tree-menu';
@@ -34,17 +35,19 @@ import {
 } from './use-navigate-to-folder';
 import { useHandleUploadFile } from './use-upload-file';
 
-type FileViewMode = 'list' | 'cards';
+type FileViewMode = 'board' | 'list' | 'cards';
 
-const VIEW_MODE_STORAGE_KEY = 'ragflow.files.view-mode';
+const VIEW_MODE_STORAGE_KEY = 'ragflow.files.view-mode.v2';
 
 const getStoredViewMode = (): FileViewMode => {
   try {
-    return window.localStorage.getItem(VIEW_MODE_STORAGE_KEY) === 'cards'
-      ? 'cards'
-      : 'list';
+    const stored = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY);
+    if (stored === 'list' || stored === 'cards' || stored === 'board') {
+      return stored;
+    }
+    return 'board';
   } catch {
-    return 'list';
+    return 'board';
   }
 };
 
@@ -53,7 +56,8 @@ export default function Files() {
   const [viewMode, setViewMode] = useState<FileViewMode>(getStoredViewMode);
 
   const handleViewModeChange = useCallback((value: SegmentedValue) => {
-    const next: FileViewMode = value === 'cards' ? 'cards' : 'list';
+    const next: FileViewMode =
+      value === 'cards' ? 'cards' : value === 'list' ? 'list' : 'board';
     setViewMode(next);
     try {
       window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, next);
@@ -138,6 +142,11 @@ export default function Files() {
       onChange={handleViewModeChange}
       options={[
         {
+          value: 'board',
+          label: <LayoutDashboard className="size-4" />,
+          title: t('fileManager.boardView', { defaultValue: '看板视图' }),
+        },
+        {
           value: 'list',
           label: <List className="size-4" />,
           title: t('fileManager.listView'),
@@ -195,8 +204,17 @@ export default function Files() {
         )}
       </header>
 
-      <div className="flex-1 px-5 flex flex-col overflow-hidden">
-        {viewMode === 'list' ? (
+      <div className="flex-1 px-5 pb-5 flex flex-col overflow-hidden">
+        {viewMode === 'board' ? (
+          <FileManagerBoard
+            files={files}
+            total={total}
+            loading={loading}
+            onEnterFileManager={() => handleViewModeChange('list')}
+            onUploadFile={showFileUploadModal}
+            onCreateFolder={showFolderCreateModal}
+          />
+        ) : viewMode === 'list' ? (
           <FilesTable
             files={files}
             total={total}

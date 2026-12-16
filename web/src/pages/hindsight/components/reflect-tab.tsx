@@ -14,6 +14,8 @@
  *  limitations under the License.
  */
 
+import { HumanoidParticleField } from '@/components/humanoid-particle-field';
+import { useIsDarkTheme } from '@/components/theme-provider';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -40,6 +42,7 @@ type ReflectTabProps = {
 
 const ReflectTab = ({ bank }: ReflectTabProps) => {
   const { t } = useTranslation();
+  const isDark = useIsDarkTheme();
   const reflect = useReflect(bank);
   const [query, setQuery] = useState('');
   const [documentId, setDocumentId] = useState('');
@@ -93,9 +96,16 @@ const ReflectTab = ({ bank }: ReflectTabProps) => {
     <>
       <OrbitalTab
         starKey="reflect"
-        hint={t('hindsight.orbitHint')}
+        hint={t('hindsight.universeHint')}
         drawerLabel={t('hindsight.dataPanel')}
         features={features}
+        customField={
+          <HumanoidParticleField
+            className="memory-sky__field"
+            isDark={isDark}
+            mode="reflect"
+          />
+        }
       >
         <OrbitalPanel id="ask">
       <Card>

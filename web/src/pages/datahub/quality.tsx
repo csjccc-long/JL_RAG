@@ -235,39 +235,7 @@ export default function DataHubQualityPage() {
       title="质量规则"
       description="对资产做体检：非空、唯一、取值区间、枚举、新鲜度、行数，以及对账闸门。定时任务每小时跑一次。"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <select
-          className="h-9 rounded-md border border-border-button bg-bg-base px-2 text-sm"
-          value={assetFilter}
-          onChange={handleAssetFilterChange}
-        >
-          <option value="">全部资产</option>
-          {assetOptions.map((asset: IDataHubAsset) => (
-            <option key={asset.id} value={asset.id}>
-              {asset.physical_ref}
-            </option>
-          ))}
-        </select>
-        <Button size="sm" onClick={handleRunAll} disabled={running}>
-          {running ? '执行中…' : '立即执行全部规则'}
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={handleAutogen}
-          disabled={autogenLoading}
-        >
-          {autogenLoading ? '生成中…' : '自动生成规则'}
-        </Button>
-        <span className="text-sm text-text-secondary">
-          {(rules ?? []).length} 条规则{rulesLoading ? ' · 加载中' : ''}
-        </span>
-        {message ? (
-          <span className="text-sm text-accent-primary">{message}</span>
-        ) : null}
-      </div>
-
-      <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <CoverageCell
           label="资产覆盖率"
           value={`${coverage?.coverage_pct ?? 0}%`}
@@ -292,7 +260,45 @@ export default function DataHubQualityPage() {
         />
       </div>
 
-      <div className="mt-3 rounded-md border border-border-button">
+      <div className="dh-toolbar">
+        <select
+          className="dh-select"
+          value={assetFilter}
+          onChange={handleAssetFilterChange}
+        >
+          <option value="">全部资产</option>
+          {assetOptions.map((asset: IDataHubAsset) => (
+            <option key={asset.id} value={asset.id}>
+              {asset.physical_ref}
+            </option>
+          ))}
+        </select>
+        <Button size="sm" onClick={handleRunAll} disabled={running}>
+          {running ? '执行中…' : '立即执行全部规则'}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={handleAutogen}
+          disabled={autogenLoading}
+        >
+          {autogenLoading ? '生成中…' : '自动生成规则'}
+        </Button>
+        <span className="ml-auto text-xs text-text-secondary">
+          {(rules ?? []).length} 条规则{rulesLoading ? ' · 加载中' : ''}
+        </span>
+        {message ? (
+          <span className="text-xs font-medium text-accent-primary">
+            {message}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="dh-card">
+        <div className="dh-card__head">
+          <h2 className="dh-card__title">质量规则列表</h2>
+        </div>
+        <div className="overflow-x-auto">
         <Table>
           <TableHeader>
             <TableRow>
@@ -327,18 +333,22 @@ export default function DataHubQualityPage() {
             ) : null}
           </TableBody>
         </Table>
+        </div>
       </div>
 
-      <div className="mt-4 rounded-md border border-border-button p-4">
-        <h2 className="text-sm font-semibold">新建规则</h2>
-        <div className="mt-3 grid gap-2 md:grid-cols-3">
+      <div className="dh-card">
+        <div className="dh-card__head">
+          <h2 className="dh-card__title">新建规则</h2>
+        </div>
+        <div className="dh-card__pad">
+        <div className="grid gap-3 md:grid-cols-3">
           <Input
             placeholder="规则名（可空）"
             value={form.name}
             onChange={handleNameChange}
           />
           <select
-            className="h-9 rounded-md border border-border-button bg-bg-base px-2 text-sm"
+            className="dh-select"
             value={form.assetId}
             onChange={handleFormAssetChange}
           >
@@ -350,7 +360,7 @@ export default function DataHubQualityPage() {
             ))}
           </select>
           <select
-            className="h-9 rounded-md border border-border-button bg-bg-base px-2 text-sm"
+            className="dh-select"
             value={form.ruleType}
             onChange={handleRuleTypeChange}
           >
@@ -366,7 +376,7 @@ export default function DataHubQualityPage() {
             onChange={handleColumnChange}
           />
           <select
-            className="h-9 rounded-md border border-border-button bg-bg-base px-2 text-sm"
+            className="dh-select"
             value={form.severity}
             onChange={handleSeverityChange}
           >
@@ -377,7 +387,7 @@ export default function DataHubQualityPage() {
             ))}
           </select>
           <textarea
-            className="min-h-9 rounded-md border border-border-button bg-bg-base px-2 py-1 text-sm"
+            className="min-h-9 rounded-md border border-border-button bg-bg-component px-2.5 py-1.5 text-sm"
             placeholder='params JSON，例如 {"max_age_hours": 720}；RECONCILE 需要 {"metric": "purchase_order_amount", "months": 1}'
             value={form.paramsText}
             onChange={handleParamsChange}
@@ -387,6 +397,7 @@ export default function DataHubQualityPage() {
           <Button size="sm" onClick={handleCreate} disabled={creating}>
             {creating ? '创建中…' : '创建规则'}
           </Button>
+        </div>
         </div>
       </div>
     </DataHubShell>
@@ -403,12 +414,10 @@ function CoverageCell({
   hint: string;
 }) {
   return (
-    <div className="rounded-md border border-border-button bg-bg-card p-3">
-      <div className="text-xs text-text-secondary">{label}</div>
-      <div className="mt-1 text-lg font-semibold text-text-primary">
-        {value}
-      </div>
-      <div className="mt-1 text-xs text-text-secondary">
+    <div className="dh-stat-card">
+      <div className="dh-stat-card__label">{label}</div>
+      <div className="dh-stat-card__value">{value}</div>
+      <div className="dh-stat-card__hint" title={hint || '-'}>
         {hint || '-'}
       </div>
     </div>

@@ -9,6 +9,7 @@ import {
 } from 'framer-motion';
 
 import { HomeBee } from './home-bee';
+import { HomeCrystalR } from './home-crystal-r';
 import { HomeFlowerO } from './home-flower-o';
 import './home-hero.css';
 
@@ -47,6 +48,12 @@ type MaskedWordProps = {
   still?: boolean;
   /** Index of the letter the bloom replaces, if any. */
   flowerAt?: number;
+  /** Index of the letter replaced by the fractured 3D crystal on hover. */
+  crystalAt?: number;
+  /** Whether the crystal letter is currently hovered. */
+  crystalHovered?: boolean;
+  /** Anchor ref attached to the crystal letter slot in the base layer. */
+  crystalAnchorRef?: React.RefObject<HTMLSpanElement | null>;
 };
 
 function MaskedWord({
@@ -58,6 +65,9 @@ function MaskedWord({
   reverse = false,
   still = false,
   flowerAt = -1,
+  crystalAt = -1,
+  crystalHovered = false,
+  crystalAnchorRef,
 }: MaskedWordProps) {
   const letters = Array.from(text);
   return (
@@ -66,6 +76,7 @@ function MaskedWord({
         const order = reverse ? letters.length - 1 - index : index;
         const offset = from === 'below' ? '108%' : '-108%';
         const bloom = index === flowerAt && !still;
+        const isCrystalSlot = index === crystalAt;
         const content = bloom ? (
           <HomeFlowerO />
         ) : char === ' ' ? (
@@ -73,13 +84,27 @@ function MaskedWord({
         ) : (
           char
         );
+        const letterClass = bloom
+          ? 'home-hero__letter home-hero__letter--o'
+          : isCrystalSlot && crystalHovered
+            ? 'home-hero__letter home-hero__letter--r-hidden'
+            : 'home-hero__letter';
         return (
           <span className="home-hero__mask" key={index}>
             {still ? (
-              <span className="home-hero__letter">{char === ' ' ? '\u00A0' : char}</span>
+              <span
+                className={
+                  isCrystalSlot
+                    ? 'home-hero__letter home-hero__letter--r-ink-hidden'
+                    : 'home-hero__letter'
+                }
+              >
+                {char === ' ' ? '\u00A0' : char}
+              </span>
             ) : (
               <motion.span
-                className={bloom ? 'home-hero__letter home-hero__letter--o' : 'home-hero__letter'}
+                ref={isCrystalSlot ? crystalAnchorRef : undefined}
+                className={letterClass}
                 initial={{ y: offset }}
                 animate={started ? { y: '0%' } : { y: offset }}
                 transition={{
@@ -200,9 +225,15 @@ function InkSplash({ onOpen }: { onOpen: () => void }) {
   );
 }
 
+const CRYSTAL_R_INDEX = LINE_B.indexOf('R');
+
 export function HomeHero() {
   const [started, setStarted] = useState(false);
+  const [rHovered, setRHovered] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const rAnchorRef = useRef<HTMLSpanElement | null>(null);
+  const pointerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const rHoveredRef = useRef(false);
   const reduced = useReducedMotion();
   const spotX = useMotionValue(-999);
   const spotY = useMotionValue(-999);
@@ -243,6 +274,26 @@ export function HomeHero() {
     if (!root) return undefined;
     const fine = window.matchMedia('(hover: hover) and (pointer: fine)');
     const wide = window.matchMedia('(min-width: 1024px)');
+    const updateRHover = (clientX: number, clientY: number) => {
+      const anchor = rAnchorRef.current;
+      if (!anchor || !fine.matches || !wide.matches) {
+        if (rHoveredRef.current) {
+          rHoveredRef.current = false;
+          setRHovered(false);
+        }
+        return;
+      }
+      const rRect = anchor.getBoundingClientRect();
+      const cx = rRect.left + rRect.width * 0.5;
+      const cy = rRect.top + rRect.height * 0.5;
+      const dist = Math.hypot(clientX - cx, clientY - cy);
+      // Sync with the spotlight radius so hovering "R" seamlessly reveals the fractured crystal
+      const next = dist <= SPOT_RADIUS * 0.92;
+      if (next !== rHoveredRef.current) {
+        rHoveredRef.current = next;
+        setRHovered(next);
+      }
+    };
     const onMove = (event: PointerEvent) => {
       const rect = root.getBoundingClientRect();
       spotX.set(event.clientX - rect.left);
@@ -250,13 +301,20 @@ export function HomeHero() {
       if (fine.matches && wide.matches) spot.set(SPOT_RADIUS);
       const nx = (event.clientX / window.innerWidth) * 2 - 1;
       const ny = (event.clientY / window.innerHeight) * 2 - 1;
+      pointerRef.current.x = nx;
+      pointerRef.current.y = ny;
       depthX.set(-nx * 7);
       depthY.set(-ny * 5);
+      updateRHover(event.clientX, event.clientY);
     };
     const onLeave = () => {
       spot.set(0);
       depthX.set(0);
       depthY.set(0);
+      if (rHoveredRef.current) {
+        rHoveredRef.current = false;
+        setRHovered(false);
+      }
     };
     window.addEventListener('pointermove', onMove, { passive: true });
     window.addEventListener('pointerdown', onMove, { passive: true });
@@ -287,8 +345,51 @@ export function HomeHero() {
         delay={0.26}
         reverse
         still={still}
+        crystalAt={CRYSTAL_R_INDEX}
+        crystalHovered={rHovered}
+        crystalAnchorRef={still ? undefined : rAnchorRef}
       />
     </h1>
+  );
+
+  // Unmasked typography-aligned overlay exclusively for the 3D fractured crystal "R"
+  // so floating crystal shards in the upper-right are never clipped by letter masks or spotlight.
+  const crystalOverlay = (
+    <div className="home-hero__name home-hero__name--crystal" aria-hidden="true">
+      <span className="home-hero__line home-hero__line--a home-hero__line--ghost">
+        {Array.from(LINE_A).map((char, index) => (
+          <span className="home-hero__mask" key={index}>
+            <span
+              className={
+                index === 2 ? 'home-hero__letter home-hero__letter--o' : 'home-hero__letter'
+              }
+            >
+              {index === 2 ? null : char === ' ' ? '\u00A0' : char}
+            </span>
+          </span>
+        ))}
+      </span>
+      <span className="home-hero__line home-hero__line--b home-hero__line--ghost">
+        {Array.from(LINE_B).map((char, index) => {
+          const isR = index === CRYSTAL_R_INDEX;
+          return (
+            <span
+              className={isR ? 'home-hero__mask home-hero__mask--crystal' : 'home-hero__mask'}
+              key={index}
+            >
+              <span
+                className={
+                  isR ? 'home-hero__letter home-hero__letter--r-slot' : 'home-hero__letter'
+                }
+              >
+                {char === ' ' ? '\u00A0' : char}
+                {isR && <HomeCrystalR active={rHovered} pointerRef={pointerRef} />}
+              </span>
+            </span>
+          );
+        })}
+      </span>
+    </div>
   );
 
   return (
@@ -296,6 +397,9 @@ export function HomeHero() {
       <div className="home-hero__layer home-hero__layer--base">{baseName(false)}</div>
       <div className="home-hero__layer home-hero__layer--ink" aria-hidden="true">
         {baseName(true)}
+      </div>
+      <div className="home-hero__layer home-hero__layer--crystal" aria-hidden="true">
+        {crystalOverlay}
       </div>
       <HomeBee />
       <InkSplash onOpen={() => setStarted(true)} />

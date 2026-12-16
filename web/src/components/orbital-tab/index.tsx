@@ -27,6 +27,7 @@ import {
 import MemoryDrawer from '@/components/memory-drawer';
 import MemorySky from '@/components/memory-sky';
 import { OrbitalUniverse, StarKey } from '@/components/orbital-universe';
+import ScrollExpand, { ScrollExpandAccent } from '@/components/scroll-expand';
 
 import './orbital-tab.css';
 
@@ -67,6 +68,8 @@ type OrbitalTabProps = {
   /** Shown on the grip before a planet is picked. */
   drawerLabel: string;
   features: OrbitalFeature[];
+  /** Optional custom 3D field replacing OrbitalUniverse (renders floating feature pills for drawer access). */
+  customField?: ReactNode;
   children: ReactNode;
 };
 
@@ -80,6 +83,7 @@ const OrbitalTab = ({
   hint,
   drawerLabel,
   features,
+  customField,
   children,
 }: OrbitalTabProps) => {
   // Set by the console page, so a click on a neighbouring star can open it.
@@ -109,6 +113,24 @@ const OrbitalTab = ({
     setPinnedKey((previous) => (previous ? null : hoverKey));
   }, [hoverKey]);
   const handleLeave = useCallback(() => setHoverKey(null), []);
+
+  if (customField) {
+    return (
+      <MemorySky className="orbital-tab">
+        <ScrollExpand
+          media={customField}
+          accent={starKey as ScrollExpandAccent}
+          cards={features}
+          activeCardKey={pinnedKey}
+          onSelectCard={setPinnedKey}
+        >
+          <ActiveFeature.Provider value={shownKey}>
+            {children}
+          </ActiveFeature.Provider>
+        </ScrollExpand>
+      </MemorySky>
+    );
+  }
 
   return (
     <MemorySky className="orbital-tab" onPointerLeave={handleLeave}>

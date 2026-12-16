@@ -4,7 +4,7 @@ import { SharedBadge } from '@/components/shared-badge';
 import { useNavigatePage } from '@/hooks/logic-hooks/navigate-hooks';
 import { IDataset } from '@/interfaces/database/dataset';
 import { requestDatasetBeeTransition } from '@/layouts/components/dataset-bee-transition';
-import { useCallback } from 'react';
+import { CSSProperties, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DatasetDropdown } from '../dataset-dropdown';
 import { useRenameDataset } from '../use-rename-dataset';
@@ -20,11 +20,13 @@ import { KnowledgeThumb } from './thumb';
 export type KnowledgeCardProps = {
   dataset: IDataset;
   accent?: boolean;
+  staggerIndex?: number;
 } & Pick<ReturnType<typeof useRenameDataset>, 'showDatasetRenameModal'>;
 
 export function KnowledgeCard({
   dataset,
   accent = false,
+  staggerIndex = 0,
   showDatasetRenameModal,
 }: KnowledgeCardProps) {
   const { t, i18n } = useTranslation();
@@ -80,6 +82,9 @@ export function KnowledgeCard({
   return (
     <article
       className="ks-kb group"
+      style={
+        { '--ks-card-idx': Math.min(staggerIndex, 12) } as CSSProperties
+      }
       role="button"
       tabIndex={0}
       aria-label={dataset.name}

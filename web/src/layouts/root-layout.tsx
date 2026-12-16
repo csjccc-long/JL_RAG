@@ -9,19 +9,13 @@ import './root-layout.css';
 
 export function RootLayoutContainer({ children }: React.PropsWithChildren) {
   const { pathname } = useLocation();
-  // Full-bleed canvases (home poster, knowledge studio hall, obsidian memory
-  // stage) extend to the very top edge behind a floating header; datasets and
-  // memories add a progressive blur + atmospheric veil so the transition stays
-  // soft in both light and dark modes.
+  // Full-bleed canvases (home poster, knowledge studio hall) extend to the
+  // very top edge behind a floating header; datasets adds a progressive blur +
+  // atmospheric veil so the transition stays soft in both light and dark modes.
   const isHome = pathname === Routes.Root;
   const isDatasets = pathname === Routes.Datasets;
-  const isMemories = pathname === Routes.Memories;
-  const isFloatingHeader = isHome || isDatasets || isMemories;
-  const headerVeilVariant = isDatasets
-    ? 'datasets'
-    : isMemories
-      ? 'memories'
-      : undefined;
+  const isFloatingHeader = isHome || isDatasets;
+  const headerVeilVariant = isDatasets ? 'datasets' : undefined;
 
   return (
     <div

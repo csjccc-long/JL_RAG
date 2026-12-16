@@ -1,0 +1,70 @@
+/* Purple 3D humanoid dot-matrix bust with elastic shear-rebound particle physics */
+
+.humanoid-field {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+  cursor: grab;
+}
+
+.humanoid-field:active {
+  cursor: grabbing;
+}
+
+.humanoid-field--dark {
+  background:
+    radial-gradient(
+      ellipse 46% 52% at 50% 48%,
+      rgba(128, 92, 224, 0.11) 0%,
+      rgba(86, 56, 168, 0.03) 52%,
+      transparent 78%
+    ),
+    #06050a;
+}
+
+.humanoid-field--light {
+  background:
+    radial-gradient(
+      ellipse 48% 54% at 50% 48%,
+      rgba(138, 102, 228, 0.11) 0%,
+      rgba(138, 102, 228, 0.03) 54%,
+      transparent 78%
+    ),
+    radial-gradient(
+      circle at 50% 50%,
+      #faf8fe 0%,
+      #f2eef9 68%,
+      #eae4f5 100%
+    );
+}
+
+.humanoid-field__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.humanoid-field__vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.humanoid-field--dark .humanoid-field__vignette {
+  background: radial-gradient(
+    ellipse 78% 76% at 50% 48%,
+    transparent 54%,
+    rgba(0, 0, 0, 0.5) 100%
+  );
+}
+
+.humanoid-field--light .humanoid-field__vignette {
+  background: radial-gradient(
+    ellipse 80% 78% at 50% 48%,
+    transparent 58%,
+    rgba(42, 24, 86, 0.07) 100%
+  );
+}

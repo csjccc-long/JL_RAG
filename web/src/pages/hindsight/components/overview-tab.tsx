@@ -14,10 +14,10 @@
  *  limitations under the License.
  */
 
-import { BlackHoleUniverse } from '@/components/black-hole-universe';
-import { CosmicUniverse } from '@/components/cosmic-universe';
-import MemoryDrawer from '@/components/memory-drawer';
+import { HumanoidParticleField } from '@/components/humanoid-particle-field';
+import '@/components/memory-drawer/memory-drawer.css';
 import MemorySky from '@/components/memory-sky';
+import ScrollExpand from '@/components/scroll-expand';
 import { useIsDarkTheme } from '@/components/theme-provider';
 import { Button } from '@/components/ui/button';
 import { Spin } from '@/components/ui/spin';
@@ -44,9 +44,9 @@ const OverviewTab = ({ status, bank }: OverviewTabProps) => {
   const { t } = useTranslation();
   const { data: stats, isLoading } = useHindsightStats(bank);
   const consolidate = useConsolidate(bank);
-  // Two skies: the galaxy reads on black, the black hole on paper.
+  // Both dark and light themes render the sculpted humanoid particle bust.
   const isDark = useIsDarkTheme();
-  const [pinned, setPinned] = useState(false);
+  const [activeCard, setActiveCard] = useState<string | null>(null);
 
   const rows: { label: string; value: string }[] = [
     { label: t('hindsight.backend'), value: status?.backend || '-' },
@@ -85,32 +85,36 @@ const OverviewTab = ({ status, bank }: OverviewTabProps) => {
     },
   ];
 
-  // Hover opens the drawer on its own; a click pins it for touch and keyboard
-  // readers who cannot hover at all.
-  const togglePinned = useCallback(() => {
-    setPinned((open) => !open);
-  }, []);
-
   const handleConsolidate = useCallback(() => {
     consolidate.mutate();
   }, [consolidate]);
 
+  const cards = [
+    {
+      key: 'config',
+      label: t('hindsight.configTitle'),
+      subtitle: status?.backend ? `${status.backend} · ${status.bank || bank}` : undefined,
+    },
+    {
+      key: 'stats',
+      label: t('hindsight.statsTitle'),
+      subtitle: status?.enabled ? t('hindsight.consolidate') : undefined,
+    },
+  ];
+
   return (
     <MemorySky className={isDark ? undefined : 'memory-sky--ink'}>
-      {isDark ? (
-        <CosmicUniverse className="memory-sky__field" />
-      ) : (
-        <BlackHoleUniverse className="memory-sky__field" />
-      )}
-
-      <p className="memory-sky__hint">{t('hindsight.universeHint')}</p>
-
-      <MemoryDrawer
-        label={t('hindsight.dataPanel')}
-        pinned={pinned}
-        onTogglePinned={togglePinned}
+      <ScrollExpand
+        media={<HumanoidParticleField className="memory-sky__field" isDark={isDark} />}
+        accent="overview"
+        cards={cards}
+        activeCardKey={activeCard}
+        onSelectCard={setActiveCard}
       >
-        <section className="memory-drawer__section">
+        <section
+          className="memory-drawer__section"
+          style={{ display: activeCard === 'config' ? 'grid' : 'none' }}
+        >
           <h2 className="memory-drawer__title">{t('hindsight.configTitle')}</h2>
           <p className="memory-drawer__note">{t('hindsight.configHint')}</p>
           <dl className="memory-drawer__rows">
@@ -128,7 +132,10 @@ const OverviewTab = ({ status, bank }: OverviewTabProps) => {
           )}
         </section>
 
-        <section className="memory-drawer__section">
+        <section
+          className="memory-drawer__section"
+          style={{ display: activeCard === 'stats' ? 'grid' : 'none' }}
+        >
           <div className="memory-drawer__section-head">
             <h2 className="memory-drawer__title">{t('hindsight.statsTitle')}</h2>
             <Button
@@ -157,7 +164,7 @@ const OverviewTab = ({ status, bank }: OverviewTabProps) => {
             </p>
           )}
         </section>
-      </MemoryDrawer>
+      </ScrollExpand>
     </MemorySky>
   );
 };

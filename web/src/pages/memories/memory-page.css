@@ -1,33 +1,67 @@
-/* Memories page: pure obsidian stage for the 3D geometric triangle brain */
+/* Memories page: framed obsidian window stage for the 3D geometric triangle brain */
+
+.mem-page-shell {
+  padding: 0 20px 20px;
+}
 
 .mem-stage {
-  --mem-nav-offset: 80px;
   position: relative;
   isolation: isolate;
+  border-radius: 20px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+/* FileManagerBoard-style ScrollExpand obsidian window backdrop */
+.mem-stage__backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: 20px;
+  overflow: hidden;
+  pointer-events: none;
+  will-change: clip-path, opacity;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 24px 60px -24px rgba(0, 0, 0, 0.55);
+}
+
+.mem-stage__backdrop-media {
+  position: absolute;
+  inset: 0;
   background:
     radial-gradient(
       62% 58% at 50% 48%,
-      rgba(56, 36, 98, 0.14) 0%,
-      rgba(24, 16, 40, 0.08) 46%,
+      rgba(56, 36, 98, 0.18) 0%,
+      rgba(24, 16, 40, 0.1) 46%,
       rgba(2, 2, 5, 0) 76%
     ),
-    #020205;
-  color: rgba(255, 255, 255, 0.92);
+    radial-gradient(
+      48% 42% at 50% 10%,
+      rgba(124, 92, 210, 0.08) 0%,
+      rgba(2, 2, 5, 0) 72%
+    ),
+    linear-gradient(180deg, #07080f 0%, #020205 55%, #020205 100%);
+  transform-origin: center;
+  will-change: transform;
 }
 
 .mem-stage__header {
   position: relative;
   z-index: 10;
-  padding-top: calc(var(--mem-nav-offset) + 24px);
+  padding-top: 20px;
   transition:
-    opacity 0.34s ease,
-    transform 0.34s ease,
-    filter 0.34s ease;
+    opacity 0.56s cubic-bezier(0.22, 1, 0.36, 1) 0.24s,
+    transform 0.64s cubic-bezier(0.22, 1, 0.36, 1) 0.24s,
+    filter 0.4s ease;
 }
 
 .mem-stage__content {
   position: relative;
   z-index: 10;
+  transition:
+    opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.3s,
+    transform 0.68s cubic-bezier(0.22, 1, 0.36, 1) 0.3s;
 }
 
 /* 左右两侧翼容器布局：中央留给 3D 大脑模型，左右两侧分别承接记忆实体卡片 */
@@ -39,8 +73,8 @@
   gap: 24px;
   align-items: stretch;
   transition:
-    opacity 0.34s ease,
-    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.62s cubic-bezier(0.22, 1, 0.36, 1) 0.32s,
+    transform 0.72s cubic-bezier(0.22, 1, 0.36, 1) 0.32s,
     filter 0.34s ease;
 }
 
@@ -60,13 +94,35 @@
 }
 
 .mem-stage__content--solo {
-  padding-top: var(--mem-nav-offset);
+  padding-top: 0;
 }
 
 .mem-stage__footer {
   position: relative;
   z-index: 10;
-  transition: opacity 0.3s ease;
+  transition:
+    opacity 0.56s cubic-bezier(0.22, 1, 0.36, 1) 0.38s,
+    transform 0.64s cubic-bezier(0.22, 1, 0.36, 1) 0.38s;
+}
+
+/* 入场阶段：3D 大脑聚合 + 黑色矩形卡片从右侧翻转穿透模型中心时，暂隐前景面板 */
+.mem-stage[data-intro='card-approach'] .mem-stage__header {
+  opacity: 0;
+  transform: translateY(-12px);
+  pointer-events: none;
+}
+
+.mem-stage[data-intro='card-approach'] .mem-stage__split,
+.mem-stage[data-intro='card-approach'] .mem-stage__content {
+  opacity: 0;
+  transform: translateY(16px) scale(0.97);
+  pointer-events: none;
+}
+
+.mem-stage[data-intro='card-approach'] .mem-stage__footer {
+  opacity: 0;
+  transform: translateY(12px);
+  pointer-events: none;
 }
 
 /* 进入具体记忆时：两侧卡片与顶底栏同步淡出，让 3D 大脑全部散开铺满视野作为过渡 */
@@ -74,6 +130,7 @@
 .mem-stage--entering .mem-stage__footer {
   opacity: 0;
   pointer-events: none;
+  transition-delay: 0s;
 }
 
 .mem-stage--entering .mem-stage__split {
@@ -81,6 +138,7 @@
   filter: blur(8px);
   transform: scale(0.96);
   pointer-events: none;
+  transition-delay: 0s;
 }
 
 @media (max-width: 960px) {

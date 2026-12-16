@@ -239,9 +239,9 @@ export function MobileNavbar({ renderFooter }: MobileNavbarProps) {
       >
         <div className="flex shrink-0 justify-center py-5">
           <img
-            src="/logo-mark.png"
+            src="/logo.svg?v=aperture"
             alt={`${APP_NAME} logo`}
-            className="size-9 invert dark:invert-0"
+            className="size-9 dark:invert"
           />
         </div>
 

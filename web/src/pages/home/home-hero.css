@@ -97,6 +97,54 @@
   height: 100%;
 }
 
+/* Fractured 3D crystal "R" hover replacement */
+.home-hero__letter--r-hidden {
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.home-hero__letter--r-ink-hidden {
+  opacity: 0;
+}
+
+.home-hero__layer--crystal {
+  z-index: 2;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.home-hero__line--ghost {
+  color: transparent;
+  -webkit-text-stroke: 0;
+  user-select: none;
+}
+
+.home-hero__mask--crystal {
+  overflow: visible;
+}
+
+.home-hero__letter--r-slot {
+  position: relative;
+}
+
+.home-hero__r {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1.92em;
+  height: 1.92em;
+  transform: translate(-50%, -50%);
+  display: block;
+  pointer-events: none;
+  filter: drop-shadow(0 0 12px rgb(36 226 218 / 0.28));
+}
+
+.home-hero__r-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 /* The base layer is painted everywhere except inside the spotlight; the ink
    layer is an outlined copy painted only inside it. */
 .home-hero__layer--base {

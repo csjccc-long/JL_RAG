@@ -1,0 +1,64 @@
+/* Progressive blur & atmospheric mist transition between the floating
+   top navigation bar and immersive/contrasting pages (/datasets). */
+
+.root-nav-veil {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: 30;
+  pointer-events: none;
+}
+
+.root-nav-veil::before,
+.root-nav-veil::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: background 0.35s ease, opacity 0.35s ease;
+}
+
+/* ---------- Knowledge Base (/datasets) ---------- */
+
+.root-nav-veil--datasets {
+  height: 136px;
+}
+
+.root-nav-veil--datasets::before {
+  backdrop-filter: blur(14px) saturate(1.18);
+  -webkit-backdrop-filter: blur(14px) saturate(1.18);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 44%,
+    rgba(0, 0, 0, 0.45) 72%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 44%,
+    rgba(0, 0, 0, 0.45) 72%,
+    transparent 100%
+  );
+}
+
+.root-nav-veil--datasets::after {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.86) 0%,
+    rgba(252, 252, 250, 0.68) 44%,
+    rgba(246, 246, 243, 0.34) 72%,
+    rgba(246, 246, 243, 0) 100%
+  );
+}
+
+.dark .root-nav-veil--datasets::after {
+  background: linear-gradient(
+    180deg,
+    rgba(22, 22, 24, 0.82) 0%,
+    rgba(24, 24, 26, 0.56) 48%,
+    rgba(27, 27, 29, 0.22) 76%,
+    rgba(27, 27, 29, 0) 100%
+  );
+}

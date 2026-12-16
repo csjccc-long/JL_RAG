@@ -14,7 +14,9 @@
  *  limitations under the License.
  */
 
+import { HumanoidParticleField } from '@/components/humanoid-particle-field';
 import { MemoryCard } from '@/components/memory-card';
+import { useIsDarkTheme } from '@/components/theme-provider';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -49,6 +51,7 @@ type MemoriesTabProps = {
 
 const MemoriesTab = ({ bank }: MemoriesTabProps) => {
   const { t } = useTranslation();
+  const isDark = useIsDarkTheme();
   const { data: memories, isLoading } = useHindsightMemories(bank);
   const retain = useRetainMemory(bank);
   const recall = useRecall(bank);
@@ -100,9 +103,16 @@ const MemoriesTab = ({ bank }: MemoriesTabProps) => {
     <>
       <OrbitalTab
         starKey="memories"
-        hint={t('hindsight.orbitHint')}
+        hint={t('hindsight.universeHint')}
         drawerLabel={t('hindsight.dataPanel')}
         features={features}
+        customField={
+          <HumanoidParticleField
+            className="memory-sky__field"
+            isDark={isDark}
+            mode="memories"
+          />
+        }
       >
       <div className="grid gap-4 xl:grid-cols-2">
         <OrbitalPanel id="retain">

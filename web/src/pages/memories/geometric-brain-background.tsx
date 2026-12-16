@@ -37,8 +37,15 @@ interface GeometricBrainBackgroundProps {
   activeRegionSlot?: number | null;
   /** 进入具体记忆时快速爆发散开 */
   bursting?: boolean;
+  /** 黑色矩形卡片翻转靠近并穿透大脑中心、正对屏幕时触发窗口扩展 */
+  onWindowExpandStart?: () => void;
   className?: string;
 }
+
+/** Matches FileManagerBoard's ScrollExpand starting window proportions (42% × 58%, r=24px) */
+export const MEM_WINDOW_START_W_PCT = 42;
+export const MEM_WINDOW_START_H_PCT = 58;
+export const MEM_WINDOW_START_RADIUS_PX = 24;
 
 /* -------------------------------------------------------------------------- */
 /* Deterministic PRNG & Math Helpers                                          */
@@ -804,6 +811,72 @@ const FRAGMENT_SHADER = /* glsl */ `
 `;
 
 /* -------------------------------------------------------------------------- */
+/* 3D Obsidian Rectangular Card Shader (flies from right, flips & penetrates) */
+/* -------------------------------------------------------------------------- */
+
+const INTRO_CARD_VERTEX_SHADER = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+
+  void main() {
+    vUv = uv;
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    vNormalView = normalize(normalMatrix * normal);
+    vViewDir = normalize(-mvPos.xyz);
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+const INTRO_CARD_FRAGMENT_SHADER = /* glsl */ `
+  uniform vec2 uCardSizePx;
+  uniform float uCornerRadiusPx;
+  uniform float uOpacity;
+  uniform float uFlash;
+
+  varying vec2 vUv;
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+
+  float sdRoundedBox(vec2 p, vec2 b, float r) {
+    vec2 q = abs(p) - b + vec2(r);
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+  }
+
+  void main() {
+    vec2 halfSize = max(uCardSizePx * 0.5, vec2(4.0));
+    float r = min(uCornerRadiusPx, min(halfSize.x, halfSize.y));
+    vec2 p = (vUv - 0.5) * uCardSizePx;
+    float d = sdRoundedBox(p, halfSize, r);
+
+    float shapeAlpha = 1.0 - smoothstep(-0.75, 0.75, d);
+    if (shapeAlpha < 0.005) discard;
+
+    // Subtle 3D obsidian surface sheen so the card flip reads crisply in both light & dark modes
+    vec3 n = normalize(gl_FrontFacing ? vNormalView : -vNormalView);
+    vec3 v = normalize(vViewDir);
+    vec3 keyDir = normalize(vec3(0.42, 0.58, 0.72));
+    vec3 halfVec = normalize(keyDir + v);
+    float spec = pow(max(dot(n, halfVec), 0.0), 18.0);
+    float fresnel = pow(1.0 - max(dot(n, v), 0.0), 2.4);
+
+    // Subtle radial violet depth inside the pitch-black obsidian slab matching the expanded window
+    float radial = 1.0 - smoothstep(0.0, 0.76, length((vUv - 0.5) * vec2(1.15, 1.0)));
+    vec3 baseCol = vec3(0.012, 0.013, 0.024) + vec3(0.036, 0.024, 0.068) * radial;
+    baseCol += vec3(0.26, 0.24, 0.38) * spec * 0.42;
+    baseCol += vec3(0.32, 0.28, 0.52) * fresnel * 0.34;
+
+    // Crisp hairline border along the rounded perimeter, shimmering briefly during center penetration
+    float borderMask = 1.0 - smoothstep(0.0, 1.65, abs(d + 0.85));
+    vec3 borderCol = mix(vec3(0.55, 0.53, 0.72), vec3(0.86, 0.80, 1.0), uFlash);
+    float borderStrength = mix(0.34, 0.82, uFlash) + fresnel * 0.24;
+    vec3 col = mix(baseCol, borderCol, clamp(borderMask * borderStrength, 0.0, 1.0));
+
+    gl_FragColor = vec4(col, shapeAlpha * uOpacity);
+  }
+`;
+
+/* -------------------------------------------------------------------------- */
 /* React Component                                                            */
 /* -------------------------------------------------------------------------- */
 
@@ -813,6 +886,7 @@ export function GeometricBrainBackground({
   regions = [],
   activeRegionSlot = null,
   bursting = false,
+  onWindowExpandStart,
   className,
 }: GeometricBrainBackgroundProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -829,6 +903,8 @@ export function GeometricBrainBackground({
     typeof activeRegionSlot === 'number' ? activeRegionSlot : -1;
   const burstingRef = useRef(bursting);
   burstingRef.current = bursting;
+  const onWindowExpandStartRef = useRef(onWindowExpandStart);
+  onWindowExpandStartRef.current = onWindowExpandStart;
 
   useEffect(() => {
     const container = containerRef.current;
@@ -869,6 +945,38 @@ export function GeometricBrainBackground({
     );
     scene.add(brainGroup);
 
+    // 3D obsidian rectangular card that enters from the right while the brain assembles,
+    // flips toward the model, penetrates through the brain center, aligns facing the screen,
+    // and hands off seamlessly to the ScrollExpand window backdrop.
+    const introCardGeo = new THREE.PlaneGeometry(1, 1);
+    const introCardUniforms = {
+      uCardSizePx: { value: new THREE.Vector2(500, 420) },
+      uCornerRadiusPx: { value: MEM_WINDOW_START_RADIUS_PX },
+      uOpacity: { value: 0 },
+      uFlash: { value: 0 },
+    };
+    const introCardMat = new THREE.ShaderMaterial({
+      vertexShader: INTRO_CARD_VERTEX_SHADER,
+      fragmentShader: INTRO_CARD_FRAGMENT_SHADER,
+      uniforms: introCardUniforms,
+      transparent: true,
+      depthTest: true,
+      depthWrite: true,
+      side: THREE.DoubleSide,
+    });
+    const introCardMesh = new THREE.Mesh(introCardGeo, introCardMat);
+    introCardMesh.visible = false;
+    introCardMesh.frustumCulled = false;
+    scene.add(introCardMesh);
+
+    let stageWidthPx = 1200;
+    let stageHeightPx = 760;
+    let windowExpandFired = false;
+    if (reducedMotion) {
+      windowExpandFired = true;
+      onWindowExpandStartRef.current?.();
+    }
+
     const regionCentersArr = Array.from(
       { length: MAX_BRAIN_REGIONS },
       () => new THREE.Vector3(),
@@ -898,10 +1006,16 @@ export function GeometricBrainBackground({
       const rect = container.getBoundingClientRect();
       const w = Math.max(1, rect.width);
       const h = Math.max(1, rect.height);
+      stageWidthPx = w;
+      stageHeightPx = h;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       uniforms.uAspect.value = w / h;
+      introCardUniforms.uCardSizePx.value.set(
+        w * (MEM_WINDOW_START_W_PCT / 100),
+        h * (MEM_WINDOW_START_H_PCT / 100),
+      );
     };
     resize();
     const observer = new ResizeObserver(resize);
@@ -1023,7 +1137,7 @@ export function GeometricBrainBackground({
 
       if (!reducedMotion && instGeo) {
         elapsed += dt;
-        entrance = Math.min(1, entrance + dt * 0.95);
+        entrance = Math.min(1, entrance + dt * 0.78);
       }
 
       const targetScatter = scatterTargetRef.current;
@@ -1098,6 +1212,89 @@ export function GeometricBrainBackground({
       brainGroup.rotation.z += (targetRotZ - brainGroup.rotation.z) * damp;
       camera.position.z += (vc.camZ - camera.position.z) * Math.min(1, dt * 10);
 
+      // Animate 3D black rectangular card simultaneously with brain assembly:
+      // enters from right -> flips & approaches -> penetrates brain center -> aligns facing screen -> hands off to ScrollExpand window
+      if (!reducedMotion && instGeo) {
+        const CARD_START = 0.05;
+        const CARD_PENETRATE = 1.24;
+        const CARD_HANDOFF_END = 1.44;
+
+        if (elapsed >= CARD_START && elapsed < CARD_HANDOFF_END) {
+          const distToCenter = Math.max(0.5, camera.position.z);
+          const visH =
+            2 * distToCenter * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+          const visW = visH * camera.aspect;
+          const targetW = visW * (MEM_WINDOW_START_W_PCT / 100);
+          const targetH = visH * (MEM_WINDOW_START_H_PCT / 100);
+
+          if (elapsed < CARD_PENETRATE) {
+            const p = clamp(
+              (elapsed - CARD_START) / (CARD_PENETRATE - CARD_START),
+              0,
+              1,
+            );
+            const posEase = 1 - Math.pow(1 - p, 2.8);
+            const flipRem = Math.pow(1 - p, 2.5);
+            const scaleEase = 1 - Math.pow(1 - p, 2.2);
+
+            const x = visW * 0.62 * (1 - posEase);
+            const y =
+              camera.position.y +
+              visH * 0.08 * Math.pow(1 - p, 2.2) +
+              Math.sin(p * Math.PI) * visH * 0.032;
+            const z = 0.92 * Math.pow(1 - p, 2.15);
+
+            const rotY = -Math.PI * 1.38 * flipRem;
+            const rotX = 0.36 * Math.sin(p * Math.PI) * (1 - p * 0.35);
+            const rotZ = -0.22 * Math.pow(1 - p, 2.0);
+
+            const s = 0.44 + 0.56 * scaleEase;
+            const fadeIn = smoothstep(0.0, 0.14, p);
+            const flash = Math.sin(clamp((p - 0.66) / 0.34, 0, 1) * Math.PI);
+
+            introCardMesh.visible = true;
+            introCardMesh.position.set(x, y, z);
+            introCardMesh.rotation.set(rotX, rotY, rotZ, 'YXZ');
+            introCardMesh.scale.set(targetW * s, targetH * s, 1);
+            introCardUniforms.uCardSizePx.value.set(
+              stageWidthPx * (MEM_WINDOW_START_W_PCT / 100) * s,
+              stageHeightPx * (MEM_WINDOW_START_H_PCT / 100) * s,
+            );
+            introCardUniforms.uOpacity.value = fadeIn;
+            introCardUniforms.uFlash.value = flash;
+            introCardMat.depthWrite = fadeIn > 0.85;
+          } else {
+            if (!windowExpandFired) {
+              windowExpandFired = true;
+              onWindowExpandStartRef.current?.();
+            }
+            const h = clamp(
+              (elapsed - CARD_PENETRATE) / (CARD_HANDOFF_END - CARD_PENETRATE),
+              0,
+              1,
+            );
+            const fadeOut = 1 - smoothstep(0, 1, h);
+            introCardMesh.visible = fadeOut > 0.005;
+            introCardMesh.position.set(0, camera.position.y, 0);
+            introCardMesh.rotation.set(0, 0, 0, 'YXZ');
+            introCardMesh.scale.set(targetW, targetH, 1);
+            introCardUniforms.uCardSizePx.value.set(
+              stageWidthPx * (MEM_WINDOW_START_W_PCT / 100),
+              stageHeightPx * (MEM_WINDOW_START_H_PCT / 100),
+            );
+            introCardUniforms.uOpacity.value = fadeOut;
+            introCardUniforms.uFlash.value = (1 - h) * 0.45;
+            introCardMat.depthWrite = false;
+          }
+        } else if (elapsed >= CARD_HANDOFF_END) {
+          if (!windowExpandFired) {
+            windowExpandFired = true;
+            onWindowExpandStartRef.current?.();
+          }
+          introCardMesh.visible = false;
+        }
+      }
+
       renderer.render(scene, camera);
     };
 
@@ -1112,6 +1309,8 @@ export function GeometricBrainBackground({
       tetraGeo?.dispose();
       instGeo?.dispose();
       material?.dispose();
+      introCardGeo.dispose();
+      introCardMat.dispose();
       if (occluderMesh) {
         occluderMesh.geometry.dispose();
         (occluderMesh.material as THREE.Material).dispose();

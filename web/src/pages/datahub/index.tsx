@@ -40,7 +40,7 @@ import {
 } from '@/hooks/use-datahub-request';
 import { IDataHubAsset, IDataHubSpace } from '@/interfaces/database/datahub';
 
-import { DataHubShell } from './components/datahub-shell';
+import { DataHubShell, useDataHubBasePath } from './components/datahub-shell';
 
 const PAGE_SIZE = 20;
 
@@ -79,6 +79,7 @@ export default function DataHubAssetsPage() {
 
   const { data: list, loading } = useListDataHubAssets(params);
   const { data: asset } = useGetDataHubAsset(selectedId);
+  const { data: allSpaces } = useListDataHubSpaces();
 
   const handleKeywordChange = useCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
@@ -123,13 +124,41 @@ export default function DataHubAssetsPage() {
   const total = list?.total ?? 0;
   const items = list?.items ?? [];
   const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const tableCount = items.filter((item) => item.asset_type === 'TABLE').length;
+  const docsetCount = items.filter(
+    (item) => item.asset_type === 'DOCSET',
+  ).length;
+  const spaceCount = (allSpaces ?? []).length;
 
   return (
     <DataHubShell
       title="资产目录"
       description="ERP 业务库与知识库里的可问数对象；每条资产带空间标签，决定谁能看到。"
     >
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="dh-stat-card">
+          <span className="dh-stat-card__label">资产总数</span>
+          <span className="dh-stat-card__value">{total}</span>
+          <span className="dh-stat-card__hint">当前筛选条件下的可问数对象</span>
+        </div>
+        <div className="dh-stat-card">
+          <span className="dh-stat-card__label">物理表</span>
+          <span className="dh-stat-card__value">{tableCount}</span>
+          <span className="dh-stat-card__hint">当前页 ERP / 业务库结构化表</span>
+        </div>
+        <div className="dh-stat-card">
+          <span className="dh-stat-card__label">知识库</span>
+          <span className="dh-stat-card__value">{docsetCount}</span>
+          <span className="dh-stat-card__hint">当前页 RAG 非结构化知识集</span>
+        </div>
+        <div className="dh-stat-card">
+          <span className="dh-stat-card__label">空间部门映射</span>
+          <span className="dh-stat-card__value">{spaceCount}</span>
+          <span className="dh-stat-card__hint">行级数据权限翻译规则数</span>
+        </div>
+      </div>
+
+      <div className="dh-toolbar">
         <Input
           className="w-64"
           placeholder="搜索表名、物理标识、描述"
@@ -137,7 +166,7 @@ export default function DataHubAssetsPage() {
           onChange={handleKeywordChange}
         />
         <select
-          className="h-9 rounded-md border border-border-button bg-bg-base px-2 text-sm"
+          className="dh-select"
           value={assetType}
           onChange={handleTypeChange}
         >
@@ -153,47 +182,59 @@ export default function DataHubAssetsPage() {
           value={spaceText}
           onChange={handleSpaceChange}
         />
-        <span className="text-sm text-text-secondary">
+        <span className="ml-auto text-xs text-text-secondary">
           共 {total} 条{loading ? ' · 加载中' : ''}
         </span>
       </div>
 
-      <div className="mt-3 grid gap-4 xl:grid-cols-[2fr_1fr]">
-        <div className="rounded-md border border-border-button">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>名称</TableHead>
-                <TableHead>物理标识</TableHead>
-                <TableHead>类型</TableHead>
-                <TableHead>空间</TableHead>
-                <TableHead>列数</TableHead>
-                <TableHead>结构同步</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {items.map((row: IDataHubAsset) => (
-                <AssetRow
-                  key={row.id}
-                  row={row}
-                  onSelect={handleRowSelect}
-                />
-              ))}
-              {items.length === 0 && !loading ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={6}
-                    className="text-center text-text-secondary"
-                  >
-                    没有匹配的资产
-                  </TableCell>
-                </TableRow>
-              ) : null}
-            </TableBody>
-          </Table>
-          <div className="flex items-center justify-between border-t border-border-button px-3 py-2 text-sm text-text-secondary">
-            <span>
+      <div className="grid gap-4 xl:grid-cols-[1.8fr_1fr]">
+        <div className="dh-card">
+          <div className="dh-card__head">
+            <div>
+              <h2 className="dh-card__title">资产清单</h2>
+              <p className="dh-card__sub">点击任意一行查看列结构、敏感列与血缘</p>
+            </div>
+            <span className="text-xs text-text-secondary">
               第 {page} / {lastPage} 页
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>名称</TableHead>
+                  <TableHead>物理标识</TableHead>
+                  <TableHead>类型</TableHead>
+                  <TableHead>空间</TableHead>
+                  <TableHead>列数</TableHead>
+                  <TableHead>结构同步</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {items.map((row: IDataHubAsset) => (
+                  <AssetRow
+                    key={row.id}
+                    row={row}
+                    selected={row.id === selectedId}
+                    onSelect={handleRowSelect}
+                  />
+                ))}
+                {items.length === 0 && !loading ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={6}
+                      className="py-8 text-center text-text-secondary"
+                    >
+                      没有匹配的资产
+                    </TableCell>
+                  </TableRow>
+                ) : null}
+              </TableBody>
+            </Table>
+          </div>
+          <div className="flex items-center justify-between border-t border-border-default px-4 py-2.5 text-xs text-text-secondary">
+            <span>
+              第 {page} / {lastPage} 页 · 共 {total} 条
             </span>
             <div className="flex gap-2">
               <Button
@@ -216,14 +257,19 @@ export default function DataHubAssetsPage() {
           </div>
         </div>
 
-        <div className="rounded-md border border-border-button p-4">
-          {selectedId ? (
-            <AssetDetail asset={asset} onClose={handleCloseDetail} />
-          ) : (
-            <p className="text-sm text-text-secondary">
-              点击左侧任意一行查看列结构、敏感列标记，以及该资产的上下游血缘。
-            </p>
-          )}
+        <div className="dh-card">
+          <div className="dh-card__head">
+            <h2 className="dh-card__title">资产详情</h2>
+          </div>
+          <div className="dh-card__pad">
+            {selectedId ? (
+              <AssetDetail asset={asset} onClose={handleCloseDetail} />
+            ) : (
+              <div className="dh-empty-box">
+                <p>点击左侧任意一行查看列结构、敏感列标记，以及该资产的上下游血缘。</p>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -301,18 +347,22 @@ function SpaceMapPanel() {
   );
 
   return (
-    <section className="mt-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">空间 → 部门映射</h2>
+    <section className="dh-card">
+      <div className="dh-card__head">
+        <div>
+          <h2 className="dh-card__title">空间 → 部门映射</h2>
+          <p className="dh-card__sub">
+            行级规则要求&ldquo;被调用者所属部门&rdquo;时，中台用这张表把 space_ids 翻译成 dept_id；
+            没有映射且空间名不是 space:dept-&lt;id&gt; 形式时，查询会被拒绝而不是放开。
+          </p>
+        </div>
         {message ? (
-          <span className="text-sm text-accent-primary">{message}</span>
+          <span className="text-xs font-medium text-accent-primary">
+            {message}
+          </span>
         ) : null}
       </div>
-      <p className="mt-1 text-xs text-text-secondary">
-        行级规则要求"被调用者所属部门"时，中台用这张表把 space_ids 翻译成 dept_id；
-        没有映射且空间名不是 space:dept-&lt;id&gt; 形式时，查询会被拒绝而不是放开。
-      </p>
-      <div className="mt-2 rounded-md border border-border-button">
+      <div className="overflow-x-auto">
         <Table>
           <TableHeader>
             <TableRow>
@@ -337,7 +387,7 @@ function SpaceMapPanel() {
           </TableBody>
         </Table>
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 border-t border-border-default px-4 py-3">
         <Input
           className="w-56"
           placeholder="space:dept-103"
@@ -392,9 +442,11 @@ function SpaceMapRow({
 
 function AssetRow({
   row,
+  selected,
   onSelect,
 }: {
   row: IDataHubAsset;
+  selected: boolean;
   onSelect: (row: IDataHubAsset) => void;
 }) {
   const handleClick = useCallback(() => {
@@ -402,7 +454,10 @@ function AssetRow({
   }, [onSelect, row]);
 
   return (
-    <TableRow className="cursor-pointer" onClick={handleClick}>
+    <TableRow
+      className={selected ? 'dh-row-active cursor-pointer' : 'cursor-pointer'}
+      onClick={handleClick}
+    >
       <TableCell className="font-medium">{row.name}</TableCell>
       <TableCell className="text-text-secondary">{row.physical_ref}</TableCell>
       <TableCell>
@@ -426,6 +481,7 @@ function AssetDetail({
   asset?: IDataHubAsset;
   onClose: () => void;
 }) {
+  const basePath = useDataHubBasePath();
   if (!asset || !asset.id) {
     return <p className="text-sm text-text-secondary">加载中…</p>;
   }
@@ -450,8 +506,8 @@ function AssetDetail({
         {asset.description || '暂无描述'}
       </p>
       <Link
-        className="text-sm text-accent-primary underline"
-        to={`/datahub/lineage?ref=${encodeURIComponent(asset.physical_ref)}`}
+        className="inline-block text-sm text-accent-primary underline"
+        to={`${basePath}/lineage?ref=${encodeURIComponent(asset.physical_ref)}`}
       >
         查看该资产的血缘与使用方
       </Link>

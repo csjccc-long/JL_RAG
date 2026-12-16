@@ -1,0 +1,124 @@
+.rag-skyline {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.rag-skyline__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rag-skyline__hint {
+  font-size: 11px;
+  color: rgb(var(--text-secondary) / 72%);
+  user-select: none;
+}
+
+.rag-skyline__toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 7px;
+  border: 1px solid var(--border-default);
+  background: color-mix(in srgb, var(--bg-component) 70%, transparent);
+}
+
+.rag-skyline__toggle-btn {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: rgb(var(--text-secondary));
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.rag-skyline__toggle-btn[data-active='on'] {
+  background: rgb(var(--accent-primary) / 18%);
+  color: rgb(var(--accent-primary));
+}
+
+.rag-skyline__stage {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 10px;
+  outline-offset: 4px;
+  transition: height 0.12s linear;
+}
+
+.rag-skyline__stage:has(:focus-visible) {
+  outline: 2px solid rgb(var(--accent-primary) / 50%);
+}
+
+.rag-skyline__canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  max-width: none;
+  outline: none;
+  touch-action: pan-y;
+}
+
+.rag-skyline__tip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 9px;
+  border: 1px solid var(--border-button);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--bg-component) 95%, transparent);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
+  color: rgb(var(--text-primary));
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.rag-skyline__tip.is-on {
+  opacity: 1;
+}
+
+.rag-skyline__tip b {
+  font-weight: 600;
+}
+
+.rag-skyline__tip-meta {
+  color: rgb(var(--text-secondary));
+}
+
+.rag-skyline__tip-arrow {
+  position: absolute;
+  top: 100%;
+  left: var(--arrow, 50%);
+  width: 0;
+  height: 0;
+  margin-left: -5px;
+  border-top: 5px solid color-mix(in srgb, var(--bg-component) 95%, transparent);
+  border-right: 5px solid transparent;
+  border-left: 5px solid transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rag-skyline__stage,
+  .rag-skyline__tip {
+    transition: none;
+  }
+}

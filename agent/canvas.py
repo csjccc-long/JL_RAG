@@ -437,7 +437,7 @@ class Graph:
 
 
 class Canvas(Graph):
-    def __init__(self, dsl: str, tenant_id=None, task_id=None, canvas_id=None, custom_header=None):
+    def __init__(self, dsl: str, tenant_id=None, task_id=None, canvas_id=None, custom_header=None, conversation_id=None):
         self.globals = {
             "sys.query": "",
             "sys.user_id": tenant_id,
@@ -454,6 +454,7 @@ class Canvas(Graph):
         self._run_token_usage: dict = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "calls": 0}
         super().__init__(dsl, tenant_id, task_id, custom_header=custom_header)
         self._id = canvas_id
+        self.conversation_id = conversation_id or task_id
 
     def load(self):
         super().load()
@@ -622,6 +623,8 @@ class Canvas(Graph):
         if not self.globals["sys.conversation_turns"]:
             self.globals["sys.conversation_turns"] = 0
         self.globals["sys.conversation_turns"] += 1
+        self.globals["sys.conversation_id"] = self.conversation_id or ""
+        self.globals["sys.canvas_id"] = self._id or ""
         is_resume = bool(self.path) and self.path[0].lower().find("userfillup") >= 0
 
         def decorate(event, dt):

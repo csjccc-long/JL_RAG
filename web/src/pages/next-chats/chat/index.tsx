@@ -1,11 +1,15 @@
+import EmbedDialog from '@/components/embed-dialog';
+import { useShowEmbedModal } from '@/components/embed-dialog/use-show-embed-dialog';
 import { Button } from '@/components/ui/button';
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { SharedFrom } from '@/constants/chat';
 import { useSetModalState } from '@/hooks/common-hooks';
 import {
+  useFetchChat,
   useFetchSessionList,
   useFetchSessionManually,
   useGetChatSearchParams,
@@ -18,11 +22,17 @@ import { isEmpty } from 'lodash';
 import {
   LucideArrowBigLeft,
   LucideArrowUpRight,
+  LucideChevronRight,
+  LucideCpu,
   LucideGitBranch,
+  LucidePanelLeftClose,
+  LucidePanelLeftOpen,
+  LucideSend,
   LucideSettings,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useParams } from 'react-router';
 import { useHandleClickConversationCard } from '../hooks/use-click-card';
 import { ChatSettings } from './app-settings/chat-settings';
 import { MultipleChatBox } from './chat-box/next-multiple-chat-box';
@@ -44,6 +54,11 @@ export default function Chat() {
   const { handleConversationCardClick, controller, stopOutputMessage } =
     useHandleClickConversationCard();
 
+  const { id } = useParams();
+  const { showEmbedModal, hideEmbedModal, embedVisible, beta } =
+    useShowEmbedModal();
+  const { visible: sidebarOpen, switchVisible: switchSidebarVisible } =
+    useSetModalState(true);
   const { isDebugMode, switchDebugMode } = useSwitchDebugMode();
   const {
     visible: settingVisible,
@@ -73,6 +88,7 @@ export default function Chat() {
 
   const { conversationId, isNew } = useGetChatSearchParams();
 
+  const { data: currentDialog } = useFetchChat();
   const { data: dialogList } = useFetchSessionList();
 
   const currentConversationName = useMemo(() => {
@@ -81,6 +97,12 @@ export default function Chat() {
       t('chat.newConversation')
     );
   }, [conversationId, dialogList, t]);
+
+  const shortModelName = useMemo(() => {
+    const raw = currentDialog?.llm_id || '';
+    if (!raw) return '';
+    return raw.split('@')[0];
+  }, [currentDialog?.llm_id]);
 
   const fetchConversation: typeof handleConversationCardClick = useCallback(
     async (conversationId, isNew) => {
@@ -151,15 +173,54 @@ export default function Chat() {
           ref={workspaceRef}
           className="relative flex flex-1 min-h-0 gap-3 p-3"
         >
-          <Sessions handleConversationCardClick={handleSessionClick}></Sessions>
+          {/* Unified OpenMausBot-style single container: full-width single-row header + integrated left history panel + main chat */}
+          <div className="flex flex-col flex-1 min-w-0 h-full rounded-2xl border border-border-default/60 bg-bg-base/95 shadow-[0_1px_4px_rgba(0,0,0,0.04)] overflow-hidden">
+            <header className="h-12 shrink-0 border-b border-border-default/55 bg-bg-base/95 px-3.5 flex items-center justify-between gap-4">
+              {/* Left: Sidebar toggle + Breadcrumb (Workspace Title / Current Conversation Title) */}
+              <div className="flex items-center gap-2 min-w-0">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="h-8 w-8 rounded-lg text-text-secondary hover:text-text-primary hover:bg-text-primary/[0.06] shrink-0"
+                  onClick={switchSidebarVisible}
+                  data-testid={
+                    sidebarOpen
+                      ? 'chat-detail-sessions-close'
+                      : 'chat-detail-sessions-open'
+                  }
+                >
+                  {sidebarOpen ? (
+                    <LucidePanelLeftClose className="size-4" />
+                  ) : (
+                    <LucidePanelLeftOpen className="size-4" />
+                  )}
+                </Button>
 
-          <main className="flex flex-col flex-1 min-w-0 h-full rounded-2xl border border-border-default/60 bg-bg-base/85 shadow-[0_1px_3px_rgba(0,0,0,0.03)] backdrop-blur-sm overflow-hidden">
-            <header className="mx-3 mt-2.5 h-12 shrink-0 rounded-xl bg-bg-card/45 border border-border-default/40 px-4 flex items-center justify-between gap-4">
-              <h1 className="truncate text-[14.5px] font-medium tracking-tight text-text-primary">
-                {currentConversationName}
-              </h1>
+                <nav
+                  aria-label="Breadcrumb"
+                  className="flex items-center gap-1.5 min-w-0 text-[13.5px]"
+                >
+                  <span className="truncate font-semibold tracking-tight text-text-primary max-w-[200px]">
+                    {currentDialog?.name || t('chat.chat')}
+                  </span>
+                  <LucideChevronRight className="size-3.5 shrink-0 text-text-secondary/50" />
+                  <h1 className="truncate font-medium text-text-secondary">
+                    {currentConversationName}
+                  </h1>
+                </nav>
+              </div>
 
+              {/* Right: Single-row compact 32px controls */}
               <div className="flex items-center gap-1.5 shrink-0">
+                {shortModelName && (
+                  <span className="hidden md:inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-default/55 bg-bg-card/50 px-2.5 font-mono text-[11.5px] text-text-secondary">
+                    <LucideCpu className="size-3.5 shrink-0 opacity-75" />
+                    <span className="max-w-[160px] truncate">
+                      {shortModelName}
+                    </span>
+                  </span>
+                )}
+
                 {collabPhase !== 'idle' && (
                   <Button
                     variant="ghost"
@@ -168,7 +229,7 @@ export default function Chat() {
                       'h-8 rounded-lg px-2.5 text-xs font-normal gap-1.5 transition-colors',
                       collabOpen
                         ? 'bg-accent-primary/12 text-accent-primary'
-                        : 'text-text-secondary hover:text-text-primary hover:bg-bg-card/80',
+                        : 'text-text-secondary hover:text-text-primary hover:bg-text-primary/[0.06]',
                     )}
                     onClick={() => setCollabOpen(!collabOpen)}
                     data-testid="chat-detail-collab-toggle"
@@ -178,10 +239,34 @@ export default function Chat() {
                   </Button>
                 )}
 
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="h-8 w-8 rounded-lg text-text-secondary hover:text-text-primary hover:bg-text-primary/[0.06]"
+                      onClick={showEmbedModal}
+                      data-testid="chat-detail-embed-open"
+                    >
+                      <LucideSend className="size-3.5" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{t('common.embedIntoSite')}</TooltipContent>
+                </Tooltip>
+
+                <EmbedDialog
+                  visible={embedVisible}
+                  hideModal={hideEmbedModal}
+                  token={id!}
+                  from={SharedFrom.Chat}
+                  beta={beta}
+                  isAgent={false}
+                />
+
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="h-8 rounded-lg px-2.5 text-xs font-normal text-text-secondary hover:text-text-primary hover:bg-bg-card/80 gap-1.5"
+                  className="h-8 rounded-lg px-2.5 text-xs font-normal text-text-secondary hover:text-text-primary hover:bg-text-primary/[0.06] gap-1.5"
                   onClick={switchDebugMode}
                   data-testid="chat-detail-multimodel-toggle"
                 >
@@ -197,8 +282,8 @@ export default function Chat() {
                       variant="ghost"
                       size="icon-sm"
                       className={cn(
-                        'h-8 w-8 rounded-lg text-text-secondary hover:text-text-primary hover:bg-bg-card/80 transition-colors',
-                        settingVisible && 'bg-bg-card text-text-primary',
+                        'h-8 w-8 rounded-lg text-text-secondary hover:text-text-primary hover:bg-text-primary/[0.06] transition-colors',
+                        settingVisible && 'bg-text-primary/[0.08] text-text-primary',
                       )}
                       data-testid="chat-settings"
                     >
@@ -210,10 +295,17 @@ export default function Chat() {
               </div>
             </header>
 
-            <div className="flex-1 min-h-0">
-              <SingleChatBox conversation={currentConversation} />
+            <div className="relative flex flex-1 min-h-0 overflow-hidden">
+              <Sessions
+                visible={sidebarOpen}
+                handleConversationCardClick={handleSessionClick}
+              />
+
+              <main className="flex flex-col flex-1 min-w-0 h-full overflow-hidden">
+                <SingleChatBox conversation={currentConversation} />
+              </main>
             </div>
-          </main>
+          </div>
 
           <CollabSwimlanePanel />
 

@@ -228,9 +228,9 @@ export default function DataHubOperationsPage() {
       title="运维与成本"
       description="定时任务台账、问答评测通过率，以及中台工具被调用/被拒绝的用量统计。"
     >
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="dh-toolbar">
         <select
-          className="h-9 rounded-md border border-border-button bg-bg-base px-2 text-sm"
+          className="dh-select"
           value={job}
           onChange={handleJobChange}
         >
@@ -252,13 +252,17 @@ export default function DataHubOperationsPage() {
           {evalRunning ? '评测中…' : '跑一遍评测套件'}
         </Button>
         {message ? (
-          <span className="text-sm text-accent-primary">{message}</span>
+          <span className="ml-auto text-xs font-medium text-accent-primary">
+            {message}
+          </span>
         ) : null}
       </div>
 
-      <section className="mt-4">
-        <h2 className="text-sm font-semibold">定时任务（最近 20 次）</h2>
-        <div className="mt-2 rounded-md border border-border-button">
+      <section className="dh-card">
+        <div className="dh-card__head">
+          <h2 className="dh-card__title">定时任务（最近 20 次）</h2>
+        </div>
+        <div className="overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
@@ -444,7 +448,7 @@ export default function DataHubOperationsPage() {
             ))}
           </select>
         </div>
-        <div className="mt-2 grid gap-2 md:grid-cols-3 xl:grid-cols-6">
+        <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
           <StatCard label="调用次数" value={totals?.calls ?? 0} />
           <StatCard label="返回行数" value={totals?.rows ?? 0} />
           <StatCard label="被拒次数" value={totals?.denied ?? 0} />
@@ -452,8 +456,8 @@ export default function DataHubOperationsPage() {
           <StatCard label="最大耗时" value={`${totals?.max_latency_ms ?? 0} ms`} />
           <StatCard label="使用者数" value={totals?.distinct_users ?? 0} />
         </div>
-        <div className="mt-2 grid gap-4 xl:grid-cols-2">
-          <div className="rounded-md border border-border-button">
+        <div className="mt-4 grid gap-4 xl:grid-cols-2">
+          <div className="dh-card overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -479,7 +483,7 @@ export default function DataHubOperationsPage() {
               </TableBody>
             </Table>
           </div>
-          <div className="rounded-md border border-border-button">
+          <div className="dh-card overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -569,9 +573,9 @@ function StatCard({
   value: number | string;
 }) {
   return (
-    <div className="rounded-md border border-border-button bg-bg-card px-3 py-2">
-      <p className="text-xs text-text-secondary">{label}</p>
-      <p className="mt-1 text-lg font-semibold">{value}</p>
+    <div className="dh-stat-card">
+      <p className="dh-stat-card__label">{label}</p>
+      <p className="dh-stat-card__value">{value}</p>
     </div>
   );
 }

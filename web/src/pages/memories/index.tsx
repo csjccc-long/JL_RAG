@@ -20,6 +20,9 @@ import {
   BrainViewConfig,
   DEFAULT_BRAIN_VIEW,
   GeometricBrainBackground,
+  MEM_WINDOW_START_H_PCT,
+  MEM_WINDOW_START_RADIUS_PX,
+  MEM_WINDOW_START_W_PCT,
 } from "./geometric-brain-background";
 import { useFetchMemoryList, useRenameMemory, useSelectFilters } from "./hooks";
 import { ICreateMemoryProps, IMemory } from "./interface";
@@ -35,7 +38,14 @@ export default function MemoryList() {
   const [addOrEditType, setAddOrEditType] = useState<"add" | "edit">("add");
   const [hoveredMemoryId, setHoveredMemoryId] = useState<string | null>(null);
   const [enteringMemoryId, setEnteringMemoryId] = useState<string | null>(null);
+  const [windowExpanded, setWindowExpanded] = useState(() => {
+    if (typeof window === "undefined") return true;
+    return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  });
   const enterTimerRef = useRef<number>();
+  const backdropFrameRef = useRef<HTMLDivElement | null>(null);
+  const backdropMediaRef = useRef<HTMLDivElement | null>(null);
+  const expandStartedRef = useRef(false);
   // const [isEdit, setIsEdit] = useState(false);
   const {
     data: list,
@@ -189,24 +199,125 @@ export default function MemoryList() {
 
   const isScattered = scatterValue > 0.5;
 
+  const handleWindowExpandStart = useCallback(() => {
+    setWindowExpanded(true);
+  }, []);
+
+  // FileManagerBoard-style ScrollExpand window expansion:
+  // starts at the exact 42% × 58% (r=24px) center footprint when the 3D black card penetrates
+  // the brain center and aligns facing the screen, then smoothly expands to 100% × 100% (r=20px)
+  // with a 1.35 -> 1.0 counter-scale on the obsidian nebula backdrop.
+  useEffect(() => {
+    const frame = backdropFrameRef.current;
+    const media = backdropMediaRef.current;
+    if (!frame || !media) return;
+
+    const START_W = MEM_WINDOW_START_W_PCT;
+    const START_H = MEM_WINDOW_START_H_PCT;
+    const START_R = MEM_WINDOW_START_RADIUS_PX;
+    const END_R = 20;
+    const MEDIA_ZOOM = 1.35;
+
+    const clamp = (v: number, a: number, b: number) =>
+      v < a ? a : v > b ? b : v;
+    const smooth = (edge0: number, edge1: number, x: number) => {
+      const t = clamp((x - edge0) / (edge1 - edge0 || 1e-6), 0, 1);
+      return t * t * (3 - 2 * t);
+    };
+
+    const applyExpand = (p: number, opacity: number) => {
+      const e = smooth(0, 1, p);
+      const w = START_W + (100 - START_W) * e;
+      const h = START_H + (100 - START_H) * e;
+      const ix = Math.max(0, (100 - w) / 2);
+      const iy = Math.max(0, (100 - h) / 2);
+      const r = START_R + (END_R - START_R) * e;
+      frame.style.opacity = `${opacity}`;
+      frame.style.clipPath =
+        e >= 0.999
+          ? "none"
+          : `inset(${iy.toFixed(3)}% ${ix.toFixed(3)}% ${iy.toFixed(3)}% ${ix.toFixed(3)}% round ${r.toFixed(2)}px)`;
+      media.style.transform = `scale(${(MEDIA_ZOOM + (1 - MEDIA_ZOOM) * e).toFixed(4)})`;
+    };
+
+    if (!windowExpanded) {
+      expandStartedRef.current = false;
+      applyExpand(0, 0);
+      return;
+    }
+
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (reducedMotion) {
+      expandStartedRef.current = true;
+      applyExpand(1, 1);
+      return;
+    }
+
+    if (expandStartedRef.current) return;
+    expandStartedRef.current = true;
+
+    let rafId = 0;
+    let current = 0;
+    const startMs = performance.now();
+    const EXPAND_DURATION_MS = 1050;
+
+    // Immediately match the 3D black card at opacity=1 on frame 0 for a zero-flicker handoff
+    applyExpand(0, 1);
+
+    const tick = (nowMs: number) => {
+      const target = clamp((nowMs - startMs) / EXPAND_DURATION_MS, 0, 1);
+      const k = 1 - Math.exp(-1 / 6);
+      current += (target - current) * k;
+      if (target >= 1 && Math.abs(1 - current) < 0.001) {
+        applyExpand(1, 1);
+        return;
+      }
+      applyExpand(current, 1);
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [windowExpanded]);
+
   return (
     <>
-      <article
-        className={
-          isEntering
-            ? "dark mem-stage mem-stage--entering size-full min-w-0 flex flex-col overflow-hidden"
-            : "dark mem-stage size-full min-w-0 flex flex-col overflow-hidden"
-        }
-        data-testid="memory-list"
-        onWheel={handleStageWheel}
-      >
-        <GeometricBrainBackground
-          scatter={scatterValue}
-          viewConfig={viewConfig}
-          regions={activeRegions}
-          activeRegionSlot={activeRegionSlot}
-          bursting={isEntering}
-        />
+      <div className="mem-page-shell size-full min-w-0 flex flex-col overflow-hidden">
+        <article
+          className={
+            isEntering
+              ? "dark mem-stage mem-stage--entering size-full min-w-0 flex flex-col overflow-hidden"
+              : "dark mem-stage size-full min-w-0 flex flex-col overflow-hidden"
+          }
+          data-intro={windowExpanded ? "expanded" : "card-approach"}
+          data-testid="memory-list"
+          onWheel={handleStageWheel}
+        >
+          {/* Obsidian window backdrop driven by FileManagerBoard's ScrollExpand RAF math */}
+          <div
+            ref={backdropFrameRef}
+            className="mem-stage__backdrop"
+            aria-hidden="true"
+          >
+            <div
+              ref={backdropMediaRef}
+              className="mem-stage__backdrop-media"
+            />
+          </div>
+
+          <GeometricBrainBackground
+            scatter={scatterValue}
+            viewConfig={viewConfig}
+            regions={activeRegions}
+            activeRegionSlot={activeRegionSlot}
+            bursting={isEntering}
+            onWindowExpandStart={handleWindowExpandStart}
+            className="z-[1]"
+          />
 
         {list?.data?.memory_list?.length || searchString ? (
           <>
@@ -511,7 +622,8 @@ export default function MemoryList() {
             </button>
           </>
         )}
-      </article>
+        </article>
+      </div>
       {/* {openCreateModal && (
         <RenameDialog
           hideModal={hideMemoryRenameModal}

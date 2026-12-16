@@ -141,7 +141,7 @@ export function ChatCard({ data, showChatRenameModal }: IProps) {
               <img
                 alt=""
                 aria-hidden
-                src="/logo-silhouette.png"
+                src="/logo-silhouette.png?v=aperture"
                 className="pointer-events-none absolute -right-6 top-1/2 h-[100px] w-[100px] -translate-y-1/2 object-contain opacity-60 [mask-image:linear-gradient(to_bottom,#000_38%,transparent_84%)] [-webkit-mask-image:linear-gradient(to_bottom,#000_38%,transparent_84%)]"
               />
 

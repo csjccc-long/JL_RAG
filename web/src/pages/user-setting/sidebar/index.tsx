@@ -29,6 +29,7 @@ import { Routes } from '@/routes';
 import { TFunction } from 'i18next';
 import {
   LucideBox,
+  LucideDatabase,
   LucideLayoutDashboard,
   LucideLogOut,
   LucideMessagesSquare,
@@ -46,6 +47,11 @@ const menuItems = (t: TFunction) => [
     icon: <LucideLayoutDashboard className="size-[1em]" />,
     label: t('setting.dashboard.menu'),
     key: Routes.Dashboard,
+  },
+  {
+    icon: <LucideDatabase className="size-[1em]" />,
+    label: '数据中台',
+    key: Routes.DataHub,
   },
   {
     icon: <LucideBox className="size-[1em]" />,

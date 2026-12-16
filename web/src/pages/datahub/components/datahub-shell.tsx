@@ -14,25 +14,41 @@
  *  limitations under the License.
  */
 
+import {
+  LucideActivity,
+  LucideBarChart3,
+  LucideDatabase,
+  LucideGitBranch,
+  LucideShieldCheck,
+} from 'lucide-react';
 import { ReactNode } from 'react';
-import { NavLink } from 'react-router';
+import { NavLink, useLocation } from 'react-router';
 
 import { cn } from '@/lib/utils';
+import './datahub.css';
 
-/** 五个页面的路由与标题，导航和数据中台内的相对链接共用一份 */
+/** 五个页面的相对路径与标题，在独立路由与个人中心路由下均可无缝切换 */
 export const DATAHUB_PAGES = [
-  { path: '/datahub', label: '资产目录' },
-  { path: '/datahub/metrics', label: '指标卡' },
-  { path: '/datahub/lineage', label: '血缘' },
-  { path: '/datahub/quality', label: '质量' },
-  { path: '/datahub/operations', label: '运维' },
+  { sub: '', label: '资产目录', icon: LucideDatabase },
+  { sub: '/metrics', label: '指标卡', icon: LucideBarChart3 },
+  { sub: '/lineage', label: '血缘', icon: LucideGitBranch },
+  { sub: '/quality', label: '质量', icon: LucideShieldCheck },
+  { sub: '/operations', label: '运维', icon: LucideActivity },
 ];
+
+/** Returns '/user-setting/datahub' inside Personal Center, or '/datahub' when standalone. */
+export function useDataHubBasePath() {
+  const { pathname } = useLocation();
+  return pathname.startsWith('/user-setting/datahub')
+    ? '/user-setting/datahub'
+    : '/datahub';
+}
 
 /**
  * 数据中台页面外壳。
  *
- * 只做三件事：标题、五页导航、内容容器。页面里的请求各自发起（每个视图
- * 自己 useQuery），切页即卸载，避免进入中台就把三个接口全打一遍。
+ * 统一提供卡片化页头、五页胶囊导航与画布级内容容器；
+ * 兼容个人中心内嵌路由（/user-setting/datahub/*）与独立路由（/datahub/*）。
  */
 export function DataHubShell({
   title,
@@ -43,36 +59,45 @@ export function DataHubShell({
   description?: string;
   children: ReactNode;
 }) {
+  const basePath = useDataHubBasePath();
+
   return (
-    <div className="flex h-full flex-col bg-bg-base px-6 py-5 text-text-primary">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">{title}</h1>
-          {description ? (
-            <p className="mt-1 text-sm text-text-secondary">{description}</p>
-          ) : null}
+    <div className="dh-shell">
+      <header className="dh-header-card">
+        <div className="dh-header-left">
+          <div className="dh-header-icon" aria-hidden="true">
+            <LucideDatabase className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="dh-header-title">数据中台 · {title}</h1>
+            {description ? (
+              <p className="dh-header-desc">{description}</p>
+            ) : null}
+          </div>
         </div>
-        <nav className="flex items-center gap-1 rounded-md border border-border-button p-1">
-          {DATAHUB_PAGES.map((page) => (
-            <NavLink
-              key={page.path}
-              to={page.path}
-              end={page.path === '/datahub'}
-              className={({ isActive }) =>
-                cn(
-                  'rounded px-3 py-1 text-sm',
-                  isActive
-                    ? 'bg-bg-card text-text-primary'
-                    : 'text-text-secondary hover:text-text-primary',
-                )
-              }
-            >
-              {page.label}
-            </NavLink>
-          ))}
+
+        <nav className="dh-nav" aria-label="数据中台导航">
+          {DATAHUB_PAGES.map((page) => {
+            const Icon = page.icon;
+            const to = `${basePath}${page.sub}`;
+            return (
+              <NavLink
+                key={page.sub || 'root'}
+                to={to}
+                end={page.sub === ''}
+                className={({ isActive }) =>
+                  cn('dh-nav-link', isActive && 'dh-nav-link--active')
+                }
+              >
+                <Icon className="size-3.5" />
+                <span>{page.label}</span>
+              </NavLink>
+            );
+          })}
         </nav>
-      </div>
-      <div className="mt-4 min-h-0 flex-1 overflow-auto">{children}</div>
+      </header>
+
+      <div className="dh-body">{children}</div>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { IDataset } from '@/interfaces/database/dataset';
 import { ArrowRight, Check, Database, Layers, Plus } from 'lucide-react';
+import { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { countOf, formatCount, formatRelativeTime } from './format';
 
@@ -9,6 +10,7 @@ interface OverviewCardProps {
   chunks?: number;
   recent: IDataset[];
   onCreate: () => void;
+  staggerIndex?: number;
 }
 
 export function OverviewCard({
@@ -17,13 +19,19 @@ export function OverviewCard({
   chunks,
   recent,
   onCreate,
+  staggerIndex = 0,
 }: OverviewCardProps) {
   const { t, i18n } = useTranslation();
   const formatTotal = (value?: number) =>
     typeof value === 'number' ? formatCount(value, i18n.language) : '—';
 
   return (
-    <section className="ks-overview">
+    <section
+      className="ks-overview"
+      style={
+        { '--ks-card-idx': Math.min(staggerIndex, 12) } as CSSProperties
+      }
+    >
       <header className="ks-overview__head">
         <h2 className="ks-overview__title">
           <Layers className="ks-overview__icon" />

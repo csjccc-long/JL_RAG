@@ -90,15 +90,15 @@ export default function DataHubLineagePage() {
       title="血缘"
       description="一个资产/指标从哪来、被谁用。上游是数据来源，下游是消费方（指标、工具、报表）。"
     >
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="dh-toolbar">
         <Input
-          className="w-[420px]"
+          className="w-[420px] max-w-full"
           placeholder="资产 physical_ref 或指标 code，例如 ry-vue.erp_purchase_order"
           value={inputRef}
           onChange={handleRefChange}
         />
         <select
-          className="h-9 rounded-md border border-border-button bg-bg-base px-2 text-sm"
+          className="dh-select"
           value={depth}
           onChange={handleDepthChange}
         >
@@ -111,24 +111,28 @@ export default function DataHubLineagePage() {
         <Button size="sm" disabled={loading} onClick={handleSubmit}>
           {loading ? '查询中…' : '查询'}
         </Button>
-        <span className="text-sm text-text-secondary">
+        <span className="ml-auto text-xs text-text-secondary">
           {loading ? '' : `上游 ${upstream.length} 条 / 下游 ${downstream.length} 条`}
         </span>
       </div>
 
       {error ? (
-        <p className="mt-3 text-sm text-state-error">{error.message}</p>
+        <p className="text-sm text-state-error">{error.message}</p>
       ) : null}
 
       {!paramRef ? (
-        <p className="mt-4 text-sm text-text-secondary">
-          输入资产或指标后查询；也可以从资产目录、指标卡点「血缘」直接跳进来。
-        </p>
+        <div className="dh-card">
+          <div className="dh-empty-box">
+            <p>
+              输入资产或指标后查询；也可以从资产目录、指标卡点「血缘」直接跳进来。
+            </p>
+          </div>
+        </div>
       ) : null}
 
       {paramRef && !loading && !error ? (
-        <div className="mt-4 space-y-4">
-          <div className="rounded-md border border-border-button bg-bg-card p-3 text-sm">
+        <div className="space-y-4">
+          <div className="dh-card dh-card__pad text-sm">
             {data?.answer || '没有找到血缘记录'}
           </div>
 
@@ -263,9 +267,11 @@ function EdgeSection({
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="rounded-md border border-border-button p-4">
-      <h3 className="mb-2 text-sm font-medium text-text-secondary">{title}</h3>
-      {children}
+    <section className="dh-card">
+      <div className="dh-card__head">
+        <h3 className="dh-card__title">{title}</h3>
+      </div>
+      <div className="overflow-x-auto">{children}</div>
     </section>
   );
 }

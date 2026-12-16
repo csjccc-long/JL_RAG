@@ -32,9 +32,8 @@ import MarkdownContent from "../markdown-content";
 import { ReferenceDocumentList } from "../next-message-item/reference-document-list";
 import { ReferenceImageList } from "../next-message-item/reference-image-list";
 import { UploadedMessageFiles } from "../next-message-item/uploaded-message-files";
-import { AgentAvatar } from "../agent-avatar";
+import { ChatMascotAvatar } from "@/pages/next-chats/chat/components/chat-mascot-avatar";
 import { RAGFlowAvatar } from "../ragflow-avatar";
-import { ThinkingAvatar } from "../thinking-orbs/avatar";
 import { ThoughtLine } from "../thought-line";
 import { useTheme } from "../theme-provider";
 import { AssistantGroupButton, UserGroupButton } from "./group-button";
@@ -49,8 +48,12 @@ interface IProps extends Partial<IRemoveMessageById>, IRegenerateMessage {
   nickname?: string;
   avatar?: string;
   avatarDialog?: string | null;
-  /** Stable per-chat seed for the assistant orb's wash colour. */
+  /** Stable per-chat seed for the assistant mascot palette. */
   avatarSeed?: string;
+  /** Assistant display name shown in the Bot/Agent message header. */
+  assistantName?: string;
+  /** Short LLM model badge shown beside the assistant name. */
+  modelName?: string;
   clickDocumentButton?: (documentId: string, chunk: IReferenceChunk) => void;
   index: number;
   showLikeButton?: boolean;
@@ -64,6 +67,8 @@ const MessageItem = ({
   avatar,
   avatarDialog,
   avatarSeed,
+  assistantName,
+  modelName,
   sendLoading = false,
   clickDocumentButton,
   index,
@@ -128,31 +133,57 @@ const MessageItem = ({
             <div className="shrink-0 pt-0.5">
               {item.role === MessageType.User ? (
                 <RAGFlowAvatar
-                  className="size-8"
-                  avatar={avatar ?? "/logo.svg"}
+                  className="size-8 rounded-xl ring-1 ring-border-default/60"
+                  avatar={avatar ?? "/logo.svg?v=aperture"}
                   isPerson
                   name={nickname}
                 />
-              ) : waiting ? (
-                <ThinkingAvatar size={32} className="text-accent-primary" />
-              ) : avatarDialog ? (
-                <RAGFlowAvatar
-                  className="size-8"
-                  avatar={avatarDialog}
-                  isPerson
-                />
               ) : (
-                <AgentAvatar seed={avatarSeed} size={32} />
+                <ChatMascotAvatar
+                  seed={avatarSeed}
+                  customAvatar={avatarDialog}
+                  size={34}
+                  thinking={waiting || (loading && isAssistant)}
+                />
               )}
             </div>
           )}
 
           <section
             className={cn(
-              "flex min-w-0 flex-1 flex-col gap-2",
+              "flex min-w-0 flex-1 flex-col gap-1.5",
               isUser ? "items-end" : "items-start",
             )}
           >
+            {/* Bot / Agent speaker meta header */}
+            <div
+              className={cn(
+                "flex items-center gap-2 px-0.5 text-xs leading-none",
+                isUser ? "justify-end" : "justify-start",
+              )}
+            >
+              {isAssistant ? (
+                <>
+                  <span className="font-semibold text-[13px] text-text-primary tracking-tight">
+                    {assistantName || "AI Agent"}
+                  </span>
+                  <span className="inline-flex items-center rounded-md border border-border-default/60 bg-bg-card/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-text-secondary">
+                    {modelName || "AGENT"}
+                  </span>
+                  {loading && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-accent-primary">
+                      <span className="size-1.5 rounded-full bg-accent-primary animate-pulse" />
+                      <span>{waiting ? t("chat.thinkingLabel") : "生成中"}</span>
+                    </span>
+                  )}
+                </>
+              ) : (
+                <span className="font-medium text-[12.5px] text-text-secondary/90">
+                  {nickname || "You"}
+                </span>
+              )}
+            </div>
+
             {/* Show message content if there's any text besides the download */}
             {(messageContent || sendLoading) && (
               <div
@@ -163,8 +194,8 @@ const MessageItem = ({
                       : styles.messageText
                     : styles.messageUserText,
                   isAssistant
-                    ? "w-full text-[15px] leading-[1.72] text-text-primary"
-                    : "rounded-2xl rounded-tr-sm border border-border-default/60 bg-bg-card/90 px-4 py-2.5 text-[14.5px] leading-[1.65] text-text-primary shadow-[0_1px_2px_rgba(0,0,0,0.03)]",
+                    ? "w-full rounded-2xl rounded-tl-sm border border-border-default/55 bg-bg-card/45 px-4 py-3 text-[14.5px] leading-[1.72] text-text-primary shadow-[0_1px_2px_rgba(0,0,0,0.025)]"
+                    : "rounded-2xl rounded-tr-sm border border-accent-primary/25 bg-accent-primary/[0.11] px-4 py-2.5 text-[14.5px] leading-[1.65] text-text-primary shadow-[0_1px_2px_rgba(0,0,0,0.025)]",
                 )}
               >
                 {showThinking && (
@@ -216,7 +247,12 @@ const MessageItem = ({
                 ))}
               </div>
             )}
-            <div className={cn("pt-0.5", isUser ? "self-end" : "self-start")}>
+            <div
+              className={cn(
+                "pt-0.5 opacity-75 transition-opacity duration-150 group-hover:opacity-100",
+                isUser ? "self-end" : "self-start",
+              )}
+            >
               {isAssistant ? (
                 index !== 0 && (
                   <AssistantGroupButton
