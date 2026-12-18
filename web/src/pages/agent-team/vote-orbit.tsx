@@ -1,18 +1,14 @@
-import { useTranslation } from 'react-i18next';
+import type { CSSProperties } from 'react';
 
 import { IAgentTeamWorker } from '@/interfaces/database/agent';
-import { cn } from '@/lib/utils';
-import { AgentAvatar } from './result-dial';
 import { ITeamBoardCard } from './utils/board';
 import VoteCoreVisual from './vote-core-visual';
+import VoteKineticRing from './vote-kinetic-ring';
 import './vote-orbit.css';
 
 /**
- * 投票模式的分发盘：一张带外环、连接曲线和粒子流的调度核心，队伍里每个成员围在它外面。
- *
- * 这里不做“表情环 + 形状贴纸”那一套装饰：投票阶段真正要读的是
- * 谁已投完、谁还在跑、谁在等下一轮。因此中心是一块可读的调度盘，
- * 成员用矩形卡片承载——头像、名字、当前状态，一眼扫过去就知道票卡在哪。
+ * 投票模式的分发盘：一张带外环、连接曲线和粒子流的调度核心，
+ * 外圈由围绕中心球形建模的 3D 动力学双面旋转块环构成（替代原有成员卡片）。
  *
  * 状态不是另一份数据：它从看板同一份 cards（进度 > 最终委派 > 计划）
  * 推出来，和底部任务状态、四列看板永远一致。
@@ -30,38 +26,6 @@ export interface IVoteAgent {
   avatarSeed: string;
   status: VoteAgentStatus;
 }
-
-const STATUS_KEY: Record<VoteAgentStatus, string> = {
-  running: 'flow.agentTeam.page.workerStatus.running',
-  waiting: 'flow.agentTeam.page.workerStatus.waiting',
-  waitingResult: 'flow.agentTeam.page.workerStatus.waitingResult',
-  done: 'flow.agentTeam.page.workerStatus.done',
-  failed: 'flow.agentTeam.page.workerStatus.failed',
-};
-
-const STATUS_TEXT: Record<VoteAgentStatus, string> = {
-  running: 'text-accent-primary',
-  waiting: 'text-text-secondary',
-  waitingResult: 'text-state-warning',
-  done: 'text-state-success',
-  failed: 'text-state-error',
-};
-
-const STATUS_DOT: Record<VoteAgentStatus, string> = {
-  running: 'bg-accent-primary',
-  waiting: 'bg-text-disabled',
-  waitingResult: 'bg-state-warning',
-  done: 'bg-state-success',
-  failed: 'bg-state-error',
-};
-
-const STATUS_BORDER: Record<VoteAgentStatus, string> = {
-  running: 'border-accent-primary/40',
-  waiting: 'border-border-button',
-  waitingResult: 'border-state-warning/35',
-  done: 'border-state-success/35',
-  failed: 'border-state-error/40',
-};
 
 /**
  * 一个成员此刻在做什么。
@@ -119,14 +83,13 @@ export const buildVoteAgents = ({
 };
 
 /* 页面中间的空区：一张 464px 的调度盘，外面套一圈 810px 的环形轨道，
-   四张成员卡落在轨道内侧。端点网络只画在圆盘里面，圆盘到轨道之间留空，环外是粒子流。 */
+   圆盘到轨道之间的环形带放置 3D 动力学旋转块环。端点网络只画在圆盘里面，环外是粒子流。 */
 const StageW = 880;
 const StageH = 820;
 const DiscSize = 464;
 const DiscRadius = DiscSize / 2;
 const RingSize = 810;
 const RingRadius = RingSize / 2;
-const CardRadius = 310;
 const MemberPortRadius = DiscRadius - 8;
 const CenterX = StageW / 2;
 const CenterY = StageH / 2;
@@ -134,25 +97,6 @@ const CenterY = StageH / 2;
 /* 成员端口占据上右下左；中间再补 28 个背景端点，让环内始终有 32 个可读的点。
    总点数取不小于 32 且能被成员数整除的数，保证成员端口始终落在正方向。 */
 const MIN_PORT_COUNT = 32;
-
-const cardWidthOf = (count: number) => {
-  if (count <= 4) return 272;
-  if (count <= 6) return 248;
-  return 224;
-};
-
-const orbitOf = (index: number, count: number, radius: number) => {
-  const degrees = -90 + (index * 360) / Math.max(count, 1);
-  const angle = (degrees * Math.PI) / 180;
-  // 卡片的宽边朝向圆心：容器转到该点的切线方向；再折回 [-90, 90]，
-  // 让圆盘下方的卡片不会倒过来，文字始终是正着或侧着可读的。
-  const tangent = ((((degrees + 90 + 90) % 180) + 180) % 180) - 90;
-  return {
-    x: Math.cos(angle) * radius,
-    y: Math.sin(angle) * radius,
-    tilt: tangent,
-  };
-};
 
 /* 轨道上的一个点。角度沿用卡片的角度，0° 指向右侧，-90° 指向正上方。 */
 const pointAt = (degrees: number, radius: number) => {
@@ -279,11 +223,7 @@ interface VoteOrbitProps {
 }
 
 const VoteOrbit = ({ workers, cards, running }: VoteOrbitProps) => {
-  const { t } = useTranslation();
   const agents = buildVoteAgents({ workers, cards, running });
-  const radius = CardRadius;
-  const cardWidth = cardWidthOf(agents.length);
-  const compact = agents.length > 4;
   const agentPorts = agents.map((agent, index) => {
     const degrees = -90 + (index * 360) / Math.max(agents.length, 1);
     const point = pointAt(degrees, MemberPortRadius);
@@ -368,6 +308,63 @@ const VoteOrbit = ({ workers, cards, running }: VoteOrbitProps) => {
   const upperConnections = connections.filter(
     (connection) => connection.layer === 'upper',
   );
+
+  // 脉冲传输链路：仅筛选终点指向实际实体节点（to.member === true）的弧线，
+  // 每个实体节点保留所有成员互连弧线 + 均匀采样的外围背景端点入站弧线，
+  // 既呈现从四周向实体点汇聚的传输感，又避免 120+ 条同时发光过于杂乱。
+  const pulseLinks = agentPorts.flatMap((targetPort, targetIndex) => {
+    const incoming = nodes
+      .map((from, fromIndex) => {
+        if (from.key === targetPort.key) return null;
+        const delta = Math.abs(
+          ((((from.degrees - targetPort.degrees + 540) % 360) + 360) % 360) -
+            180,
+        );
+        // 跳过紧贴目标点两侧的极短弦线，让脉冲能清晰划过球体周围的网线
+        if (!from.member && delta < 22) return null;
+        return { from, fromIndex, delta };
+      })
+      .filter(
+        (
+          item,
+        ): item is {
+          from: (typeof nodes)[number];
+          fromIndex: number;
+          delta: number;
+        } => item !== null,
+      );
+
+    const isActiveTarget = targetPort.agent.status === 'running';
+    const stride = Math.max(1, Math.floor(incoming.length / 10));
+
+    return incoming
+      .filter((item, idx) => item.from.member || idx % stride === 0)
+      .slice(0, 12)
+      .map((item, idx) => {
+        // 确定性哈希生成错落的周期与负延迟，保证首帧即有脉冲在网线上流动
+        const seed =
+          Math.sin((targetIndex + 1) * 31.7 + (item.fromIndex + 1) * 17.3) *
+          43758.5453;
+        const rand = seed - Math.floor(seed);
+        const fast = running || isActiveTarget;
+        const duration = fast ? 1.55 + rand * 1.15 : 2.6 + rand * 1.7;
+        const delay = -((idx / 12 + rand * 0.35) * duration);
+        return {
+          key: 'pulse-' + item.from.key + '-' + targetPort.key,
+          path: connectionOf(
+            item.from.degrees,
+            targetPort.degrees,
+            MemberPortRadius,
+            MemberPortRadius,
+          ),
+          duration: duration.toFixed(2) + 's',
+          delay: delay.toFixed(2) + 's',
+          width: item.from.member ? 1.75 : 1.25,
+          peak: item.from.member ? 0.96 : 0.72,
+          active: isActiveTarget,
+        };
+      });
+  });
 
   return (
     <div
@@ -510,6 +507,46 @@ const VoteOrbit = ({ workers, cards, running }: VoteOrbitProps) => {
                 />
                 <stop offset="100%" stopColor="currentColor" stopOpacity={1} />
               </radialGradient>
+              <radialGradient
+                id="vote-pulse-mask-grad"
+                gradientUnits="userSpaceOnUse"
+                cx={CenterX}
+                cy={CenterY}
+                r={DiscRadius}
+              >
+                <stop offset="0%" stopColor="black" />
+                <stop offset="56%" stopColor="black" />
+                <stop offset="68%" stopColor="white" />
+                <stop offset="100%" stopColor="white" />
+              </radialGradient>
+              <mask
+                id="vote-pulse-mask"
+                maskUnits="userSpaceOnUse"
+                x={0}
+                y={0}
+                width={StageW}
+                height={StageH}
+              >
+                <circle
+                  cx={CenterX}
+                  cy={CenterY}
+                  r={DiscRadius}
+                  fill="url(#vote-pulse-mask-grad)"
+                />
+              </mask>
+              <filter
+                id="vote-pulse-glow"
+                x="-10%"
+                y="-10%"
+                width="120%"
+                height="120%"
+              >
+                <feGaussianBlur stdDeviation="1.6" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
             </defs>
             <g clipPath="url(#vote-link-clip)">
               {baseConnections.map((connection) => (
@@ -536,9 +573,40 @@ const VoteOrbit = ({ workers, cards, running }: VoteOrbitProps) => {
                   strokeLinecap="round"
                 />
               ))}
+              <g mask="url(#vote-pulse-mask)">
+                <g
+                  data-testid="vote-link-pulses"
+                  className="text-text-primary"
+                  filter="url(#vote-pulse-glow)"
+                >
+                  {pulseLinks.map((pulse) => (
+                    <path
+                      key={pulse.key}
+                      data-testid="vote-link-pulse"
+                      d={pulse.path}
+                      pathLength={100}
+                      stroke="currentColor"
+                      strokeWidth={pulse.width}
+                      strokeLinecap="round"
+                      className={
+                        pulse.active
+                          ? 'vote-link-pulse text-accent-primary'
+                          : 'vote-link-pulse'
+                      }
+                      style={
+                        {
+                          animationDuration: pulse.duration,
+                          animationDelay: pulse.delay,
+                          '--pulse-peak': pulse.peak,
+                        } as CSSProperties
+                      }
+                    />
+                  ))}
+                </g>
+              </g>
             </g>
 
-            {agentPorts.map((port) => (
+            {agentPorts.map((port, index) => (
               <g key={port.key} className="text-text-primary">
                 <rect
                   x={port.point.x - 5}
@@ -551,16 +619,19 @@ const VoteOrbit = ({ workers, cards, running }: VoteOrbitProps) => {
                   fillOpacity={0.9}
                   transform={port.transform}
                 />
-                {port.agent.status === 'running' ? (
-                  <circle
-                    cx={port.point.x}
-                    cy={port.point.y}
-                    r={7}
-                    className="vote-port-pulse"
-                    strokeWidth={1}
-                    strokeOpacity={0.7}
-                  />
-                ) : null}
+                <circle
+                  cx={port.point.x}
+                  cy={port.point.y}
+                  r={7}
+                  className={
+                    port.agent.status === 'running'
+                      ? 'vote-port-pulse text-accent-primary'
+                      : 'vote-port-pulse vote-port-pulse--idle'
+                  }
+                  strokeWidth={1}
+                  strokeOpacity={port.agent.status === 'running' ? 0.8 : 0.36}
+                  style={{ animationDelay: (index * 0.65).toFixed(2) + 's' }}
+                />
               </g>
             ))}
 
@@ -599,59 +670,7 @@ const VoteOrbit = ({ workers, cards, running }: VoteOrbitProps) => {
           </g>
         </svg>
 
-        {agents.map((agent, index) => {
-          const point = orbitOf(index, agents.length, radius);
-          return (
-            <div
-              key={agent.workerId}
-              data-testid={'vote-agent-' + agent.workerId}
-              data-status={agent.status}
-              title={agent.name}
-              className={cn(
-                'absolute z-20 flex flex-col gap-3 rounded-2xl border bg-bg-component px-5 py-4 shadow-sm',
-                STATUS_BORDER[agent.status],
-              )}
-              style={{
-                left: 'calc(50% + ' + Math.round(point.x) + 'px)',
-                top: 'calc(50% + ' + Math.round(point.y) + 'px)',
-                width: cardWidth,
-                transform:
-                  'translate(-50%, -50%) rotate(' + point.tilt + 'deg)',
-              }}
-            >
-              <div className="flex min-w-0 items-center gap-3">
-                <AgentAvatar
-                  seed={agent.avatarSeed}
-                  size={compact ? 44 : 52}
-                  className="shrink-0"
-                />
-                <p
-                  className={cn(
-                    'min-w-0 flex-1 truncate font-medium leading-8 text-text-primary',
-                    compact ? 'text-[22px]' : 'text-2xl',
-                  )}
-                >
-                  {agent.name}
-                </p>
-              </div>
-              <p
-                className={cn(
-                  'flex min-w-0 items-center gap-2 text-[22px] leading-7',
-                  STATUS_TEXT[agent.status],
-                )}
-              >
-                <span
-                  className={cn(
-                    'size-3 shrink-0 rounded-full',
-                    STATUS_DOT[agent.status],
-                    agent.status === 'running' && 'animate-pulse',
-                  )}
-                />
-                <span className="truncate">{t(STATUS_KEY[agent.status])}</span>
-              </p>
-            </div>
-          );
-        })}
+        <VoteKineticRing running={running} agentCount={agents.length} />
       </div>
     </div>
   );

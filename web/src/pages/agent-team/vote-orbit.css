@@ -18,6 +18,11 @@
   animation: vote-port-pulse 2.4s ease-out infinite;
 }
 
+.vote-port-pulse--idle {
+  animation-duration: 3.4s;
+  stroke-opacity: 0.36;
+}
+
 @keyframes vote-port-pulse {
   0% {
     transform: scale(0.6);
@@ -30,9 +35,43 @@
   }
 }
 
+/* 沿圆盘内侧弧线网线流向实际实体节点（成员端口）的脉冲光束。
+   配合 SVG pathLength="100"：stroke-dashoffset 从 +14 减至 -100，
+   使光束严格沿起点（0）向终点实体节点（100）汇入并在抵达时吸收淡出。 */
+.vote-link-pulse {
+  stroke-dasharray: 14 116;
+  stroke-dashoffset: 14;
+  animation-name: vote-link-pulse-flow;
+  animation-timing-function: cubic-bezier(0.28, 0.08, 0.36, 1);
+  animation-iteration-count: infinite;
+}
+
+@keyframes vote-link-pulse-flow {
+  0% {
+    stroke-dashoffset: 14;
+    opacity: 0;
+  }
+  12% {
+    opacity: var(--pulse-peak, 0.82);
+  }
+  82% {
+    opacity: 1;
+  }
+  96%,
+  100% {
+    stroke-dashoffset: -100;
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .vote-particle,
-  .vote-port-pulse {
+  .vote-port-pulse,
+  .vote-link-pulse {
     animation: none;
+  }
+
+  .vote-link-pulse {
+    opacity: 0;
   }
 }

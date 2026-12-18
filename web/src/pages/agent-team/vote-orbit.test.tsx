@@ -4,10 +4,27 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-// jsdom 没有 WebGL；中心的核心只验证挂载位置，不加载 three 的 ESM 包。
+// jsdom 没有 WebGL；中心核心与外圈 3D 旋转块环只验证挂载位置，不加载 three 的 ESM 包。
 jest.mock('./vote-core-visual', () => ({
   __esModule: true,
   default: () => <div data-testid="vote-core-visual" />,
+}));
+
+jest.mock('./vote-kinetic-ring', () => ({
+  __esModule: true,
+  default: ({
+    running,
+    agentCount,
+  }: {
+    running?: boolean;
+    agentCount?: number;
+  }) => (
+    <div
+      data-testid="vote-kinetic-ring"
+      data-running={String(Boolean(running))}
+      data-agent-count={String(agentCount ?? 0)}
+    />
+  ),
 }));
 
 import VoteOrbit, { buildVoteAgents, voteAgentStatus } from './vote-orbit';
@@ -137,38 +154,35 @@ describe('VoteOrbit', () => {
       Number(upper[0].getAttribute('stroke-opacity')),
     ).toBeGreaterThan(Number(base[0].getAttribute('stroke-opacity')));
 
-    expect(screen.getByTestId('vote-agent-w1')).toHaveAttribute(
-      'data-status',
-      'running',
-    );
-    expect(screen.getByTestId('vote-agent-w1')).toHaveTextContent('财务评审');
-    expect(screen.getByTestId('vote-agent-w1')).toHaveTextContent(
-      'flow.agentTeam.page.workerStatus.running',
-    );
-    expect(screen.getByTestId('vote-agent-w2')).toHaveTextContent(
-      'flow.agentTeam.page.workerStatus.waitingResult',
-    );
-    expect(screen.getByTestId('vote-agent-w3')).toHaveTextContent(
-      'flow.agentTeam.page.workerStatus.waiting',
-    );
-    expect(screen.getByTestId('vote-agent-w4')).toHaveTextContent(
-      'flow.agentTeam.page.workerStatus.failed',
-    );
+    const kineticRing = screen.getByTestId('vote-kinetic-ring');
+    expect(kineticRing).toBeInTheDocument();
+    expect(kineticRing).toHaveAttribute('data-running', 'true');
+    expect(kineticRing).toHaveAttribute('data-agent-count', '4');
+
+    // 向实际实体节点汇入的网线脉冲层已渲染，且不影响原有 vote-link 数量统计
+    expect(screen.getByTestId('vote-link-pulses')).toBeInTheDocument();
+    expect(screen.getAllByTestId('vote-link-pulse').length).toBeGreaterThan(0);
+
+    // 圆环上的旧成员卡片已移除，改为外圈 3D 动力学旋转块环
+    expect(screen.queryByTestId('vote-agent-w1')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('vote-agent-w2')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('vote-agent-w3')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('vote-agent-w4')).not.toBeInTheDocument();
   });
 
-  it('运行结束后已投完的成员从等待结果切成已完成', () => {
+  it('运行结束后外圈旋转块环同步切回待机速度状态', () => {
     const { rerender } = render(
       <VoteOrbit workers={workers} cards={cards} running />,
     );
-    expect(screen.getByTestId('vote-agent-w2')).toHaveAttribute(
-      'data-status',
-      'waitingResult',
+    expect(screen.getByTestId('vote-kinetic-ring')).toHaveAttribute(
+      'data-running',
+      'true',
     );
 
     rerender(<VoteOrbit workers={workers} cards={cards} running={false} />);
-    expect(screen.getByTestId('vote-agent-w2')).toHaveAttribute(
-      'data-status',
-      'done',
+    expect(screen.getByTestId('vote-kinetic-ring')).toHaveAttribute(
+      'data-running',
+      'false',
     );
   });
 });

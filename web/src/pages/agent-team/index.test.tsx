@@ -15,6 +15,11 @@ jest.mock('./vote-core-visual', () => ({
   default: () => <div data-testid="vote-core-visual" />,
 }));
 
+jest.mock('./vote-kinetic-ring', () => ({
+  __esModule: true,
+  default: () => <div data-testid="vote-kinetic-ring" />,
+}));
+
 jest.mock('./agent-team-entrance', () => ({
   __esModule: true,
   default: () => <div data-testid="agent-team-entrance" />,
