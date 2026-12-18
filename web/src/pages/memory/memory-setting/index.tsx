@@ -69,16 +69,19 @@ export default function MemoryMessage() {
     onMemoryRenameOk(data);
   };
   return (
-    <section className="h-full flex flex-col">
+    <section className="memd-glass memd-glass--elevated memd-setting-card">
       <TopTitle
         title={t('knowledgeDetails.configuration')}
         description={t('memory.config.titleDescription')}
       ></TopTitle>
-      <div className="flex gap-14 flex-1 min-h-0">
+      <div className="flex flex-1 min-h-0 min-w-0">
         <MemorySettingProvider data={data}>
           <Form {...form}>
-            <form onSubmit={form.handleSubmit(() => {})} className="space-y-6 ">
-              <div className="w-[768px] h-[calc(100vh-300px)] pr-1 overflow-y-auto scrollbar-auto pb-4">
+            <form
+              onSubmit={form.handleSubmit(() => {})}
+              className="flex flex-1 flex-col min-h-0 min-w-0 max-w-[820px]"
+            >
+              <div className="memd-scroll flex-1 min-h-0 pr-2 overflow-y-auto pb-6">
                 <MainContainer className="text-text-secondary !space-y-10">
                   <div className="text-base font-medium text-text-primary">
                     {t('knowledgeConfiguration.baseInfo')}
@@ -89,10 +92,10 @@ export default function MemoryMessage() {
                   <AdvancedSettingsForm />
                 </MainContainer>
               </div>
-              <div className="text-right items-center flex justify-end gap-3 w-[768px]">
+              <div className="flex shrink-0 items-center justify-end gap-3 border-t border-[var(--memd-hairline)] pt-4 mt-2">
                 <Button
                   type="reset"
-                  className="bg-transparent text-color-white hover:bg-transparent border-border-button border"
+                  variant="outline"
                   onClick={() => {
                     form.reset();
                   }}
@@ -102,7 +105,6 @@ export default function MemoryMessage() {
                 <DynamicForm.SavingButton
                   submitLoading={loading}
                   submitFunc={(value) => {
-                    console.log('form-value', value);
                     onSubmit(value as IMemory);
                   }}
                 ></DynamicForm.SavingButton>

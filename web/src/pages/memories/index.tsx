@@ -7,6 +7,7 @@ import { RAGFlowPagination } from "@/components/ui/ragflow-pagination";
 import { useTranslate } from "@/hooks/common-hooks";
 import { useGoToPreviousPageOnEmpty } from "@/hooks/logic-hooks";
 import { useNavigatePage } from "@/hooks/logic-hooks/navigate-hooks";
+import { requestMemoryHelixTransition } from "@/layouts/components/memory-helix-transition";
 import { Routes } from "@/routes";
 import { pick } from "lodash";
 import { BrainCircuit, Check, Copy, Plus, RotateCcw, SlidersHorizontal, Sparkles } from "lucide-react";
@@ -43,6 +44,7 @@ export default function MemoryList() {
     return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
   });
   const enterTimerRef = useRef<number>();
+  const stageRef = useRef<HTMLElement | null>(null);
   const backdropFrameRef = useRef<HTMLDivElement | null>(null);
   const backdropMediaRef = useRef<HTMLDivElement | null>(null);
   const expandStartedRef = useRef(false);
@@ -130,7 +132,7 @@ export default function MemoryList() {
     [],
   );
 
-  // 进入具体记忆时：触发 3D 大脑模型全部散开作为过渡，再跳转至对应记忆详情页
+  // 进入具体记忆时：触发 3D 大脑模型全部散开，随后衔接跨路由 3D 汇聚螺旋转场进入详情页
   const handleEnterMemory = useCallback(
     (id: string) => {
       if (enteringMemoryId) return;
@@ -144,11 +146,30 @@ export default function MemoryList() {
       }
       setHoveredMemoryId(null);
       setEnteringMemoryId(id);
+
+      const accentColor = activeRegions.find((r) => r.memoryId === id)?.region.color;
       enterTimerRef.current = window.setTimeout(() => {
-        navigateToMemory(id)();
-      }, 680);
+        const rect = stageRef.current?.getBoundingClientRect();
+        const started = requestMemoryHelixTransition({
+          accentColor,
+          stageRect: rect
+            ? {
+                left: rect.left,
+                top: rect.top,
+                width: rect.width,
+                height: rect.height,
+              }
+            : undefined,
+          commit: () => navigateToMemory(id)(),
+        });
+        if (!started) {
+          enterTimerRef.current = window.setTimeout(() => {
+            navigateToMemory(id)();
+          }, 220);
+        }
+      }, 460);
     },
-    [enteringMemoryId, navigateToMemory],
+    [activeRegions, enteringMemoryId, navigateToMemory],
   );
 
   const isEntering = Boolean(enteringMemoryId);
@@ -288,6 +309,7 @@ export default function MemoryList() {
     <>
       <div className="mem-page-shell size-full min-w-0 flex flex-col overflow-hidden">
         <article
+          ref={stageRef}
           className={
             isEntering
               ? "dark mem-stage mem-stage--entering size-full min-w-0 flex flex-col overflow-hidden"

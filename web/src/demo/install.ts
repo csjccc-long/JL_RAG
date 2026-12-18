@@ -194,11 +194,14 @@ const DEMO_MEMORIES = [
     id: 'demo-memory-1',
     name: 'ERP 业务术语',
     avatar: null,
-    description: null,
-    memory_type: ['raw', 'semantic'],
+    description: '沉淀采购、仓储、财务核算与金流对账中的核心业务口径与长期语义记忆。',
+    memory_type: ['semantic', 'episodic', 'procedural', 'raw'],
     owner_name: '演示用户',
-    permissions: 'me',
+    permissions: 'team',
     storage_type: 'table',
+    forgetting_policy: 'LRU',
+    memory_size: 4096,
+    create_time: Date.now() - 86400_000 * 12,
     tenant_id: 'demo',
     embd_id: 'bge-large-zh-v1.5@BAAI',
     embd_name: 'bge-large-zh-v1.5',
@@ -208,17 +211,106 @@ const DEMO_MEMORIES = [
     id: 'demo-memory-2',
     name: '审批流程偏好',
     avatar: null,
-    description: null,
-    memory_type: ['raw'],
+    description: '记录团队在请购、付款、报销与合同会签环节中的常用审批路径与风控偏好。',
+    memory_type: ['procedural', 'raw'],
     owner_name: '演示用户',
     permissions: 'me',
     storage_type: 'table',
+    forgetting_policy: 'FIFO',
+    memory_size: 2048,
+    create_time: Date.now() - 86400_000 * 5,
     tenant_id: 'demo',
     embd_id: 'bge-large-zh-v1.5@BAAI',
     embd_name: 'bge-large-zh-v1.5',
     llm_id: 'deepseek-chat@DeepSeek',
   },
 ];
+
+const makeDemoEmbed = (seed: number, dims = 1024): number[] => {
+  const out: number[] = [];
+  for (let i = 0; i < dims; i += 1) {
+    const v =
+      Math.sin((i + 1) * 0.43 + seed * 1.9) * 0.55 +
+      Math.cos((i + 1) * 1.17 - seed * 0.7) * 0.35 +
+      Math.sin((i + 1) * 2.61 + seed * 3.1) * 0.1;
+    out.push(Number(v.toFixed(4)));
+  }
+  return out;
+};
+
+const DEMO_MEMORY_MESSAGES: Record<
+  string,
+  Array<{
+    message_id: number;
+    message_type: 'semantic' | 'episodic' | 'procedural' | 'raw';
+    agent_name: string;
+    session_id: string;
+    source_id: string;
+    valid_at: string;
+    status: boolean;
+    content: string;
+  }>
+> = {
+  'demo-memory-1': [
+    {
+      message_id: 1001,
+      message_type: 'semantic',
+      agent_name: '采购顾问 Agent',
+      session_id: 'sess-erp-20261218-a',
+      source_id: '《采购管理制度_2026》§4.2',
+      valid_at: '2026-12-18 10:15',
+      status: true,
+      content:
+        '【安全库存口径】常用 A/B 类生产物料的安全库存下限统一为 30 天滚动平均消耗量（含 5 天供应商在途缓冲）。\n\n当 ERP 实时可用库存跌破该阈值时，系统会自动标记为「低库存预警」，由仓储主管发起补货请购，采购部需在 3 个工作日内完成比价与下单。',
+    },
+    {
+      message_id: 1002,
+      message_type: 'episodic',
+      agent_name: '金流对账助手',
+      session_id: 'sess-erp-20261217-c',
+      source_id: '月度结账复盘 #12',
+      valid_at: '2026-12-17 18:40',
+      status: true,
+      content:
+        '在 2026 年 11 月关账复盘中，财务团队确认将「蓝海项目」内部核算代号统一映射为「蓝鲸-2026」。所有跨部门分摊凭证与供应商预付款单均需在摘要前缀标注该代号，避免自动对账引擎误归入通用研发池。',
+    },
+    {
+      message_id: 1003,
+      message_type: 'procedural',
+      agent_name: '财务合规 Agent',
+      session_id: 'sess-erp-20261215-b',
+      source_id: 'SOP-FIN-019',
+      valid_at: '2026-12-15 14:22',
+      status: true,
+      content:
+        '标准付款核销执行步骤：\n1. 校验三单匹配（采购订单 PO、入库验收单 GRN、增值税专用发票），允许单价尾差 ≤ ±0.05 元；\n2. 核对供应商银行联行号与白名单变更记录；\n3. 单笔超过 ¥50,000 自动触发财务总监与总经理双签；\n4. 银企直连回单回传后，自动生成红蓝冲回或核销凭证。',
+    },
+    {
+      message_id: 1004,
+      message_type: 'raw',
+      agent_name: 'Unknown',
+      session_id: 'sess-erp-20261214-d',
+      source_id: '-',
+      valid_at: '2026-12-14 09:08',
+      status: true,
+      content:
+        '周明在早会补充：后续所有华东仓调拨单的结算币种默认跟随主体公司（CNY），仅保税区直发单保留 USD 计价并按发货日央行中间价折算。',
+    },
+  ],
+  'demo-memory-2': [
+    {
+      message_id: 2001,
+      message_type: 'procedural',
+      agent_name: '审批流编排 Agent',
+      session_id: 'sess-apr-20261216-a',
+      source_id: 'OA 审批规则模板 v3',
+      valid_at: '2026-12-16 11:30',
+      status: true,
+      content:
+        '紧急采购通道偏好：金额在 ¥10,000 以内且命中年度框架协议的物料，可跳过三家比价直接由部门负责人一键放行；若超过 ¥50,000 则必须走完整比价会签并抄送法务。',
+    },
+  ],
+};
 const DEMO_ANSWERS: Array<{ match: RegExp; answer: string }> = [
   {
     match: /蓝海|代号/,
@@ -746,7 +838,77 @@ const resolveApi = (
 
   // 记忆
   if (path === '/api/v1/memories') {
-    if (verb === 'GET') return ok({ memory_list: DEMO_MEMORIES });
+    if (verb === 'GET') {
+      return ok({ memory_list: DEMO_MEMORIES, total_count: DEMO_MEMORIES.length });
+    }
+    return ok(true);
+  }
+  const memConfigMatch = path.match(/^\/api\/v1\/memories\/([\w-]+)\/config$/);
+  if (memConfigMatch && verb === 'GET') {
+    const found =
+      DEMO_MEMORIES.find((m) => m.id === memConfigMatch[1]) ?? DEMO_MEMORIES[0];
+    return ok(found);
+  }
+  const memDetailMatch = path.match(/^\/api\/v1\/memories\/([\w-]+)$/);
+  if (memDetailMatch) {
+    const memId = memDetailMatch[1];
+    if (verb === 'GET') {
+      const kwRaw =
+        (params && typeof params.keywords === 'string' ? params.keywords : '') ||
+        new URL(url, 'http://localhost').searchParams.get('keywords') ||
+        '';
+      const kw = kwRaw.trim().toLowerCase();
+      const all = DEMO_MEMORY_MESSAGES[memId] ?? [];
+      const filtered = kw
+        ? all.filter(
+            (m) =>
+              m.content.toLowerCase().includes(kw) ||
+              m.agent_name.toLowerCase().includes(kw),
+          )
+        : all;
+      return ok({
+        messages: {
+          message_list: filtered.map(({ content: _c, ...rest }) => rest),
+          total_count: filtered.length,
+        },
+        storage_type: 'table',
+      });
+    }
+    return ok(true);
+  }
+  const msgContentMatch = path.match(
+    /^\/api\/v1\/messages\/([\w-]+):(\d+)\/content$/,
+  );
+  if (msgContentMatch && verb === 'GET') {
+    const [, memId, msgIdStr] = msgContentMatch;
+    const msgId = Number(msgIdStr);
+    const found = (DEMO_MEMORY_MESSAGES[memId] ?? []).find(
+      (m) => m.message_id === msgId,
+    );
+    return ok({
+      content: found?.content ?? '',
+      content_embed: found ? makeDemoEmbed(msgId) : [],
+    });
+  }
+  const msgItemMatch = path.match(/^\/api\/v1\/messages\/([\w-]+):(\d+)$/);
+  if (msgItemMatch) {
+    const [, memId, msgIdStr] = msgItemMatch;
+    const msgId = Number(msgIdStr);
+    const list = DEMO_MEMORY_MESSAGES[memId];
+    if (list) {
+      const idx = list.findIndex((m) => m.message_id === msgId);
+      if (idx >= 0) {
+        if (verb === 'DELETE') {
+          list.splice(idx, 1);
+        } else if (verb === 'PUT') {
+          const nextStatus =
+            body && typeof (body as { status?: unknown }).status === 'boolean'
+              ? (body as { status: boolean }).status
+              : !list[idx].status;
+          list[idx].status = nextStatus;
+        }
+      }
+    }
     return ok(true);
   }
   const agentSessions = path.match(/^\/api\/v1\/agents\/([\w-]+)\/sessions$/);

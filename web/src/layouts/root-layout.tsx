@@ -5,6 +5,7 @@ import { AgentDragonflyTransition } from './components/agent-dragonfly-transitio
 import { DatasetBeeTransition } from './components/dataset-bee-transition';
 import { Header } from './components/header';
 import { HomePetalTransition } from './components/home-petal-transition';
+import { MemoryHelixTransition } from './components/memory-helix-transition';
 import './root-layout.css';
 
 export function RootLayoutContainer({ children }: React.PropsWithChildren) {
@@ -42,6 +43,7 @@ export function RootLayoutContainer({ children }: React.PropsWithChildren) {
       <HomePetalTransition />
       <DatasetBeeTransition />
       <AgentDragonflyTransition />
+      <MemoryHelixTransition />
     </div>
   );
 }
