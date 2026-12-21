@@ -153,37 +153,41 @@
   mix-blend-mode: screen;
 }
 
-/* 常态：仅在右侧优雅晕染（参考图一致）；按动时：clip-path 丝滑展开至 100% 全键帽流动晕染！ */
+/* 常态：柔和斜向羽化晕染在右侧（零硬切线，严格还原参考图云雾大理石晕染）；
+   按动时：mask-position 从 0% 丝滑滑向 100%，流彩从右向左漫延铺满 100% 整颗键帽！ */
 .fgk-key__dye-window {
   position: absolute;
   inset: 0;
-  clip-path: inset(0 0 0 44%);
-  -webkit-clip-path: inset(0 0 0 44%);
   mask-image: linear-gradient(
-    90deg,
+    102deg,
     transparent 0%,
-    rgba(0, 0, 0, 0.25) 38%,
-    rgba(0, 0, 0, 0.92) 56%,
+    transparent 15%,
+    rgba(0, 0, 0, 0.25) 22%,
+    rgba(0, 0, 0, 0.9) 31%,
+    #000 38%,
     #000 100%
   );
   -webkit-mask-image: linear-gradient(
-    90deg,
+    102deg,
     transparent 0%,
-    rgba(0, 0, 0, 0.25) 38%,
-    rgba(0, 0, 0, 0.92) 56%,
+    transparent 15%,
+    rgba(0, 0, 0, 0.25) 22%,
+    rgba(0, 0, 0, 0.9) 31%,
+    #000 38%,
     #000 100%
   );
+  mask-size: 240% 100%;
+  -webkit-mask-size: 240% 100%;
+  mask-position: 0% 0;
+  -webkit-mask-position: 0% 0;
   transition:
-    clip-path 190ms cubic-bezier(0.22, 1, 0.36, 1),
-    -webkit-clip-path 190ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 180ms ease;
+    mask-position 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    -webkit-mask-position 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .fgk-key.is-pressed .fgk-key__dye-window {
-  clip-path: inset(0 0 0 0);
-  -webkit-clip-path: inset(0 0 0 0);
-  mask-image: linear-gradient(90deg, #000 0%, #000 100%);
-  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 100%);
+  mask-position: 100% 0;
+  -webkit-mask-position: 100% 0;
 }
 
 /* 双层流动流体彩绘层（SVG 流体扭曲 + 连续旋转流动动画，呈现真实颜料流动感） */
