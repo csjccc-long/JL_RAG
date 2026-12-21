@@ -1,67 +1,50 @@
 import { act, render, screen } from '@testing-library/react';
+jest.mock('./ghost-keycap-stage', () => ({
+  GhostKeycapStage: () => null,
+}));
 import SearchEntrance, {
   CENTER_COL,
   CENTER_ROW,
-  CIRCLE_BASE_RATIO,
-  CIRCLE_PEAK_SCALE,
   GRID_COLS,
   GRID_ROWS,
-  MAX_PILLAR_HEIGHT,
-  MIN_PILLAR_HEIGHT,
-  RADICAL_CHAR,
-  buildSearchEntranceGrid,
-  computeHoverDepression,
-  groupCellsByRing,
+  SEARCH_PINYIN,
+  buildErgonomicKeycapGrid,
+  computeKeycapPressDepth,
 } from './search-entrance';
+import { markSearchClothHandedOff } from './search-ghost-bridge';
 
-describe('buildSearchEntranceGrid', () => {
-  it('相邻格子的颜色交替不重复，方柱高度参差起伏，且翻面圆形在同心环反向公转与放大峰值时均不重合', () => {
-    const cells = buildSearchEntranceGrid();
+describe('buildErgonomicKeycapGrid', () => {
+  it('相邻幽灵键帽黑白（ghost/shadow）交替不撞色，且正中心位置保留给中心幽灵键帽', () => {
+    const cells = buildErgonomicKeycapGrid();
     expect(cells).toHaveLength(GRID_ROWS * GRID_COLS);
 
     const byPos = new Map(cells.map((c) => [`${c.row}-${c.col}`, c]));
-    const heights = new Set<number>();
     for (const cell of cells) {
       const right = byPos.get(`${cell.row}-${cell.col + 1}`);
-      if (right) expect(right.tone).not.toBe(cell.tone);
+      if (right) expect(right.keyVariant).not.toBe(cell.keyVariant);
       const down = byPos.get(`${cell.row + 1}-${cell.col}`);
-      if (down) expect(down.tone).not.toBe(cell.tone);
-      expect(cell.baseHeight).toBeGreaterThanOrEqual(MIN_PILLAR_HEIGHT);
-      expect(cell.baseHeight).toBeLessThanOrEqual(MAX_PILLAR_HEIGHT);
-      heights.add(cell.baseHeight);
+      if (down) expect(down.keyVariant).not.toBe(cell.keyVariant);
     }
-    // 高度参差不齐，不是单一平面
-    expect(heights.size).toBeGreaterThan(10);
 
-    const tightestChord = 2 * Math.sin(Math.PI / 8);
-    expect(CIRCLE_BASE_RATIO * CIRCLE_PEAK_SCALE).toBeLessThan(tightestChord);
-
-    const groups = groupCellsByRing(cells);
-    expect(groups.length).toBeGreaterThan(3);
-    for (const group of groups) {
-      expect(group.spinDirection).toBe(group.ring % 2 === 0 ? 1 : -1);
-    }
+    const center = byPos.get(`${CENTER_ROW}-${CENTER_COL}`);
+    expect(center?.isCenterGhost).toBe(true);
+    expect(center?.typingOrder).toBe(0);
   });
 
-  it('中心右侧一格对应左移合成「搜」，中心左侧一格对应右移合成「找」', () => {
-    const cells = buildSearchEntranceGrid();
-    const rightOfCenter = cells.find(
-      (c) => c.row === CENTER_ROW && c.col === CENTER_COL + 1,
-    );
-    const leftOfCenter = cells.find(
-      (c) => c.row === CENTER_ROW && c.col === CENTER_COL - 1,
-    );
-
-    expect(rightOfCenter).toMatchObject({ part: '叟', full: '搜' });
-    expect(leftOfCenter).toMatchObject({ part: '戈', full: '找' });
+  it('背景键帽采用随机依次出现的错落延迟分布', () => {
+    const cells = buildErgonomicKeycapGrid();
+    const nonCenter = cells.filter((c) => !c.isCenterGhost);
+    const delays = nonCenter.map((c) => c.spawnDelayMs);
+    expect(new Set(delays).size).toBeGreaterThan(nonCenter.length * 0.7);
+    expect(Math.min(...delays)).toBeGreaterThanOrEqual(80);
   });
 
-  it('鼠标范围凹陷函数严格满足越靠近凹陷越深、超出半径为 0', () => {
-    const r = 300;
-    const atCenter = computeHoverDepression(0, r);
-    const near = computeHoverDepression(80, r);
-    const far = computeHoverDepression(220, r);
-    const outside = computeHoverDepression(320, r);
+  it('鼠标按压衰减函数越靠近越深、超出半径为 0', () => {
+    const r = 240;
+    const atCenter = computeKeycapPressDepth(0, r);
+    const near = computeKeycapPressDepth(60, r);
+    const far = computeKeycapPressDepth(180, r);
+    const outside = computeKeycapPressDepth(260, r);
 
     expect(atCenter).toBeGreaterThan(near);
     expect(near).toBeGreaterThan(far);
@@ -73,67 +56,81 @@ describe('buildSearchEntranceGrid', () => {
 describe('SearchEntrance', () => {
   beforeEach(() => {
     jest.useFakeTimers();
+    document.documentElement.classList.remove('dark', 'light');
   });
 
   afterEach(() => {
     jest.useRealTimers();
+    document.documentElement.classList.remove('dark', 'light');
   });
 
-  it('依次完成偏旁出现 → 左移合成「搜」→ 右移合成「找」→ 贴地镜头 → 翻面公转 → 反转斜45° → 常驻 3D 参差方柱背景', () => {
+  it('亮模式生成白色 ghost 幽灵键帽，暗模式生成黑色 shadow 幽灵键帽', () => {
+    document.documentElement.classList.add('light');
+    const { unmount } = render(<SearchEntrance />);
+    expect(screen.getByTestId('search-entrance')).toHaveAttribute(
+      'data-theme',
+      'ghost',
+    );
+    unmount();
+
+    document.documentElement.classList.remove('light');
+    document.documentElement.classList.add('dark');
+    render(<SearchEntrance />);
+    expect(screen.getByTestId('search-entrance')).toHaveAttribute(
+      'data-theme',
+      'shadow',
+    );
+  });
+
+  it('依次完成布料收缩 → 中心幽灵键帽按动逐字打出 sousuo → 键帽涌现占满屏幕 → 常驻背景', () => {
     const onComplete = jest.fn();
-    render(<SearchEntrance onComplete={onComplete} />);
+    render(<SearchEntrance themeMode="light" onComplete={onComplete} />);
 
     const root = screen.getByTestId('search-entrance');
-    expect(root).toHaveAttribute('data-stage', 'intro');
-    expect(root).toHaveAttribute('data-shift', '0');
-    expect(
-      screen.getByTestId('search-entrance-center-radical'),
-    ).toHaveTextContent(RADICAL_CHAR);
+    expect(root).toHaveAttribute('data-stage', 'cloth');
+    expect(screen.getByTestId('search-entrance-cloth')).toBeInTheDocument();
 
     act(() => {
-      jest.advanceTimersByTime(820);
+      jest.advanceTimersByTime(1060);
     });
-    expect(root).toHaveAttribute('data-stage', 'shift1');
-    expect(root).toHaveAttribute('data-shift', '-1');
-    expect(
-      screen.getByTestId('search-entrance-center-radical'),
-    ).toHaveTextContent('搜');
+    expect(root).toHaveAttribute('data-stage', 'typing');
+    expect(root).toHaveAttribute('data-typed', 's');
 
     act(() => {
-      jest.advanceTimersByTime(820);
+      jest.advanceTimersByTime(260 * 5 + 40);
     });
-    expect(root).toHaveAttribute('data-stage', 'shift2');
-    expect(root).toHaveAttribute('data-shift', '1');
-    expect(
-      screen.getByTestId('search-entrance-center-radical'),
-    ).toHaveTextContent('找');
-
-    act(() => {
-      jest.advanceTimersByTime(600);
-    });
-    expect(root).toHaveAttribute('data-stage', 'lowAngle');
-
-    act(() => {
-      jest.advanceTimersByTime(700);
-    });
-    expect(root).toHaveAttribute('data-stage', 'flip');
-    expect(
-      screen.queryByTestId('search-entrance-center-radical'),
-    ).not.toBeInTheDocument();
-
-    act(() => {
-      jest.advanceTimersByTime(1400);
-    });
-    expect(root).toHaveAttribute('data-stage', 'reverseFlip');
-
-    act(() => {
-      jest.advanceTimersByTime(1100);
-    });
-    // 常驻为 3D 参差方柱背景，不卸载
-    expect(screen.getByTestId('search-entrance')).toHaveAttribute(
-      'data-stage',
-      'terrain',
+    expect(root).toHaveAttribute('data-typed', SEARCH_PINYIN);
+    expect(screen.getByTestId('search-entrance-pinyin')).toHaveTextContent(
+      SEARCH_PINYIN,
     );
+    expect(screen.getByTestId('search-entrance-pinyin')).not.toHaveTextContent(
+      '搜',
+    );
+
+    act(() => {
+      jest.advanceTimersByTime(450);
+    });
+    expect(root).toHaveAttribute('data-stage', 'keyboard');
+    expect(screen.getAllByTestId('search-entrance-cell')).toHaveLength(
+      GRID_ROWS * GRID_COLS,
+    );
+
+    act(() => {
+      jest.advanceTimersByTime(1200);
+    });
+    expect(root).toHaveAttribute('data-stage', 'terrain');
     expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('跨页布料收缩交接后直接从 typing 阶段衔接幽灵键帽按动打拼音', () => {
+    markSearchClothHandedOff('dark');
+    render(<SearchEntrance />);
+
+    const root = screen.getByTestId('search-entrance');
+    expect(root).toHaveAttribute('data-stage', 'typing');
+    expect(root).toHaveAttribute('data-theme', 'shadow');
+    expect(
+      screen.queryByTestId('search-entrance-cloth'),
+    ).not.toBeInTheDocument();
   });
 });

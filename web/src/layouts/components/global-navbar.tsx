@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { useHomeAwareNavigate } from './home-petal-transition';
+import { requestSearchGhostTransition } from './search-ghost-transition';
 
 import { LucideHouse, LucideMenu } from 'lucide-react';
 
@@ -123,6 +124,8 @@ type DesktopNavbarProps = {
 
 export function DesktopNavbar({ effects = true }: DesktopNavbarProps) {
   const { t } = useTranslation();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
   const navigateWithTransition = useHomeAwareNavigate();
   const activePath = useActivePath();
   const items = useMemo(() => buildNavItems(t), [t]);
@@ -144,6 +147,16 @@ export function DesktopNavbar({ effects = true }: DesktopNavbarProps) {
       return;
     }
     event.preventDefault();
+    const isEnteringSearches =
+      item.href === Routes.Searches &&
+      !matchesPath(pathname, Routes.Searches) &&
+      !matchesPath(pathname, Routes.Search);
+    if (isEnteringSearches) {
+      const started = requestSearchGhostTransition({
+        commit: () => navigate(item.href!),
+      });
+      if (started) return;
+    }
     navigateWithTransition(item.href);
   };
 
