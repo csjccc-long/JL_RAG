@@ -1,7 +1,8 @@
-/* 具体搜索页：严格对照两张参考图打造的 65% 高端客制化流动晕染幽灵机械键盘
-   - 整体外壳：深炭黑阳极铝磨砂机械键盘壳 + 内凹键槽底板（参考图 1）
-   - 键帽分布：左白 GHOST → 中蓝紫过渡 → 右黑 SHADOW + 超长乳白-紫-黑大理石大空格键（参考图 1）
-   - 单颗键帽：常态右侧细腻大理石流彩晕染 + 顶面立体凹刻大字母，按动时全键帽流动晕染扩散（参考图 2） */
+/* 具体搜索页：100% 严格还原两张参考图真实树脂果冻/黑曜石大理石流彩质感的 65% 机械键盘
+   - 常态：直接使用从参考图像素级抠取的 ghost-fluid-light.png / ghost-fluid-dark.png（右侧真实大理石流彩）
+         叠加极柔和缓慢漂移的原图大理石微流层（赋予晕染真实流动性）
+   - 按动：叠层 ghost-fluid-light-full.png / ghost-fluid-dark-full.png 通过斜向羽化遮罩从右向左丝滑铺满整颗键帽，
+         实现 100% 原图级全键帽流动晕染！ */
 
 .fgk-dock {
   position: relative;
@@ -55,11 +56,10 @@
   width: 100%;
 }
 
-/* 单颗流彩幽灵键帽（紧密客制化机械键盘比例，支持任意 u 宽） */
 .fgk-key {
   position: relative;
   flex: var(--fgk-u, 1) 0 0;
-  height: 54px;
+  height: 56px;
   padding: 0;
   border: none;
   background: transparent;
@@ -95,212 +95,203 @@
 }
 
 .fgk-key--ghost.is-pressed {
-  filter: drop-shadow(0 4px 14px rgba(154, 134, 255, 0.62));
+  filter: drop-shadow(0 5px 16px rgba(156, 132, 255, 0.55));
 }
 
 .fgk-key--shadow.is-pressed {
-  filter: drop-shadow(0 4px 16px rgba(206, 78, 255, 0.78));
+  filter: drop-shadow(0 5px 18px rgba(212, 74, 255, 0.72));
 }
 
-/* 1u 标准幽灵键帽本体图（100% 严格还原参考图 2 的果冻珠光白 / 黑曜石质感与表情） */
-.fgk-key__base {
+/* 1. 常态原图右侧流彩本体（100% 像素级原图果冻/黑曜石质感） */
+.fgk-key__base,
+.fgk-key__full {
   position: absolute;
-  inset: -3px -2px;
+  inset: -2px -2px;
   width: calc(100% + 4px);
-  height: calc(100% + 6px);
+  height: calc(100% + 4px);
   object-fit: contain;
   pointer-events: none;
 }
 
-/* 宽功能键帽（Tab / Caps / Shift / Enter / Backspace / Space）：精致圆角 3D 立体键帽造型 + 完整流动大理石纹理 */
-.fgk-key--mod {
-  border-radius: 10px;
-  overflow: hidden;
-  box-shadow:
-    inset 0 2px 3px rgba(255, 255, 255, 0.35),
-    inset 0 -5px 8px rgba(0, 0, 0, 0.42),
-    0 3px 6px rgba(0, 0, 0, 0.55);
+/* 2. 按动全键帽原图流彩层：常态隐藏在右侧，按动时斜向羽化从右向左瞬间铺满整颗键帽！ */
+.fgk-key__full {
+  z-index: 1;
+  opacity: 0;
+  mask-image: linear-gradient(
+    102deg,
+    transparent 0%,
+    transparent 35%,
+    rgba(0, 0, 0, 0.85) 52%,
+    #000 62%,
+    #000 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    102deg,
+    transparent 0%,
+    transparent 35%,
+    rgba(0, 0, 0, 0.85) 52%,
+    #000 62%,
+    #000 100%
+  );
+  mask-size: 260% 100%;
+  -webkit-mask-size: 260% 100%;
+  mask-position: 0% 0;
+  -webkit-mask-position: 0% 0;
+  transition:
+    opacity 150ms ease,
+    mask-position 210ms cubic-bezier(0.22, 1, 0.36, 1),
+    -webkit-mask-position 210ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.fgk-key--mod.fgk-key--ghost {
-  background: linear-gradient(165deg, #f7f9fe 0%, #dce4f0 64%, #c4cfe0 100%);
+.fgk-key.is-pressed .fgk-key__full {
+  opacity: 1;
+  mask-position: 100% 0;
+  -webkit-mask-position: 100% 0;
 }
 
-.fgk-key--mod.fgk-key--shadow {
-  background: linear-gradient(165deg, #2d313c 0%, #151820 58%, #0a0c10 100%);
-  box-shadow:
-    inset 0 1.5px 2px rgba(255, 255, 255, 0.16),
-    inset 0 -5px 8px rgba(0, 0, 0, 0.72),
-    0 3px 7px rgba(0, 0, 0, 0.68);
-}
-
-/* 超长空格键：严格还原图 1 左乳白 → 中紫蓝流动大理石 → 右深黑曜石的渐变艺术长键 */
-.fgk-key--space {
-  background: linear-gradient(
-    100deg,
-    #f6f8fd 0%,
-    #e6dcf8 28%,
-    #7f5af0 52%,
-    #251b42 76%,
-    #14161e 100%
-  ) !important;
-}
-
-/* 流动大理石晕染遮罩层：1u 键帽严格裁切在幽灵轮廓内，宽键帽裁切在键帽圆角内 */
-.fgk-key__dye-mask {
+/* 3. 真实大理石流彩微流动层（复用参考图抠取的大理石纹理图，柔和流动而不破坏原图果冻高光） */
+.fgk-key__flow-mask {
   position: absolute;
-  inset: -3px -2px;
+  inset: -2px -2px;
+  z-index: 2;
   pointer-events: none;
+  overflow: hidden;
   mask-size: contain;
   mask-position: center;
   mask-repeat: no-repeat;
   -webkit-mask-size: contain;
   -webkit-mask-position: center;
   -webkit-mask-repeat: no-repeat;
-  overflow: hidden;
 }
 
-.fgk-key--mod .fgk-key__dye-mask {
+.fgk-key--ghost .fgk-key__flow-mask {
+  mask-image: url('/ghost-fluid-light.png');
+  -webkit-mask-image: url('/ghost-fluid-light.png');
+  mix-blend-mode: soft-light;
+}
+
+.fgk-key--shadow .fgk-key__flow-mask {
+  mask-image: url('/ghost-fluid-dark.png');
+  -webkit-mask-image: url('/ghost-fluid-dark.png');
+  mix-blend-mode: screen;
+}
+
+.fgk-key__flow-window {
+  position: absolute;
+  inset: 0;
+  mask-image: linear-gradient(102deg, transparent 0%, transparent 18%, rgba(0, 0, 0, 0.9) 36%, #000 100%);
+  -webkit-mask-image: linear-gradient(102deg, transparent 0%, transparent 18%, rgba(0, 0, 0, 0.9) 36%, #000 100%);
+  mask-size: 240% 100%;
+  -webkit-mask-size: 240% 100%;
+  mask-position: 0% 0;
+  -webkit-mask-position: 0% 0;
+  transition:
+    mask-position 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    -webkit-mask-position 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fgk-key.is-pressed .fgk-key__flow-window {
+  mask-position: 100% 0;
+  -webkit-mask-position: 100% 0;
+}
+
+.fgk-key__marble-flow {
+  position: absolute;
+  inset: -40%;
+  width: 180%;
+  height: 180%;
+  background-size: 100% 100%;
+  background-repeat: repeat;
+  opacity: 0.42;
+  filter: url(#fgk-marble-filter);
+  animation: fgk-marble-drift 6.8s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.fgk-key--ghost .fgk-key__marble-flow {
+  background-image: url('/ghost-marble-light.png');
+  opacity: 0.48;
+}
+
+.fgk-key--shadow .fgk-key__marble-flow {
+  background-image: url('/ghost-marble-dark.png');
+  opacity: 0.34;
+}
+
+.fgk-key.is-pressed .fgk-key__marble-flow {
+  animation-duration: 2s;
+  opacity: 0.62;
+}
+
+@keyframes fgk-marble-drift {
+  0% {
+    transform: translate3d(-6%, -4%, 0) rotate(0deg) scale(1);
+  }
+  50% {
+    transform: translate3d(6%, 5%, 0) rotate(14deg) scale(1.08);
+  }
+  100% {
+    transform: translate3d(-4%, 6%, 0) rotate(-12deg) scale(1.04);
+  }
+}
+
+/* 宽功能键帽（Esc / Tab / Caps / Shift / Enter / Backspace / Space）：
+   铺上真实原图大理石流彩纹理 + 树脂立体清漆倒角质感 */
+.fgk-key--mod {
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.42),
+    inset 0 -5px 9px rgba(0, 0, 0, 0.45),
+    0 3px 6px rgba(0, 0, 0, 0.55);
+}
+
+.fgk-key--mod.fgk-key--ghost {
+  background:
+    linear-gradient(104deg, rgba(246, 249, 254, 0.96) 0%, rgba(235, 241, 250, 0.92) 48%, rgba(235, 241, 250, 0.12) 100%),
+    url('/ghost-marble-light.png') center / cover no-repeat;
+}
+
+.fgk-key--mod.fgk-key--shadow {
+  background:
+    linear-gradient(104deg, rgba(22, 25, 32, 0.96) 0%, rgba(16, 18, 24, 0.9) 46%, rgba(16, 18, 24, 0.14) 100%),
+    url('/ghost-marble-dark.png') center / cover no-repeat;
+  box-shadow:
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.18),
+    inset 0 -5px 9px rgba(0, 0, 0, 0.72),
+    0 3px 7px rgba(0, 0, 0, 0.68);
+}
+
+.fgk-key--mod.is-pressed.fgk-key--ghost {
+  background: url('/ghost-marble-light.png') center / cover no-repeat;
+}
+
+.fgk-key--mod.is-pressed.fgk-key--shadow {
+  background: url('/ghost-marble-dark.png') center / cover no-repeat;
+}
+
+.fgk-key--space {
+  background:
+    linear-gradient(100deg, rgba(246, 249, 254, 0.92) 0%, rgba(236, 226, 252, 0.28) 34%, rgba(40, 22, 68, 0.18) 62%, rgba(16, 18, 24, 0.92) 100%),
+    url('/ghost-marble-dark.png') center / cover no-repeat !important;
+}
+
+.fgk-key--space.is-pressed {
+  background: url('/ghost-marble-dark.png') center / cover no-repeat !important;
+}
+
+.fgk-key--mod .fgk-key__flow-mask {
   inset: 0;
   mask-image: none !important;
   -webkit-mask-image: none !important;
   border-radius: 10px;
 }
 
-.fgk-key--ghost .fgk-key__dye-mask {
-  mask-image: url('/ghost-keycap-light.png');
-  -webkit-mask-image: url('/ghost-keycap-light.png');
-  mix-blend-mode: multiply;
-}
-
-.fgk-key--shadow .fgk-key__dye-mask {
-  mask-image: url('/ghost-keycap-dark.png');
-  -webkit-mask-image: url('/ghost-keycap-dark.png');
-  mix-blend-mode: screen;
-}
-
-/* 常态：严格遵循图 2 右侧细腻斜向羽化流动晕染（零硬切线）；
-   按动时：mask-position 从 0% 丝滑滑向 100%，流彩从右向左漫延铺满 100% 整颗键帽！ */
-.fgk-key__dye-window {
-  position: absolute;
-  inset: 0;
-  mask-image: linear-gradient(
-    102deg,
-    transparent 0%,
-    transparent 16%,
-    rgba(0, 0, 0, 0.24) 23%,
-    rgba(0, 0, 0, 0.9) 32%,
-    #000 39%,
-    #000 100%
-  );
-  -webkit-mask-image: linear-gradient(
-    102deg,
-    transparent 0%,
-    transparent 16%,
-    rgba(0, 0, 0, 0.24) 23%,
-    rgba(0, 0, 0, 0.9) 32%,
-    #000 39%,
-    #000 100%
-  );
-  mask-size: 240% 100%;
-  -webkit-mask-size: 240% 100%;
-  mask-position: 0% 0;
-  -webkit-mask-position: 0% 0;
-  transition:
-    mask-position 210ms cubic-bezier(0.22, 1, 0.36, 1),
-    -webkit-mask-position 210ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.fgk-key--space .fgk-key__dye-window {
-  mask-position: 100% 0;
-  -webkit-mask-position: 100% 0;
-}
-
-.fgk-key.is-pressed .fgk-key__dye-window {
-  mask-position: 100% 0;
-  -webkit-mask-position: 100% 0;
-}
-
-/* 大理石流体彩绘层（SVG turbulence 流体扭曲 + 连续柔和流动，呈现真实颜料晕染流动性） */
-.fgk-key__fluid {
-  position: absolute;
-  inset: -45%;
-  width: 190%;
-  height: 190%;
-  filter: url(#fgk-marble-filter) blur(1.2px);
-  animation: fgk-fluid-swirl 7.2s ease-in-out infinite alternate;
-  will-change: transform;
-}
-
-/* 白色 GHOST 柔和淡紫 + 冰川青蓝流彩（严格还原图 2 左款） */
-.fgk-key--ghost .fgk-key__fluid {
-  background:
-    radial-gradient(circle at 68% 32%, rgba(188, 146, 255, 0.95) 0%, transparent 44%),
-    radial-gradient(circle at 52% 62%, rgba(112, 206, 255, 0.92) 0%, transparent 46%),
-    radial-gradient(circle at 80% 72%, rgba(168, 128, 255, 0.92) 0%, transparent 42%),
-    conic-gradient(
-      from 36deg at 60% 50%,
-      rgba(222, 196, 255, 0.8),
-      rgba(132, 214, 255, 0.88),
-      rgba(186, 142, 255, 0.94),
-      rgba(222, 196, 255, 0.8)
-    );
-  opacity: 0.88;
-}
-
-/* 中间冰蓝渐变过渡键帽（还原图 1 中部 5 / R / D / C 区域冰蓝流彩） */
-.fgk-key--aqua .fgk-key__fluid {
-  background:
-    radial-gradient(circle at 64% 34%, rgba(64, 192, 255, 0.96) 0%, transparent 48%),
-    radial-gradient(circle at 48% 66%, rgba(146, 132, 255, 0.9) 0%, transparent 48%),
-    conic-gradient(
-      from 48deg at 56% 52%,
-      rgba(140, 224, 255, 0.86),
-      rgba(66, 182, 248, 0.94),
-      rgba(156, 138, 255, 0.88),
-      rgba(140, 224, 255, 0.86)
-    );
-  opacity: 0.92;
-}
-
-/* 黑色 SHADOW 电光品紫 + 深邃宝蓝流彩（严格还原图 2 右款） */
-.fgk-key--shadow .fgk-key__fluid {
-  background:
-    radial-gradient(circle at 68% 36%, rgba(232, 62, 255, 0.96) 0%, transparent 44%),
-    radial-gradient(circle at 54% 66%, rgba(102, 78, 255, 0.95) 0%, transparent 46%),
-    radial-gradient(circle at 80% 74%, rgba(56, 124, 255, 0.94) 0%, transparent 44%),
-    conic-gradient(
-      from 110deg at 62% 52%,
-      rgba(184, 52, 255, 0.84),
-      rgba(64, 92, 255, 0.9),
-      rgba(238, 68, 250, 0.94),
-      rgba(184, 52, 255, 0.84)
-    );
-  opacity: 0.94;
-}
-
-.fgk-key.is-pressed .fgk-key__fluid {
-  animation-duration: 2.2s;
-  opacity: 1;
-}
-
-@keyframes fgk-fluid-swirl {
-  0% {
-    transform: translate3d(-4%, -3%, 0) rotate(0deg) scale(1);
-  }
-  50% {
-    transform: translate3d(5%, 4%, 0) rotate(24deg) scale(1.09);
-  }
-  100% {
-    transform: translate3d(-3%, 5%, 0) rotate(-18deg) scale(1.04);
-  }
-}
-
-/* 键帽顶面立体凹刻双色大字母（严格还原图 2 的 G / S 顶面厚重蚀刻与左右流彩穿透质感） */
+/* 顶面立体凹刻双色字母（严格对应参考图 G / S 顶面位置、粗体透视与双色质感） */
 .fgk-key__letter {
   position: absolute;
   left: 50%;
-  top: 23%;
+  top: 25%;
   transform: translate(-50%, -50%) perspective(120px) rotateX(22deg);
   font-size: 16px;
   font-weight: 900;
@@ -327,7 +318,7 @@
 }
 
 .fgk-key--shadow .fgk-key__letter {
-  background: linear-gradient(95deg, #626b7e 0%, #8e96aa 44%, #e278ff 72%, #a67eff 100%);
+  background: linear-gradient(95deg, #6a7386 0%, #929ab0 44%, #e278ff 72%, #a67eff 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -362,7 +353,7 @@
 }
 
 .fgk-key--space .fgk-key__letter {
-  color: rgba(255, 255, 255, 0.86) !important;
-  text-shadow: 0 1px 4px rgba(24, 12, 54, 0.65);
+  color: rgba(255, 255, 255, 0.88) !important;
+  text-shadow: 0 1px 4px rgba(24, 12, 54, 0.72);
   letter-spacing: 0.24em;
 }

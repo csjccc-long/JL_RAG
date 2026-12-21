@@ -269,20 +269,32 @@ export function FluidGhostKeyboard({
                     onClick={() => handleVirtualPress(spec)}
                   >
                     {!spec.mod && (
-                      <img
-                        src={
-                          spec.variant === 'ghost'
-                            ? '/ghost-keycap-light.png'
-                            : '/ghost-keycap-dark.png'
-                        }
-                        alt=""
-                        draggable={false}
-                        className="fgk-key__base"
-                      />
+                      <>
+                        <img
+                          src={
+                            spec.variant === 'ghost'
+                              ? '/ghost-fluid-light.png'
+                              : '/ghost-fluid-dark.png'
+                          }
+                          alt=""
+                          draggable={false}
+                          className="fgk-key__base"
+                        />
+                        <img
+                          src={
+                            spec.variant === 'ghost'
+                              ? '/ghost-fluid-light-full.png'
+                              : '/ghost-fluid-dark-full.png'
+                          }
+                          alt=""
+                          draggable={false}
+                          className="fgk-key__full"
+                        />
+                      </>
                     )}
-                    <span className="fgk-key__dye-mask" aria-hidden="true">
-                      <span className="fgk-key__dye-window">
-                        <span className="fgk-key__fluid" />
+                    <span className="fgk-key__flow-mask" aria-hidden="true">
+                      <span className="fgk-key__flow-window">
+                        <span className="fgk-key__marble-flow" />
                       </span>
                     </span>
                     <span className="fgk-key__letter">{spec.label}</span>
