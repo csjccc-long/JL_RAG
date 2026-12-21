@@ -407,6 +407,8 @@ export function GhostKeycapStage({
       pressStartAt: number;
       flyOrder: number;
       flyStartPos: THREE.Vector3 | null;
+      slotTarget: THREE.Vector3 | null;
+      slotScale: number;
     }> = [];
 
     const spacingX = 1.62;
@@ -444,6 +446,8 @@ export function GhostKeycapStage({
         pressStartAt: -1,
         flyOrder: bgEntries.length,
         flyStartPos: null,
+        slotTarget: null,
+        slotScale: 0.34,
       });
     }
 
@@ -516,6 +520,51 @@ export function GhostKeycapStage({
       outlinePathEl.setAttribute('d', buildPath(1000));
     };
 
+    // 根据当前画布真实尺寸与相机投影，为每颗背景键帽精确反算实际 5 行键盘中对应键槽的 1:1 世界坐标与缩放（绝不挤压重叠）
+    const assignRealKeyboardSlots = (w: number, h: number) => {
+      const dockW = Math.min(860, w * 0.96) - 44;
+      const dockH = 290;
+      const dockCenterX = w * 0.5;
+      const dockCenterY = h * 0.5 + 55;
+      const colsPerRow = 14;
+      const rowsCount = 5;
+      const cellW = dockW / colsPerRow;
+      const cellH = dockH / rowsCount;
+
+      const planeZ = -2.2;
+      const dist = camera.position.z - planeZ;
+      const visH = 2 * dist * Math.tan((camera.fov * Math.PI) / 360);
+      const visW = visH * (w / Math.max(1, h));
+      const worldKeyW = (cellW / Math.max(1, w)) * visW;
+      const exactScale = Math.max(0.18, Math.min(0.46, (worldKeyW / 2.15) * 0.92));
+
+      const slots: THREE.Vector3[] = [];
+      for (let r = 0; r < rowsCount; r++) {
+        for (let c = 0; c < colsPerRow; c++) {
+          const sx = dockCenterX - dockW * 0.5 + (c + 0.5) * cellW;
+          const sy = dockCenterY - dockH * 0.5 + (r + 0.5) * cellH;
+          const ndcX = (sx / Math.max(1, w)) * 2 - 1;
+          const ndcY = 1 - (sy / Math.max(1, h)) * 2;
+          const rayVec = new THREE.Vector3(ndcX, ndcY, 0.5).unproject(camera);
+          const dir = rayVec.sub(camera.position).normalize();
+          const t = (planeZ - camera.position.z) / dir.z;
+          slots.push(camera.position.clone().add(dir.multiplyScalar(t)));
+        }
+      }
+
+      // 按屏幕从左上到右下的顺序一一配对背景键帽与真实键盘槽位
+      const sorted = [...bgEntries].sort((a, b) =>
+        a.cell.row !== b.cell.row
+          ? a.cell.row - b.cell.row
+          : a.cell.col - b.cell.col,
+      );
+      sorted.forEach((entry, i) => {
+        entry.flyOrder = i;
+        entry.slotTarget = i < slots.length ? slots[i] : null;
+        entry.slotScale = exactScale;
+      });
+    };
+
     const resize = () => {
       const parent = canvas.parentElement;
       const w = parent?.clientWidth || window.innerWidth || 1280;
@@ -524,6 +573,7 @@ export function GhostKeycapStage({
       camera.aspect = w / Math.max(1, h);
       camera.updateProjectionMatrix();
       syncTopFramePath();
+      assignRealKeyboardSlots(w, h);
     };
     resize();
     window.addEventListener('resize', resize);
@@ -673,23 +723,26 @@ export function GhostKeycapStage({
             : 0;
         const p = entry.pressCurrent;
         if (s.stage === 'rising') {
-          // 中心大键帽先消失后，背景每颗键帽按顺序错落一颗一颗沿抛物弧线精准飞入对应键盘槽位
+          // 中心大键帽先消失后，每颗背景键帽按序一颗一颗沿抛物弧线精准飞落到实际键盘 1:1 真实键槽（绝不整体缩放挤压）
           if (!entry.flyStartPos) {
             entry.flyStartPos = entry.obj.position.clone();
           }
-          const flyDelay = 140 + entry.flyOrder * 10;
+          const flyDelay = 130 + entry.flyOrder * 9;
           const u = smootherstep((risingElapsed - flyDelay) / 260);
-          const targetX = (entry.cell.col - midCol) * 0.66;
-          const targetY = (midRow - entry.cell.row) * 0.56 - 0.28;
-          const arcZ = Math.sin(u * Math.PI) * 0.95;
-          entry.obj.position.x =
-            entry.flyStartPos.x + (targetX - entry.flyStartPos.x) * u;
-          entry.obj.position.y =
-            entry.flyStartPos.y + (targetY - entry.flyStartPos.y) * u;
-          entry.obj.position.z =
-            entry.flyStartPos.z + (-1.35 - entry.flyStartPos.z) * u + arcZ;
-          const compactSc = sc * (1 - u * 0.38);
-          entry.obj.scale.set(compactSc, compactSc, compactSc);
+          if (entry.slotTarget) {
+            const arcZ = Math.sin(u * Math.PI) * 0.85;
+            entry.obj.position.x =
+              entry.flyStartPos.x + (entry.slotTarget.x - entry.flyStartPos.x) * u;
+            entry.obj.position.y =
+              entry.flyStartPos.y + (entry.slotTarget.y - entry.flyStartPos.y) * u;
+            entry.obj.position.z =
+              entry.flyStartPos.z + (entry.slotTarget.z - entry.flyStartPos.z) * u + arcZ;
+            const curSc = sc + (entry.slotScale - sc) * u;
+            entry.obj.scale.set(curSc, curSc, curSc);
+          } else {
+            const fadeSc = Math.max(0.001, sc * (1 - u));
+            entry.obj.scale.set(fadeSc, fadeSc, fadeSc);
+          }
           entry.obj.rotation.x = (1 - u) * p * 0.16;
         } else {
           entry.flyStartPos = null;
