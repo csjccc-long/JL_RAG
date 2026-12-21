@@ -414,8 +414,13 @@ export function GhostKeycapStage({
 
     for (const cell of cells) {
       if (cell.isCenterGhost) continue;
-      // 裁剪到适合 3D 透视视野且能铺满屏幕的 7x11 阵列
-      if (Math.abs(cell.row - midRow) > 3 || Math.abs(cell.col - midCol) > 5) {
+      // 裁剪到适合 3D 透视视野且能铺满屏幕的阵列；
+      // 最顶排 (row === midRow - 3) 留白不出现，与搜索主容器顶部的幽灵波浪起伏轮廓一一对应
+      if (
+        cell.row <= midRow - 3 ||
+        cell.row > midRow + 3 ||
+        Math.abs(cell.col - midCol) > 5
+      ) {
         continue;
       }
       const keyGroup = new THREE.Group();

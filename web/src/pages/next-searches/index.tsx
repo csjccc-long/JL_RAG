@@ -125,85 +125,107 @@ export default function SearchList() {
   return (
     <div className="relative size-full min-w-0">
       <SearchEntrance rising={enteringSearch} />
-      {list?.data?.search_apps?.length || searchString ? (
-        <article
-          className="size-full min-w-0 flex flex-col"
-          data-testid="search-list"
-        >
-          <header className="relative z-20 mb-4 min-w-0 px-5 pt-8">
-            <ListFilterBar
-              icon="searches"
-              title={t('searchApps')}
-              searchString={searchString}
-              onSearchChange={handleInputChange}
-              value={filterValue}
-              onChange={handleFilterSubmit}
-              filters={owners}
+      <div className="search-wave-shell relative z-20 size-full min-w-0 flex flex-col">
+        {/* 顶部幽灵波浪起伏帽檐：对应最上面一排未出现键帽的起伏轮廓，并持续柔和上下起伏 */}
+        <div className="search-wave-shell__crest" aria-hidden="true">
+          <svg
+            className="search-wave-shell__svg"
+            viewBox="0 0 1440 54"
+            preserveAspectRatio="none"
+          >
+            <path
+              className="search-wave-shell__fill"
+              d="M0,54 L0,34 C45,34 62,10 120,10 C178,10 195,34 240,34 C285,34 302,10 360,10 C418,10 435,34 480,34 C525,34 542,10 600,10 C658,10 675,34 720,34 C765,34 782,10 840,10 C898,10 915,34 960,34 C1005,34 1022,10 1080,10 C1138,10 1155,34 1200,34 C1245,34 1262,10 1320,10 C1378,10 1395,34 1440,34 L1440,54 Z"
+            />
+            <path
+              className="search-wave-shell__stroke"
+              d="M0,34 C45,34 62,10 120,10 C178,10 195,34 240,34 C285,34 302,10 360,10 C418,10 435,34 480,34 C525,34 542,10 600,10 C658,10 675,34 720,34 C765,34 782,10 840,10 C898,10 915,34 960,34 C1005,34 1022,10 1080,10 C1138,10 1155,34 1200,34 C1245,34 1262,10 1320,10 C1378,10 1395,34 1440,34"
+            />
+          </svg>
+        </div>
+
+        <div className="search-wave-shell__body flex-1 min-h-0 flex flex-col">
+          {list?.data?.search_apps?.length || searchString ? (
+            <article
+              className="size-full min-w-0 flex flex-col"
+              data-testid="search-list"
             >
-              <Button
-                data-testid="create-search"
-                onClick={() => openCreateModalFun()}
-              >
-                <Plus className="size-[1em]" />
-                {t('createSearch')}
-              </Button>
-            </ListFilterBar>
-          </header>
+              <header className="relative z-20 mb-4 min-w-0 px-6 pt-5">
+                <ListFilterBar
+                  icon="searches"
+                  title={t('searchApps')}
+                  searchString={searchString}
+                  onSearchChange={handleInputChange}
+                  value={filterValue}
+                  onChange={handleFilterSubmit}
+                  filters={owners}
+                >
+                  <Button
+                    data-testid="create-search"
+                    onClick={() => openCreateModalFun()}
+                  >
+                    <Plus className="size-[1em]" />
+                    {t('createSearch')}
+                  </Button>
+                </ListFilterBar>
+              </header>
 
-          {list?.data?.search_apps?.length ? (
-            <>
-              <CardContainer className="relative z-20 flex-1 overflow-auto px-5">
-                {list?.data.search_apps.map((x) => {
-                  return (
-                    <MosaicReveal key={x.id}>
-                      <SearchCard
-                        data={x}
-                        onEnterSearch={handleEnterSearch}
-                        showSearchRenameModal={() => {
-                          showSearchRenameModal(x);
-                        }}
-                      />
-                    </MosaicReveal>
-                  );
-                })}
-              </CardContainer>
+              {list?.data?.search_apps?.length ? (
+                <>
+                  <CardContainer className="relative z-20 flex-1 overflow-auto px-6">
+                    {list?.data.search_apps.map((x) => {
+                      return (
+                        <MosaicReveal key={x.id}>
+                          <SearchCard
+                            data={x}
+                            onEnterSearch={handleEnterSearch}
+                            showSearchRenameModal={() => {
+                              showSearchRenameModal(x);
+                            }}
+                          />
+                        </MosaicReveal>
+                      );
+                    })}
+                  </CardContainer>
 
-              <footer className="relative z-20 mt-4 px-5 pb-5">
-                <RAGFlowPagination
-                  {...pick(pagination, 'current', 'pageSize')}
-                  total={list?.data.total}
-                  onChange={handlePageChange}
-                />
-              </footer>
-            </>
+                  <footer className="relative z-20 mt-4 px-6 pb-5">
+                    <RAGFlowPagination
+                      {...pick(pagination, 'current', 'pageSize')}
+                      total={list?.data.total}
+                      onChange={handlePageChange}
+                    />
+                  </footer>
+                </>
+              ) : (
+                <div className="relative z-20 flex-1 flex items-center justify-center">
+                  <EmptyAppCard
+                    showIcon
+                    size="large"
+                    className="w-[480px] p-14"
+                    isSearch
+                    type={EmptyCardType.Search}
+                    testId="search-empty-create"
+                  />
+                </div>
+              )}
+            </article>
           ) : (
-            <div className="relative z-20 flex-1 flex items-center justify-center">
+            <article
+              className="relative z-20 size-full flex items-center justify-center"
+              data-testid="search-list"
+            >
               <EmptyAppCard
                 showIcon
                 size="large"
                 className="w-[480px] p-14"
-                isSearch
                 type={EmptyCardType.Search}
+                onClick={() => openCreateModalFun()}
                 testId="search-empty-create"
               />
-            </div>
+            </article>
           )}
-        </article>
-      ) : (
-        <article
-          className="relative z-20 size-full flex items-center justify-center"
-          data-testid="search-list"
-        >
-          <EmptyAppCard
-            showIcon
-            size="large"
-            className="w-[480px] p-14"
-            type={EmptyCardType.Search}
-            onClick={() => openCreateModalFun()}
-            testId="search-empty-create"
-          />
-        </article>
-      )}
+        </div>
+      </div>
       {openCreateModal && (
         <RenameDialog
           hideModal={hideSearchRenameModal}

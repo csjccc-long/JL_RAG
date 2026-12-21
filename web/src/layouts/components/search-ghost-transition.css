@@ -1,174 +1,28 @@
-/* 跨路由整页布料收缩 → 精准收束塑形为中心幽灵键帽转场样式 */
+/* 跨路由切入搜索页：原页面轻盈收拢淡出，随即完整交接给搜索页最新的 Verlet 立体布料刷新动画 */
 
-/* 直接作用在原页面 <main> 上的实时布料收缩变形 */
 main[data-search-cloth='contracting'] {
-  transform-origin: 50% 52%;
-  animation: main-cloth-contract 640ms cubic-bezier(0.5, 0.04, 0.22, 1) forwards !important;
-  will-change: transform, border-radius, filter, opacity;
-  overflow: hidden !important;
-  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.24);
+  transform-origin: 50% 50%;
+  animation: se-main-soft-leave 240ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  pointer-events: none;
 }
 
-@keyframes main-cloth-contract {
+@keyframes se-main-soft-leave {
   0% {
-    transform: perspective(1000px) scale(1) rotateX(0deg) rotateZ(0deg);
-    border-radius: 0px;
-    filter: blur(0px);
+    transform: scale(1);
     opacity: 1;
-  }
-  38% {
-    transform: perspective(1000px) scale(0.62) rotateX(20deg) rotateZ(-3deg);
-    border-radius: 34% 30% 42% 38% / 28% 32% 46% 42%;
-    filter: blur(2.5px);
-    opacity: 0.94;
-  }
-  74% {
-    transform: perspective(1000px) scale(0.22) rotateX(10deg) rotateZ(2deg);
-    border-radius: 38% 38% 48% 48% / 24% 24% 58% 58%;
-    filter: blur(6px);
-    opacity: 0.44;
+    filter: blur(0px);
   }
   100% {
-    transform: perspective(1000px) scale(0.14) rotateX(0deg) rotateZ(0deg);
-    border-radius: 40% 40% 50% 50% / 26% 26% 56% 56%;
-    filter: blur(8px);
+    transform: scale(0.92);
     opacity: 0;
+    filter: blur(4px);
   }
 }
 
-.search-ghost-tx {
+.search-ghost-tx-fade {
   position: fixed;
   inset: 0;
-  z-index: 35;
+  z-index: 60;
   pointer-events: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  transition: opacity 180ms ease;
-}
-
-.search-ghost-tx--handoff {
-  opacity: 0;
-}
-
-.search-ghost-tx--ghost {
-  --sgx-bg: #eef2f8;
-  --sgx-cloth-a: #dce5f2;
-  --sgx-cloth-b: #f8faff;
-  --sgx-fold: rgba(116, 138, 172, 0.28);
-  --sgx-sheen: rgba(255, 255, 255, 0.48);
-}
-
-.search-ghost-tx--shadow {
-  --sgx-bg: #0c0e13;
-  --sgx-cloth-a: #11141a;
-  --sgx-cloth-b: #282d38;
-  --sgx-fold: rgba(255, 255, 255, 0.12);
-  --sgx-sheen: rgba(190, 214, 245, 0.16);
-}
-
-.search-ghost-tx__backdrop {
-  position: absolute;
-  inset: 0;
-  background: var(--sgx-bg);
-  opacity: 0;
-  animation: sgx-backdrop-in 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-@keyframes sgx-backdrop-in {
-  0% {
-    opacity: 0;
-  }
-  58% {
-    opacity: 0.88;
-  }
-  100% {
-    opacity: 1;
-  }
-}
-
-.search-ghost-tx__cloth {
-  position: absolute;
-  width: 112vmax;
-  height: 112vmax;
-  border-radius: 12%;
-  overflow: hidden;
-  transform-origin: 50% 52%;
-  background: radial-gradient(
-    circle at 46% 36%,
-    var(--sgx-cloth-b) 0%,
-    var(--sgx-cloth-a) 58%,
-    transparent 86%
-  );
-  animation: sgx-cloth-form 640ms cubic-bezier(0.5, 0.04, 0.22, 1) forwards;
-}
-
-.search-ghost-tx__folds {
-  position: absolute;
-  inset: -14%;
-  background: repeating-conic-gradient(
-    from 0deg at 50% 50%,
-    transparent 0deg,
-    var(--sgx-fold) 10deg,
-    transparent 22deg,
-    var(--sgx-sheen) 32deg,
-    transparent 44deg
-  );
-  filter: blur(7px);
-}
-
-.search-ghost-tx__sheen {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(
-    circle at 42% 28%,
-    var(--sgx-sheen) 0%,
-    transparent 52%
-  );
-}
-
-@keyframes sgx-cloth-form {
-  0% {
-    transform: scale(1.04) rotate(0deg);
-    border-radius: 0%;
-    opacity: 0.24;
-  }
-  44% {
-    transform: scale(0.54) rotate(12deg);
-    border-radius: 34% 30% 42% 38% / 28% 32% 46% 42%;
-    opacity: 0.94;
-  }
-  100% {
-    transform: scale(0.14) rotate(22deg);
-    border-radius: 40% 40% 50% 50% / 26% 26% 56% 56%;
-    opacity: 0;
-  }
-}
-
-.search-ghost-tx__keycap {
-  position: relative;
-  width: clamp(154px, 18vw, 246px);
-  height: clamp(154px, 18vw, 246px);
-  transform: translateY(2%);
-  animation: sgx-ghost-pop 640ms cubic-bezier(0.2, 1.2, 0.36, 1) forwards;
-}
-
-@keyframes sgx-ghost-pop {
-  0% {
-    opacity: 0;
-    transform: translateY(2%) scale(0.45);
-  }
-  52% {
-    opacity: 0.2;
-    transform: translateY(2%) scale(0.88);
-  }
-  80% {
-    opacity: 1;
-    transform: translateY(2%) scale(1.08);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(2%) scale(1);
-  }
+  background: transparent;
 }
