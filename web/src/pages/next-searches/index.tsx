@@ -64,7 +64,7 @@ export default function SearchList() {
       setEnteringSearch(true);
       enterTimerRef.current = window.setTimeout(() => {
         navigateToSearch(id)();
-      }, 960);
+      }, 1120);
     },
     [enteringSearch, navigateToSearch],
   );

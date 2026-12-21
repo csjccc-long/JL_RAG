@@ -523,9 +523,9 @@ export function GhostKeycapStage({
     // 根据当前画布真实尺寸与相机投影，为每颗背景键帽精确反算实际 5 行键盘中对应键槽的 1:1 世界坐标与缩放（绝不挤压重叠）
     const assignRealKeyboardSlots = (w: number, h: number) => {
       const dockW = Math.min(860, w * 0.96) - 44;
-      const dockH = 290;
+      const dockH = 278;
       const dockCenterX = w * 0.5;
-      const dockCenterY = h * 0.5 + 55;
+      const dockCenterY = h * 0.5 + 72;
       const colsPerRow = 14;
       const rowsCount = 5;
       const cellW = dockW / colsPerRow;
