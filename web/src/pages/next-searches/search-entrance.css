@@ -56,6 +56,20 @@
   pointer-events: none;
 }
 
+/* 正常入场模式由 Three.js WebGL 舞台统一渲染布料、中心键帽与背景键帽海洋，
+   隐藏重复的 DOM 视觉层彻底消除双层重影，仅保留顶层拼音气泡浮于 WebGL 之上 */
+.search-entrance:not(.search-entrance--detailMode) .search-entrance__cloth-stage,
+.search-entrance:not(.search-entrance--detailMode) .search-entrance__keyboard,
+.search-entrance:not(.search-entrance--detailMode) .search-entrance__ghost-body {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+.search-entrance:not(.search-entrance--detailMode) .search-entrance__ghost-wrap {
+  z-index: 15;
+}
+
 .search-entrance--rising,
 .search-entrance--detailCover,
 .search-entrance--detailMode {
