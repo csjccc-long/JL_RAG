@@ -141,8 +141,10 @@ export default function SearchList() {
         </defs>
       </svg>
 
-      {/* 大容器：将整片幽灵键帽背景与所有搜索内容一起稳稳框在内部 */}
-      <div className="search-frame-shell relative size-full min-w-0">
+      {/* 大容器：将整片幽灵键帽背景与所有搜索内容一起稳稳框在内部；点击进入具体搜索时平滑收缩成矩形键盘容器 */}
+      <div
+        className={`search-frame-shell relative size-full min-w-0 ${enteringSearch ? 'is-shrinking-to-keyboard' : ''}`}
+      >
         <div className="search-frame-inner relative size-full min-w-0 flex flex-col">
           <SearchEntrance rising={enteringSearch} />
           {list?.data?.search_apps?.length || searchString ? (

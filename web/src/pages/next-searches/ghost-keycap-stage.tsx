@@ -659,14 +659,27 @@ export function GhostKeycapStage({
             ? easeOutBack(Math.min(1, entry.scaleCurrent / Math.max(0.01, targetScale))) * 0.04
             : 0;
         const p = entry.pressCurrent;
-        entry.obj.scale.set(
-          sc * (1 + p * 0.14),
-          sc * (1 - p * 0.24),
-          sc * (1 + p * 0.14),
-        );
-        entry.obj.position.y = entry.basePos.y - p * 0.42 + bounce;
-        entry.obj.position.z = entry.basePos.z - p * 0.38;
-        entry.obj.rotation.x = p * 0.16;
+        if (s.stage === 'rising') {
+          // 点击进入具体搜索：背景所有幽灵键帽飞入并排齐进收缩后的矩形键盘区域
+          const targetX = (entry.cell.col - midCol) * 0.78;
+          const targetY = (midRow - entry.cell.row) * 0.68 - 0.15;
+          entry.obj.position.x += (targetX - entry.obj.position.x) * 0.16;
+          entry.obj.position.y += (targetY - entry.obj.position.y) * 0.16;
+          entry.obj.position.z += (-1.2 - entry.obj.position.z) * 0.16;
+          const compactSc = sc * 0.68;
+          entry.obj.scale.set(compactSc, compactSc, compactSc);
+          entry.obj.rotation.x *= 0.85;
+        } else {
+          entry.obj.scale.set(
+            sc * (1 + p * 0.14),
+            sc * (1 - p * 0.24),
+            sc * (1 + p * 0.14),
+          );
+          entry.obj.position.x += (entry.basePos.x - entry.obj.position.x) * 0.18;
+          entry.obj.position.y = entry.basePos.y - p * 0.42 + bounce;
+          entry.obj.position.z = entry.basePos.z - p * 0.38;
+          entry.obj.rotation.x = p * 0.16;
+        }
       }
 
       renderer.render(scene, camera);

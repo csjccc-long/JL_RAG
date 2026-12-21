@@ -22,6 +22,7 @@ import { Dispatch, SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ISearchAppDetailProps } from '../next-searches/hooks';
 import './index.less';
+import { FluidGhostKeyboard } from './fluid-ghost-keyboard';
 import { RAGFlowLogo } from './ragflow-logo';
 import { useSummarySettings } from './use-summary-settings';
 
@@ -69,7 +70,7 @@ export default function SearchHome({
   };
 
   return (
-    <section className="relative w-full flex transition-all justify-center items-center mt-[15vh]">
+    <section className="relative w-full flex transition-all justify-center items-center mt-[7vh]">
       <div className="relative z-10 px-8 pt-8 flex  text-transparent flex-col justify-center items-center w-[780px]">
         <RAGFlowLogo showEmbedIcon={showEmbedLogo}></RAGFlowLogo>
         <div className="rounded-lg  text-primary text-xl sticky flex justify-center w-full transform scale-100 mt-8 p-6 min-h-[240px] border">
@@ -108,6 +109,18 @@ export default function SearchHome({
             />
           </div>
         </div>
+
+        {/* 由搜索列表大容器收缩而成的矩形流动晕染字母幽灵键盘，实时响应输入框敲击 */}
+        {!isSearching && (
+          <FluidGhostKeyboard
+            value={searchText}
+            onChange={(next) => {
+              if (!guardSearch()) return;
+              setSearchText(next);
+            }}
+            onSubmit={handleSubmit}
+          />
+        )}
       </div>
     </section>
   );

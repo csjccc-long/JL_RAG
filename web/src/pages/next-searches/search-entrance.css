@@ -530,6 +530,34 @@
 
 .search-frame-shell {
   position: relative;
+  transform-origin: 50% 62%;
+  transition:
+    transform 520ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 460ms ease;
+}
+
+.search-frame-shell.is-shrinking-to-keyboard {
+  transform: translateY(14%) scale(0.56, 0.36);
+}
+
+.search-frame-shell.is-shrinking-to-keyboard .search-frame-inner {
+  clip-path: inset(0 round 28px) !important;
+  -webkit-clip-path: inset(0 round 28px) !important;
+  border: 1.5px solid rgba(162, 134, 248, 0.45);
+  box-shadow: 0 28px 68px rgba(15, 23, 42, 0.24);
+  transition: clip-path 380ms ease, border-radius 380ms ease;
+}
+
+.search-frame-shell.is-shrinking-to-keyboard [data-testid='search-list'] {
+  opacity: 0;
+  transform: scale(0.95);
+  transition: opacity 200ms ease, transform 220ms ease;
+  pointer-events: none;
+}
+
+.search-frame-shell.is-shrinking-to-keyboard .search-frame-outline {
+  opacity: 0;
+  transition: opacity 180ms ease;
 }
 
 .search-frame-inner {

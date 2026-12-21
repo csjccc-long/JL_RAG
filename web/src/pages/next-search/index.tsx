@@ -24,7 +24,6 @@ import {
 } from '../next-searches/hooks';
 import { useCheckSettings } from './hooks';
 import './index.less';
-import SearchEntrance from '../next-searches/search-entrance';
 import SearchHome from './search-home';
 import { SearchSetting } from './search-setting';
 import SearchingPage from './searching';
@@ -54,7 +53,6 @@ export default function SearchPage() {
       className="size-full flex-1 relative px-5 pb-5 flex pt-4 overflow-x-auto"
       data-testid="search-detail"
     >
-      <SearchEntrance mode="detailReveal" />
       <div className="relative z-20 flex gap-3 w-full bg-bg-base border-0.5 border-border-button min-w-[1280px] ">
         <div className="flex-1 min-w-0">
           {!isSearching && (
