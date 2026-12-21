@@ -123,34 +123,34 @@ export default function SearchList() {
   }, [isCreate, openCreateModalFun, searchUrl, setSearchUrl]);
 
   return (
-    <div className="relative size-full min-w-0">
-      <SearchEntrance rising={enteringSearch} />
-      <div className="search-wave-shell relative z-20 size-full min-w-0 flex flex-col">
-        {/* 顶部幽灵波浪起伏帽檐：对应最上面一排未出现键帽的起伏轮廓，并持续柔和上下起伏 */}
-        <div className="search-wave-shell__crest" aria-hidden="true">
-          <svg
-            className="search-wave-shell__svg"
-            viewBox="0 0 1440 54"
-            preserveAspectRatio="none"
-          >
+    <div className="search-frame-viewport relative size-full min-w-0">
+      {/* 定义大容器的 SVG 裁切轮廓：上边沿呈圆角键帽顶盖起伏形状，精准补充最上面一排被裁剪键帽的顶部轮廓 */}
+      <svg
+        width="0"
+        height="0"
+        aria-hidden="true"
+        className="absolute pointer-events-none"
+      >
+        <defs>
+          <clipPath id="search-keycap-frame-clip" clipPathUnits="objectBoundingBox">
             <path
-              className="search-wave-shell__fill"
-              d="M0,54 L0,34 C45,34 62,10 120,10 C178,10 195,34 240,34 C285,34 302,10 360,10 C418,10 435,34 480,34 C525,34 542,10 600,10 C658,10 675,34 720,34 C765,34 782,10 840,10 C898,10 915,34 960,34 C1005,34 1022,10 1080,10 C1138,10 1155,34 1200,34 C1245,34 1262,10 1320,10 C1378,10 1395,34 1440,34 L1440,54 Z"
+              id="search-keycap-frame-clip-path"
+              d="M 0,0.072 Q 0,0.048 0.024,0.048 L 0.976,0.048 Q 1,0.048 1,0.072 L 1,0.976 Q 1,1 0.976,1 L 0.024,1 Q 0,1 0,0.976 Z"
             />
-            <path
-              className="search-wave-shell__stroke"
-              d="M0,34 C45,34 62,10 120,10 C178,10 195,34 240,34 C285,34 302,10 360,10 C418,10 435,34 480,34 C525,34 542,10 600,10 C658,10 675,34 720,34 C765,34 782,10 840,10 C898,10 915,34 960,34 C1005,34 1022,10 1080,10 C1138,10 1155,34 1200,34 C1245,34 1262,10 1320,10 C1378,10 1395,34 1440,34"
-            />
-          </svg>
-        </div>
+          </clipPath>
+        </defs>
+      </svg>
 
-        <div className="search-wave-shell__body flex-1 min-h-0 flex flex-col">
+      {/* 大容器：将整片幽灵键帽背景与所有搜索内容一起稳稳框在内部 */}
+      <div className="search-frame-shell relative size-full min-w-0">
+        <div className="search-frame-inner relative size-full min-w-0 flex flex-col">
+          <SearchEntrance rising={enteringSearch} />
           {list?.data?.search_apps?.length || searchString ? (
             <article
-              className="size-full min-w-0 flex flex-col"
+              className="relative z-20 size-full min-w-0 flex flex-col"
               data-testid="search-list"
             >
-              <header className="relative z-20 mb-4 min-w-0 px-6 pt-5">
+              <header className="relative z-20 mb-4 min-w-0 px-6 pt-10">
                 <ListFilterBar
                   icon="searches"
                   title={t('searchApps')}
@@ -225,6 +225,19 @@ export default function SearchList() {
             </article>
           )}
         </div>
+
+        {/* 与裁切轮廓 100% 重合的精致外框描边，突出「上边沿补全最顶排键帽形状」的画框边界感 */}
+        <svg
+          className="search-frame-outline"
+          viewBox="0 0 1000 1000"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <path
+            id="search-frame-outline-path"
+            d="M 0,72 Q 0,48 24,48 L 976,48 Q 1000,48 1000,72 L 1000,976 Q 1000,1000 976,1000 L 24,1000 Q 0,1000 0,976 Z"
+          />
+        </svg>
       </div>
       {openCreateModal && (
         <RenameDialog

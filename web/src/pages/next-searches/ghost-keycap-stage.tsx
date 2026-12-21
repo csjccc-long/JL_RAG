@@ -414,13 +414,8 @@ export function GhostKeycapStage({
 
     for (const cell of cells) {
       if (cell.isCenterGhost) continue;
-      // 裁剪到适合 3D 透视视野且能铺满屏幕的阵列；
-      // 最顶排 (row === midRow - 3) 留白不出现，与搜索主容器顶部的幽灵波浪起伏轮廓一一对应
-      if (
-        cell.row <= midRow - 3 ||
-        cell.row > midRow + 3 ||
-        Math.abs(cell.col - midCol) > 5
-      ) {
+      // 恢复完整 7x11 阵列（含最顶排），让最顶排键帽自然嵌合在大容器上边沿的键帽拱形轮廓中
+      if (Math.abs(cell.row - midRow) > 3 || Math.abs(cell.col - midCol) > 5) {
         continue;
       }
       const keyGroup = new THREE.Group();
@@ -463,6 +458,60 @@ export function GhostKeycapStage({
         entry.typingIdx = idx;
       });
 
+    // 根据当前相机投影实时计算最顶排可见键帽的 2D 屏幕坐标，精准生成容器上边沿的键帽拱形补充路径
+    const syncTopFramePath = () => {
+      const clipPathEl = document.getElementById('search-keycap-frame-clip-path');
+      const outlinePathEl = document.getElementById('search-frame-outline-path');
+      if (!clipPathEl || !outlinePathEl) return;
+
+      const topRowEntries = bgEntries
+        .filter((e) => e.cell.row === midRow - 2)
+        .sort((a, b) => a.basePos.x - b.basePos.x);
+
+      const halfCapW = 0.56;
+      const arches: Array<{ l: number; r: number; topY: number }> = [];
+      const vL = new THREE.Vector3();
+      const vR = new THREE.Vector3();
+      const vT = new THREE.Vector3();
+
+      for (const e of topRowEntries) {
+        vL.set(e.basePos.x - halfCapW, e.basePos.y, e.basePos.z).project(camera);
+        vR.set(e.basePos.x + halfCapW, e.basePos.y, e.basePos.z).project(camera);
+        vT.set(e.basePos.x, e.basePos.y + 0.62, e.basePos.z).project(camera);
+        const ul = (vL.x + 1) * 0.5;
+        const ur = (vR.x + 1) * 0.5;
+        const ut = Math.max(0.003, Math.min(0.045, (1 - vT.y) * 0.5));
+        if (ur > 0.025 && ul < 0.975) {
+          arches.push({ l: Math.max(0.022, ul), r: Math.min(0.978, ur), topY: ut });
+        }
+      }
+
+      const baseY = 0.048;
+      const buildPath = (scale: number) => {
+        const s = (n: number) => (n * scale).toFixed(scale === 1 ? 4 : 1);
+        const rCorner = 0.024;
+        let d = `M ${s(0)},${s(baseY + rCorner)} Q ${s(0)},${s(baseY)} ${s(rCorner)},${s(baseY)}`;
+        for (const a of arches) {
+          const w = a.r - a.l;
+          const shoulder = Math.min(0.022, w * 0.24);
+          const peakL = a.l + shoulder;
+          const peakR = a.r - shoulder;
+          const peakY = Math.min(a.topY, 0.006);
+          d += ` L ${s(Math.max(rCorner, a.l - 0.008))},${s(baseY)}`;
+          d += ` C ${s(a.l + shoulder * 0.2)},${s(baseY)} ${s(a.l + shoulder * 0.35)},${s(peakY)} ${s(peakL)},${s(peakY)}`;
+          d += ` L ${s(peakR)},${s(peakY)}`;
+          d += ` C ${s(a.r - shoulder * 0.35)},${s(peakY)} ${s(a.r - shoulder * 0.2)},${s(baseY)} ${s(Math.min(1 - rCorner, a.r + 0.008))},${s(baseY)}`;
+        }
+        d += ` L ${s(1 - rCorner)},${s(baseY)} Q ${s(1)},${s(baseY)} ${s(1)},${s(baseY + rCorner)}`;
+        d += ` L ${s(1)},${s(1 - rCorner)} Q ${s(1)},${s(1)} ${s(1 - rCorner)},${s(1)}`;
+        d += ` L ${s(rCorner)},${s(1)} Q ${s(0)},${s(1)} ${s(0)},${s(1 - rCorner)} Z`;
+        return d;
+      };
+
+      clipPathEl.setAttribute('d', buildPath(1));
+      outlinePathEl.setAttribute('d', buildPath(1000));
+    };
+
     const resize = () => {
       const parent = canvas.parentElement;
       const w = parent?.clientWidth || window.innerWidth || 1280;
@@ -470,6 +519,7 @@ export function GhostKeycapStage({
       renderer.setSize(w, h, false);
       camera.aspect = w / Math.max(1, h);
       camera.updateProjectionMatrix();
+      syncTopFramePath();
     };
     resize();
     window.addEventListener('resize', resize);

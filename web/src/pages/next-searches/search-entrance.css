@@ -515,69 +515,47 @@
 }
 
 /* ===========================
-   搜索内容区大容器：顶部呈幽灵键帽波浪起伏轮廓，对应最上方留白未出现的键帽
+   大容器画框：将整片幽灵键帽背景与搜索内容一起框在内部，
+   容器外部保持彻底纯净无其他元素，上边沿由 3D 相机投影实时对齐最顶排键帽轮廓
    =========================== */
-.search-wave-shell {
-  --sw-fill: rgba(255, 255, 255, 0.78);
-  --sw-border: rgba(148, 170, 204, 0.34);
-  --sw-shadow: 0 22px 54px rgba(15, 23, 42, 0.1);
-  padding: 20px 24px 20px;
+.search-frame-viewport {
+  padding: 12px 16px 16px;
+  background: transparent;
+  box-sizing: border-box;
 }
 
-.dark .search-wave-shell {
-  --sw-fill: rgba(16, 20, 29, 0.76);
-  --sw-border: rgba(164, 188, 224, 0.22);
-  --sw-shadow: 0 26px 60px rgba(0, 0, 0, 0.48);
+.dark .search-frame-viewport {
+  background: transparent;
 }
 
-.search-wave-shell__crest {
+.search-frame-shell {
   position: relative;
-  height: 44px;
+}
+
+.search-frame-inner {
+  clip-path: url(#search-keycap-frame-clip);
+  -webkit-clip-path: url(#search-keycap-frame-clip);
+  overflow: hidden;
+  background: #eef2f8;
+}
+
+.dark .search-frame-inner {
+  background: #0c0e13;
+}
+
+.search-frame-outline {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  overflow: hidden;
-  flex-shrink: 0;
-  margin-bottom: -1px;
-  pointer-events: none;
-  filter: drop-shadow(0 -6px 14px rgba(15, 23, 42, 0.06));
-}
-
-.search-wave-shell__svg {
-  display: block;
-  width: 108%;
   height: 100%;
-  margin-left: -4%;
-  transform-origin: 50% 100%;
-  animation: se-wave-crest-float 5.2s ease-in-out infinite;
-}
-
-.search-wave-shell__fill {
-  fill: var(--sw-fill);
-}
-
-.search-wave-shell__stroke {
+  z-index: 35;
+  pointer-events: none;
   fill: none;
-  stroke: var(--sw-border);
-  stroke-width: 2.2;
+  stroke: rgba(132, 156, 194, 0.44);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
 }
 
-.search-wave-shell__body {
-  background: var(--sw-fill);
-  backdrop-filter: blur(18px) saturate(1.18);
-  -webkit-backdrop-filter: blur(18px) saturate(1.18);
-  border-left: 1px solid var(--sw-border);
-  border-right: 1px solid var(--sw-border);
-  border-bottom: 1px solid var(--sw-border);
-  border-radius: 0 0 24px 24px;
-  box-shadow: var(--sw-shadow);
-  overflow: hidden;
-}
-
-@keyframes se-wave-crest-float {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) scaleY(1);
-  }
-  50% {
-    transform: translate3d(-1.4%, 3px, 0) scaleY(0.9);
-  }
+.dark .search-frame-outline {
+  stroke: rgba(178, 202, 238, 0.24);
 }
