@@ -405,6 +405,8 @@ export function GhostKeycapStage({
       pressCurrent: number;
       typingIdx: number;
       pressStartAt: number;
+      flyOrder: number;
+      flyStartPos: THREE.Vector3 | null;
     }> = [];
 
     const spacingX = 1.62;
@@ -440,6 +442,8 @@ export function GhostKeycapStage({
         pressCurrent: 0,
         typingIdx: -1,
         pressStartAt: -1,
+        flyOrder: bgEntries.length,
+        flyStartPos: null,
       });
     }
 
@@ -540,6 +544,7 @@ export function GhostKeycapStage({
 
     const startTime = performance.now();
     let keyboardStartTime = 0;
+    let risingStartTime = 0;
     let lastTypedCount = 0;
     let rafId = 0;
 
@@ -568,19 +573,27 @@ export function GhostKeycapStage({
         clothMesh.scale.set(1, 1, 1);
       }
 
-      // === 2. 中心高清贴图幽灵键帽：在布料外围收拢前即于正下方 100% 不透明静默就位，保持优雅呼吸（拼音输入改由背景键帽逐颗弹出按压代表） ===
+      if (s.stage === 'rising') {
+        if (risingStartTime === 0) risingStartTime = now;
+      } else {
+        risingStartTime = 0;
+      }
+      const risingElapsed = risingStartTime > 0 ? now - risingStartTime : 0;
+
+      // === 2. 中心高清贴图幽灵键帽：稳态呼吸；进入具体搜索（rising）时在 0-180ms 率先缩小淡出消失 ===
       const motionBlend =
         skipCloth || elapsed >= 2050
           ? skipCloth
             ? 1
             : smootherstep((elapsed - 2050) / 520)
           : 0;
-      heroGroup.visible = skipCloth || elapsed >= 1080;
-      heroMat.opacity = 1;
+      const heroVanish = s.stage === 'rising' ? smootherstep(risingElapsed / 180) : 0;
+      heroGroup.visible = (skipCloth || elapsed >= 1080) && heroVanish < 0.99;
+      heroMat.opacity = 1 - heroVanish;
       const breathe = Math.sin(now * 0.0022) * 0.024 * motionBlend;
-      const heroBaseScale = s.stage === 'terrain' ? 0.96 : 1.08;
+      const heroBaseScale = (s.stage === 'terrain' ? 0.96 : 1.08) * (1 - heroVanish * 0.48);
       heroGroup.scale.set(heroBaseScale, heroBaseScale, heroBaseScale);
-      heroGroup.position.y = -0.05 + breathe;
+      heroGroup.position.y = -0.05 + breathe + heroVanish * 0.25;
       heroGroup.rotation.x = 0;
       heroGroup.rotation.y =
         (Math.sin(now * 0.0009) * 0.06 +
@@ -660,16 +673,26 @@ export function GhostKeycapStage({
             : 0;
         const p = entry.pressCurrent;
         if (s.stage === 'rising') {
-          // 点击进入具体搜索：背景所有幽灵键帽飞入并排齐进收缩后的矩形键盘区域
-          const targetX = (entry.cell.col - midCol) * 0.78;
-          const targetY = (midRow - entry.cell.row) * 0.68 - 0.15;
-          entry.obj.position.x += (targetX - entry.obj.position.x) * 0.16;
-          entry.obj.position.y += (targetY - entry.obj.position.y) * 0.16;
-          entry.obj.position.z += (-1.2 - entry.obj.position.z) * 0.16;
-          const compactSc = sc * 0.68;
+          // 中心大键帽先消失后，背景每颗键帽按顺序错落一颗一颗沿抛物弧线精准飞入对应键盘槽位
+          if (!entry.flyStartPos) {
+            entry.flyStartPos = entry.obj.position.clone();
+          }
+          const flyDelay = 140 + entry.flyOrder * 10;
+          const u = smootherstep((risingElapsed - flyDelay) / 260);
+          const targetX = (entry.cell.col - midCol) * 0.66;
+          const targetY = (midRow - entry.cell.row) * 0.56 - 0.28;
+          const arcZ = Math.sin(u * Math.PI) * 0.95;
+          entry.obj.position.x =
+            entry.flyStartPos.x + (targetX - entry.flyStartPos.x) * u;
+          entry.obj.position.y =
+            entry.flyStartPos.y + (targetY - entry.flyStartPos.y) * u;
+          entry.obj.position.z =
+            entry.flyStartPos.z + (-1.35 - entry.flyStartPos.z) * u + arcZ;
+          const compactSc = sc * (1 - u * 0.38);
           entry.obj.scale.set(compactSc, compactSc, compactSc);
-          entry.obj.rotation.x *= 0.85;
+          entry.obj.rotation.x = (1 - u) * p * 0.16;
         } else {
+          entry.flyStartPos = null;
           entry.obj.scale.set(
             sc * (1 + p * 0.14),
             sc * (1 - p * 0.24),

@@ -4,28 +4,93 @@ import './fluid-ghost-keyboard.css';
 interface KeySpec {
   code: string;
   label: string;
-  wide?: 'wide' | 'space';
+  u?: number;
+  variant: 'ghost' | 'shadow';
+  tone?: 'aqua';
+  mod?: boolean;
+  isSpace?: boolean;
 }
 
+/**
+ * 严格参照键盘参考图（5 行 65% 客制化布局）：
+ * 左侧珠光白 GHOST → 中间冰蓝/紫流彩过渡 → 右侧黑曜石 SHADOW + 超长乳白-紫-黑大理石空格键
+ */
 const KEYBOARD_ROWS: KeySpec[][] = [
-  ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'].map((ch) => ({
-    code: ch,
-    label: ch,
-  })),
-  ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'].map((ch) => ({
-    code: ch,
-    label: ch,
-  })),
   [
-    ...['Z', 'X', 'C', 'V', 'B', 'N', 'M'].map((ch) => ({
-      code: ch,
-      label: ch,
-    })),
-    { code: 'BACKSPACE', label: '⌫', wide: 'wide' },
+    { code: 'ESCAPE', label: 'Esc', u: 1.05, variant: 'ghost', mod: true },
+    { code: '1', label: '1', variant: 'ghost' },
+    { code: '2', label: '2', variant: 'ghost' },
+    { code: '3', label: '3', variant: 'ghost' },
+    { code: '4', label: '4', variant: 'ghost' },
+    { code: '5', label: '5', variant: 'ghost', tone: 'aqua' },
+    { code: '6', label: '6', variant: 'shadow' },
+    { code: '7', label: '7', variant: 'shadow' },
+    { code: '8', label: '8', variant: 'shadow' },
+    { code: '9', label: '9', variant: 'shadow' },
+    { code: '0', label: '0', variant: 'shadow' },
+    { code: '-', label: '-', variant: 'shadow' },
+    { code: '=', label: '=', variant: 'shadow' },
+    { code: 'BACKSPACE', label: '⌫', u: 1.75, variant: 'shadow', mod: true },
   ],
   [
-    { code: 'SPACE', label: 'SPACE', wide: 'space' },
-    { code: 'ENTER', label: '↵ 搜索', wide: 'wide' },
+    { code: 'TAB', label: 'Tab', u: 1.45, variant: 'ghost', mod: true },
+    { code: 'Q', label: 'Q', variant: 'ghost' },
+    { code: 'W', label: 'W', variant: 'ghost' },
+    { code: 'E', label: 'E', variant: 'ghost', tone: 'aqua' },
+    { code: 'R', label: 'R', variant: 'ghost', tone: 'aqua' },
+    { code: 'T', label: 'T', variant: 'shadow' },
+    { code: 'Y', label: 'Y', variant: 'shadow' },
+    { code: 'U', label: 'U', variant: 'shadow' },
+    { code: 'I', label: 'I', variant: 'shadow' },
+    { code: 'O', label: 'O', variant: 'shadow' },
+    { code: 'P', label: 'P', variant: 'shadow' },
+    { code: '[', label: '[', variant: 'shadow' },
+    { code: ']', label: ']', variant: 'shadow' },
+    { code: '\\', label: '\\', u: 1.35, variant: 'shadow', mod: true },
+  ],
+  [
+    { code: 'CAPSLOCK', label: 'Caps', u: 1.7, variant: 'ghost', mod: true },
+    { code: 'A', label: 'A', variant: 'ghost' },
+    { code: 'S', label: 'S', variant: 'ghost' },
+    { code: 'D', label: 'D', variant: 'ghost', tone: 'aqua' },
+    { code: 'F', label: 'F', variant: 'shadow' },
+    { code: 'G', label: 'G', variant: 'shadow' },
+    { code: 'H', label: 'H', variant: 'shadow' },
+    { code: 'J', label: 'J', variant: 'shadow' },
+    { code: 'K', label: 'K', variant: 'shadow' },
+    { code: 'L', label: 'L', variant: 'shadow' },
+    { code: ';', label: ';', variant: 'shadow' },
+    { code: "'", label: "'", variant: 'shadow' },
+    { code: 'ENTER', label: 'Enter', u: 2.1, variant: 'ghost', mod: true },
+  ],
+  [
+    { code: 'SHIFT_L', label: 'Shift', u: 2.1, variant: 'ghost', mod: true },
+    { code: 'Z', label: 'Z', variant: 'ghost' },
+    { code: 'X', label: 'X', variant: 'ghost' },
+    { code: 'C', label: 'C', variant: 'ghost', tone: 'aqua' },
+    { code: 'V', label: 'V', variant: 'ghost' },
+    { code: 'B', label: 'B', variant: 'shadow' },
+    { code: 'N', label: 'N', variant: 'shadow' },
+    { code: 'M', label: 'M', variant: 'shadow' },
+    { code: ',', label: ',', variant: 'shadow' },
+    { code: '.', label: '.', variant: 'shadow' },
+    { code: '/', label: '/', variant: 'shadow' },
+    { code: 'SHIFT_R', label: 'Shift', u: 1.7, variant: 'shadow', mod: true },
+  ],
+  [
+    { code: 'CTRL', label: 'Ctrl', u: 1.25, variant: 'ghost', mod: true },
+    { code: 'WIN', label: 'Win', u: 1.2, variant: 'shadow', mod: true },
+    { code: 'ALT_L', label: 'Alt', u: 1.2, variant: 'shadow' },
+    {
+      code: 'SPACE',
+      label: 'SPACE',
+      u: 6.2,
+      variant: 'shadow',
+      mod: true,
+      isSpace: true,
+    },
+    { code: 'ALT_R', label: 'Alt', u: 1.25, variant: 'shadow' },
+    { code: 'FN', label: 'Fn', u: 1.25, variant: 'shadow' },
   ],
 ];
 
@@ -43,17 +108,15 @@ function normalizeEventKey(rawKey: string): string | null {
   if (rawKey === ' ') return 'SPACE';
   if (rawKey === 'Backspace') return 'BACKSPACE';
   if (rawKey === 'Enter') return 'ENTER';
+  if (rawKey === 'Escape') return 'ESCAPE';
+  if (rawKey === 'Tab') return 'TAB';
+  if (rawKey === 'Shift') return 'SHIFT_L';
+  if (rawKey === 'Control') return 'CTRL';
   const upper = rawKey.toUpperCase();
-  if (/^[A-Z]$/.test(upper)) return upper;
+  if (/^[A-Z0-9\-\=\[\]\\;',\.\/]$/.test(upper)) return upper;
   return null;
 }
 
-/**
- * 具体搜索页矩形流动晕染幽灵键盘：
- * - 常态：严格按参考图「右侧流彩晕染 + 顶面字母」
- * - 按动：对应键帽机械下压且流彩迅速扩散至全键帽流动晕染
- * - 支持物理键盘输入实时联动与鼠标点击虚拟键帽输入
- */
 export function FluidGhostKeyboard({
   value,
   onChange,
@@ -78,12 +141,11 @@ export function FluidGhostKeyboard({
     timersRef.current.set(code, tid);
   }, []);
 
-  // 监听全局物理键盘按键（包括在搜索输入框打字时的每一个字母/空格/退格/回车）
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const code = normalizeEventKey(e.key);
       if (code) {
-        triggerKeyPress(code, 260);
+        triggerKeyPress(code, 280);
       }
     };
     window.addEventListener('keydown', handleKeyDown, { passive: true });
@@ -94,7 +156,6 @@ export function FluidGhostKeyboard({
     };
   }, [triggerKeyPress]);
 
-  // 兼容中文输入法/粘贴等未触发单字母 keydown 的输入变化：同步按动新增字符对应键帽
   useEffect(() => {
     const prev = prevValueRef.current;
     prevValueRef.current = value;
@@ -118,8 +179,8 @@ export function FluidGhostKeyboard({
       onChange(value.slice(0, -1));
     } else if (spec.code === 'SPACE') {
       onChange(`${value} `);
-    } else {
-      onChange(`${value}${spec.code.toLowerCase()}`);
+    } else if (!spec.mod) {
+      onChange(`${value}${spec.label.toLowerCase()}`);
     }
   };
 
@@ -129,12 +190,22 @@ export function FluidGhostKeyboard({
     <div
       className="fgk-dock"
       data-testid="fluid-ghost-keyboard"
-      aria-label="幽灵流彩联动键盘"
+      aria-label="幽灵流彩联动机械键盘"
     >
-      {/* 共享 SVG 流体大理石扭曲滤镜，赋予流彩晕染真实流动纹理 */}
-      <svg width="0" height="0" aria-hidden="true" className="absolute pointer-events-none">
+      <svg
+        width="0"
+        height="0"
+        aria-hidden="true"
+        className="absolute pointer-events-none"
+      >
         <defs>
-          <filter id="fgk-marble-filter" x="-20%" y="-20%" width="140%" height="140%">
+          <filter
+            id="fgk-marble-filter"
+            x="-20%"
+            y="-20%"
+            width="140%"
+            height="140%"
+          >
             <feTurbulence
               type="fractalNoise"
               baseFrequency="0.022 0.036"
@@ -160,58 +231,67 @@ export function FluidGhostKeyboard({
         </defs>
       </svg>
 
-      <div className="fgk-rows">
-        {KEYBOARD_ROWS.map((row, rowIdx) => (
-          <div key={rowIdx} className={`fgk-row fgk-row--${rowIdx + 1}`}>
-            {row.map((spec, colIdx) => {
-              const variant: 'ghost' | 'shadow' =
-                (rowIdx + colIdx) % 2 === 0 ? 'ghost' : 'shadow';
-              const isPressed = Boolean(pressedMap[spec.code]);
-              const idx = seq++;
+      <div className="fgk-plate">
+        <div className="fgk-rows">
+          {KEYBOARD_ROWS.map((row, rowIdx) => (
+            <div key={rowIdx} className="fgk-row">
+              {row.map((spec, colIdx) => {
+                const isPressed = Boolean(pressedMap[spec.code]);
+                const idx = seq++;
+                // 让每颗键帽从外围不同方向错落逐颗飞入对应键位
+                const fx = `${(colIdx - row.length * 0.5) * 26}px`;
+                const fy = `${(rowIdx - 2) * 22 - 36}px`;
 
-              return (
-                <button
-                  key={spec.code}
-                  type="button"
-                  data-key={spec.code}
-                  data-variant={variant}
-                  className={[
-                    'fgk-key',
-                    `fgk-key--${variant}`,
-                    spec.wide ? `fgk-key--${spec.wide}` : '',
-                    isPressed ? 'is-pressed' : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                  style={{ '--fgk-idx': idx } as React.CSSProperties}
-                  onClick={() => handleVirtualPress(spec)}
-                >
-                  <img
-                    src={
-                      variant === 'ghost'
-                        ? '/ghost-keycap-light.png'
-                        : '/ghost-keycap-dark.png'
+                return (
+                  <button
+                    key={spec.code}
+                    type="button"
+                    data-key={spec.code}
+                    data-variant={spec.variant}
+                    className={[
+                      'fgk-key',
+                      `fgk-key--${spec.variant}`,
+                      spec.tone ? `fgk-key--${spec.tone}` : '',
+                      spec.mod ? 'fgk-key--mod' : '',
+                      spec.isSpace ? 'fgk-key--space' : '',
+                      isPressed ? 'is-pressed' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    style={
+                      {
+                        '--fgk-u': spec.u ?? 1,
+                        '--fgk-idx': idx,
+                        '--fgk-fx': fx,
+                        '--fgk-fy': fy,
+                      } as React.CSSProperties
                     }
-                    alt=""
-                    draggable={false}
-                    className="fgk-key__base"
-                  />
-                  <span className="fgk-key__dye-mask" aria-hidden="true">
-                    <span className="fgk-key__dye-window">
-                      <span className="fgk-key__fluid" />
+                    onClick={() => handleVirtualPress(spec)}
+                  >
+                    {!spec.mod && (
+                      <img
+                        src={
+                          spec.variant === 'ghost'
+                            ? '/ghost-keycap-light.png'
+                            : '/ghost-keycap-dark.png'
+                        }
+                        alt=""
+                        draggable={false}
+                        className="fgk-key__base"
+                      />
+                    )}
+                    <span className="fgk-key__dye-mask" aria-hidden="true">
+                      <span className="fgk-key__dye-window">
+                        <span className="fgk-key__fluid" />
+                      </span>
                     </span>
-                  </span>
-                  <span className="fgk-key__letter">{spec.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        ))}
-      </div>
-
-      <div className="fgk-footer-hint">
-        <span>在上方输入框键入字母或直接点击幽灵键帽，按动时全键帽流彩晕染</span>
-        <span>GHOST · SHADOW FLUID KEYS</span>
+                    <span className="fgk-key__letter">{spec.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );
