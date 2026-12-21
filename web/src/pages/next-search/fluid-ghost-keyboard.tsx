@@ -1,96 +1,107 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import './fluid-ghost-keyboard.css';
 
+type KeyPalette =
+  | 'ivory'
+  | 'lavender'
+  | 'cyan'
+  | 'indigo'
+  | 'obsidian'
+  | 'violet'
+  | 'magenta'
+  | 'ink';
+
 interface KeySpec {
   code: string;
   label: string;
   u?: number;
   variant: 'ghost' | 'shadow';
-  tone?: 'aqua';
+  palette: KeyPalette;
   mod?: boolean;
   isSpace?: boolean;
 }
 
 /**
- * 严格参照键盘参考图（5 行 65% 客制化布局）：
- * 左侧珠光白 GHOST → 中间冰蓝/紫流彩过渡 → 右侧黑曜石 SHADOW + 超长乳白-紫-黑大理石空格键
+ * 严格参照键盘参考图（5 行 65% 客制化 7 色系大理石流彩分布）：
+ * 乳白/淡墨 → 薰衣草紫 → 冰川青蓝 → 星空靛蓝 → 炭黑烟墨 → 电光品紫 → 玫红粉紫 + 黑白水墨大键与流彩大空格
  */
 const KEYBOARD_ROWS: KeySpec[][] = [
   [
-    { code: 'ESCAPE', label: 'Esc', u: 1.05, variant: 'ghost', mod: true },
-    { code: '1', label: '1', variant: 'ghost' },
-    { code: '2', label: '2', variant: 'ghost' },
-    { code: '3', label: '3', variant: 'ghost' },
-    { code: '4', label: '4', variant: 'ghost' },
-    { code: '5', label: '5', variant: 'ghost', tone: 'aqua' },
-    { code: '6', label: '6', variant: 'shadow' },
-    { code: '7', label: '7', variant: 'shadow' },
-    { code: '8', label: '8', variant: 'shadow' },
-    { code: '9', label: '9', variant: 'shadow' },
-    { code: '0', label: '0', variant: 'shadow' },
-    { code: '-', label: '-', variant: 'shadow' },
-    { code: '=', label: '=', variant: 'shadow' },
-    { code: 'BACKSPACE', label: '⌫', u: 1.75, variant: 'shadow', mod: true },
+    { code: 'ESCAPE', label: 'Esc', u: 1.05, variant: 'ghost', palette: 'ink', mod: true },
+    { code: '1', label: '1', variant: 'ghost', palette: 'ivory' },
+    { code: '2', label: '2', variant: 'ghost', palette: 'ivory' },
+    { code: '3', label: '3', variant: 'ghost', palette: 'lavender' },
+    { code: '4', label: '4', variant: 'ghost', palette: 'lavender' },
+    { code: '5', label: '5', variant: 'ghost', palette: 'cyan' },
+    { code: '6', label: '6', variant: 'shadow', palette: 'indigo' },
+    { code: '7', label: '7', variant: 'shadow', palette: 'obsidian' },
+    { code: '8', label: '8', variant: 'shadow', palette: 'violet' },
+    { code: '9', label: '9', variant: 'shadow', palette: 'obsidian' },
+    { code: '0', label: '0', variant: 'shadow', palette: 'magenta' },
+    { code: '-', label: '-', variant: 'shadow', palette: 'obsidian' },
+    { code: '=', label: '=', variant: 'shadow', palette: 'indigo' },
+    { code: 'BACKSPACE', label: '⌫', u: 1.75, variant: 'shadow', palette: 'ink', mod: true },
   ],
   [
-    { code: 'TAB', label: 'Tab', u: 1.45, variant: 'ghost', mod: true },
-    { code: 'Q', label: 'Q', variant: 'ghost' },
-    { code: 'W', label: 'W', variant: 'ghost' },
-    { code: 'E', label: 'E', variant: 'ghost', tone: 'aqua' },
-    { code: 'R', label: 'R', variant: 'ghost', tone: 'aqua' },
-    { code: 'T', label: 'T', variant: 'shadow' },
-    { code: 'Y', label: 'Y', variant: 'shadow' },
-    { code: 'U', label: 'U', variant: 'shadow' },
-    { code: 'I', label: 'I', variant: 'shadow' },
-    { code: 'O', label: 'O', variant: 'shadow' },
-    { code: 'P', label: 'P', variant: 'shadow' },
-    { code: '[', label: '[', variant: 'shadow' },
-    { code: ']', label: ']', variant: 'shadow' },
-    { code: '\\', label: '\\', u: 1.35, variant: 'shadow', mod: true },
+    { code: 'TAB', label: 'Tab', u: 1.45, variant: 'ghost', palette: 'ivory', mod: true },
+    { code: 'Q', label: 'Q', variant: 'ghost', palette: 'ivory' },
+    { code: 'W', label: 'W', variant: 'ghost', palette: 'lavender' },
+    { code: 'E', label: 'E', variant: 'ghost', palette: 'lavender' },
+    { code: 'R', label: 'R', variant: 'ghost', palette: 'cyan' },
+    { code: 'T', label: 'T', variant: 'shadow', palette: 'indigo' },
+    { code: 'Y', label: 'Y', variant: 'shadow', palette: 'obsidian' },
+    { code: 'U', label: 'U', variant: 'shadow', palette: 'violet' },
+    { code: 'I', label: 'I', variant: 'shadow', palette: 'obsidian' },
+    { code: 'O', label: 'O', variant: 'shadow', palette: 'obsidian' },
+    { code: 'P', label: 'P', variant: 'shadow', palette: 'indigo' },
+    { code: '[', label: '[', variant: 'shadow', palette: 'magenta' },
+    { code: ']', label: ']', variant: 'shadow', palette: 'obsidian' },
+    { code: '\\', label: '\\', u: 1.35, variant: 'shadow', palette: 'ink', mod: true },
   ],
   [
-    { code: 'CAPSLOCK', label: 'Caps', u: 1.7, variant: 'ghost', mod: true },
-    { code: 'A', label: 'A', variant: 'ghost' },
-    { code: 'S', label: 'S', variant: 'ghost' },
-    { code: 'D', label: 'D', variant: 'ghost', tone: 'aqua' },
-    { code: 'F', label: 'F', variant: 'shadow' },
-    { code: 'G', label: 'G', variant: 'shadow' },
-    { code: 'H', label: 'H', variant: 'shadow' },
-    { code: 'J', label: 'J', variant: 'shadow' },
-    { code: 'K', label: 'K', variant: 'shadow' },
-    { code: 'L', label: 'L', variant: 'shadow' },
-    { code: ';', label: ';', variant: 'shadow' },
-    { code: "'", label: "'", variant: 'shadow' },
-    { code: 'ENTER', label: 'Enter', u: 2.1, variant: 'ghost', mod: true },
+    { code: 'CAPSLOCK', label: 'Caps', u: 1.7, variant: 'ghost', palette: 'ink', mod: true },
+    { code: 'A', label: 'A', variant: 'ghost', palette: 'ivory' },
+    { code: 'S', label: 'S', variant: 'ghost', palette: 'lavender' },
+    { code: 'D', label: 'D', variant: 'ghost', palette: 'cyan' },
+    { code: 'F', label: 'F', variant: 'shadow', palette: 'indigo' },
+    { code: 'G', label: 'G', variant: 'shadow', palette: 'obsidian' },
+    { code: 'H', label: 'H', variant: 'shadow', palette: 'obsidian' },
+    { code: 'J', label: 'J', variant: 'shadow', palette: 'obsidian' },
+    { code: 'K', label: 'K', variant: 'shadow', palette: 'indigo' },
+    { code: 'L', label: 'L', variant: 'shadow', palette: 'magenta' },
+    { code: ';', label: ';', variant: 'shadow', palette: 'obsidian' },
+    { code: "'", label: "'", variant: 'shadow', palette: 'magenta' },
+    { code: 'ENTER', label: 'Enter', u: 2.1, variant: 'ghost', palette: 'ink', mod: true },
   ],
   [
-    { code: 'SHIFT_L', label: 'Shift', u: 2.1, variant: 'ghost', mod: true },
-    { code: 'Z', label: 'Z', variant: 'ghost' },
-    { code: 'X', label: 'X', variant: 'ghost' },
-    { code: 'C', label: 'C', variant: 'ghost', tone: 'aqua' },
-    { code: 'V', label: 'V', variant: 'ghost' },
-    { code: 'B', label: 'B', variant: 'shadow' },
-    { code: 'N', label: 'N', variant: 'shadow' },
-    { code: 'M', label: 'M', variant: 'shadow' },
-    { code: ',', label: ',', variant: 'shadow' },
-    { code: '.', label: '.', variant: 'shadow' },
-    { code: '/', label: '/', variant: 'shadow' },
-    { code: 'SHIFT_R', label: 'Shift', u: 1.7, variant: 'shadow', mod: true },
+    { code: 'SHIFT_L', label: 'Shift', u: 2.1, variant: 'ghost', palette: 'ink', mod: true },
+    { code: 'Z', label: 'Z', variant: 'ghost', palette: 'ivory' },
+    { code: 'X', label: 'X', variant: 'ghost', palette: 'lavender' },
+    { code: 'C', label: 'C', variant: 'ghost', palette: 'cyan' },
+    { code: 'V', label: 'V', variant: 'ghost', palette: 'lavender' },
+    { code: 'B', label: 'B', variant: 'shadow', palette: 'obsidian' },
+    { code: 'N', label: 'N', variant: 'shadow', palette: 'violet' },
+    { code: 'M', label: 'M', variant: 'shadow', palette: 'indigo' },
+    { code: ',', label: ',', variant: 'shadow', palette: 'magenta' },
+    { code: '.', label: '.', variant: 'shadow', palette: 'obsidian' },
+    { code: '/', label: '/', variant: 'shadow', palette: 'violet' },
+    { code: 'SHIFT_R', label: 'Shift', u: 1.7, variant: 'shadow', palette: 'ink', mod: true },
   ],
   [
-    { code: 'CTRL', label: 'Ctrl', u: 1.25, variant: 'ghost', mod: true },
-    { code: 'WIN', label: 'Win', u: 1.2, variant: 'shadow', mod: true },
-    { code: 'ALT_L', label: 'Alt', u: 1.2, variant: 'shadow' },
+    { code: 'CTRL', label: 'Ctrl', u: 1.25, variant: 'ghost', palette: 'ivory', mod: true },
+    { code: 'WIN', label: 'Win', u: 1.2, variant: 'shadow', palette: 'ink', mod: true },
+    { code: 'ALT_L', label: 'Alt', u: 1.2, variant: 'shadow', palette: 'violet' },
     {
       code: 'SPACE',
       label: 'SPACE',
       u: 6.2,
       variant: 'shadow',
+      palette: 'violet',
       mod: true,
       isSpace: true,
     },
-    { code: 'ALT_R', label: 'Alt', u: 1.25, variant: 'shadow' },
-    { code: 'FN', label: 'Fn', u: 1.25, variant: 'shadow' },
+    { code: 'ALT_R', label: 'Alt', u: 1.25, variant: 'shadow', palette: 'obsidian' },
+    { code: 'FN', label: 'Fn', u: 1.25, variant: 'shadow', palette: 'magenta' },
   ],
 ];
 
@@ -242,6 +253,9 @@ export function FluidGhostKeyboard({
                 const fx = `${(colIdx - row.length * 0.5) * 26}px`;
                 const fy = `${(rowIdx - 2) * 22 - 36}px`;
 
+                // 错落流动相位，让整把键盘的流彩呈现此起彼伏的水波流动感
+                const phase = `${-((idx * 0.37) % 4.5).toFixed(2)}s`;
+
                 return (
                   <button
                     key={spec.code}
@@ -251,7 +265,7 @@ export function FluidGhostKeyboard({
                     className={[
                       'fgk-key',
                       `fgk-key--${spec.variant}`,
-                      spec.tone ? `fgk-key--${spec.tone}` : '',
+                      `fgk-key--palette-${spec.palette}`,
                       spec.mod ? 'fgk-key--mod' : '',
                       spec.isSpace ? 'fgk-key--space' : '',
                       isPressed ? 'is-pressed' : '',
@@ -264,6 +278,7 @@ export function FluidGhostKeyboard({
                         '--fgk-idx': idx,
                         '--fgk-fx': fx,
                         '--fgk-fy': fy,
+                        '--fgk-phase': phase,
                       } as React.CSSProperties
                     }
                     onClick={() => handleVirtualPress(spec)}

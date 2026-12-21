@@ -197,42 +197,96 @@
 
 .fgk-key__marble-flow {
   position: absolute;
-  inset: -40%;
-  width: 180%;
-  height: 180%;
-  background-size: 100% 100%;
+  inset: -65%;
+  width: 230%;
+  height: 230%;
+  background-size: 72% 72%;
   background-repeat: repeat;
-  opacity: 0.42;
-  filter: url(#fgk-marble-filter);
-  animation: fgk-marble-drift 6.8s ease-in-out infinite alternate;
-  will-change: transform;
+  opacity: 0.72;
+  filter: url(#fgk-marble-filter) saturate(1.35) contrast(1.12);
+  animation: fgk-marble-drift 3.8s ease-in-out var(--fgk-phase, 0s) infinite alternate;
+  will-change: transform, background-position;
+}
+
+.fgk-key__marble-flow::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: conic-gradient(
+    from 0deg at 52% 48%,
+    rgba(116, 218, 255, 0.55),
+    rgba(178, 120, 255, 0.62),
+    rgba(244, 86, 224, 0.52),
+    rgba(92, 138, 255, 0.58),
+    rgba(116, 218, 255, 0.55)
+  );
+  mix-blend-mode: overlay;
+  animation: fgk-marble-counter 5.2s linear var(--fgk-phase, 0s) infinite;
 }
 
 .fgk-key--ghost .fgk-key__marble-flow {
   background-image: url('/ghost-marble-light.png');
-  opacity: 0.48;
+  opacity: 0.74;
 }
 
 .fgk-key--shadow .fgk-key__marble-flow {
   background-image: url('/ghost-marble-dark.png');
-  opacity: 0.34;
+  opacity: 0.66;
 }
 
 .fgk-key.is-pressed .fgk-key__marble-flow {
-  animation-duration: 2s;
-  opacity: 0.62;
+  animation-duration: 1.4s;
+  opacity: 0.92;
 }
 
 @keyframes fgk-marble-drift {
   0% {
-    transform: translate3d(-6%, -4%, 0) rotate(0deg) scale(1);
+    transform: translate3d(-16%, -12%, 0) rotate(-10deg) scale(1.02);
+    background-position: 0% 0%;
   }
   50% {
-    transform: translate3d(6%, 5%, 0) rotate(14deg) scale(1.08);
+    transform: translate3d(14%, 10%, 0) rotate(18deg) scale(1.14);
+    background-position: 55% 42%;
   }
   100% {
-    transform: translate3d(-4%, 6%, 0) rotate(-12deg) scale(1.04);
+    transform: translate3d(-10%, 15%, 0) rotate(-16deg) scale(1.06);
+    background-position: 100% 85%;
   }
+}
+
+@keyframes fgk-marble-counter {
+  0% {
+    transform: rotate(0deg) scale(1.1);
+  }
+  100% {
+    transform: rotate(360deg) scale(1.1);
+  }
+}
+
+/* 严格对照键盘参考图的 7 大色系流彩分布（不再只有单调两种颜色） */
+.fgk-key--palette-ivory {
+  filter: saturate(0.32) brightness(1.04);
+}
+.fgk-key--palette-lavender {
+  filter: saturate(1.08);
+}
+.fgk-key--palette-cyan {
+  filter: hue-rotate(-58deg) saturate(1.62) brightness(1.02);
+}
+.fgk-key--palette-indigo {
+  filter: hue-rotate(-38deg) saturate(1.32) brightness(1.04);
+}
+.fgk-key--palette-obsidian {
+  filter: saturate(0.24) brightness(0.96);
+}
+.fgk-key--palette-violet {
+  filter: saturate(1.22);
+}
+.fgk-key--palette-magenta {
+  filter: hue-rotate(36deg) saturate(1.42) brightness(1.06);
+}
+.fgk-key--palette-ink {
+  filter: saturate(0.18) contrast(1.08);
 }
 
 /* 宽功能键帽（Esc / Tab / Caps / Shift / Enter / Backspace / Space）：
