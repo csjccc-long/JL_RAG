@@ -1,12 +1,13 @@
 import { Outlet, useLocation } from 'react-router';
 import { cn } from '@/lib/utils';
 import { Routes } from '@/routes';
-import { AgentDragonflyTransition } from './components/agent-dragonfly-transition';
+import { AgentWaterTransition } from './components/agent-water-transition';
 import { DatasetBeeTransition } from './components/dataset-bee-transition';
 import { Header } from './components/header';
 import { HomePetalTransition } from './components/home-petal-transition';
 import { MemoryHelixTransition } from './components/memory-helix-transition';
 import { SearchGhostTransition } from './components/search-ghost-transition';
+import { SearchPaperBurnTransition } from './components/search-paper-burn-transition';
 import './root-layout.css';
 
 export function RootLayoutContainer({ children }: React.PropsWithChildren) {
@@ -43,9 +44,10 @@ export function RootLayoutContainer({ children }: React.PropsWithChildren) {
       <main className="size-full min-w-0 overflow-hidden">{children}</main>
       <HomePetalTransition />
       <DatasetBeeTransition />
-      <AgentDragonflyTransition />
+      <AgentWaterTransition />
       <MemoryHelixTransition />
       <SearchGhostTransition />
+      <SearchPaperBurnTransition />
     </div>
   );
 }

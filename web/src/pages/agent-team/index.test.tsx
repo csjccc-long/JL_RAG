@@ -153,9 +153,9 @@ describe('AgentTeamPage', () => {
 
   it('keeps the board and the result behind the bottom dock', () => {
     render(<AgentTeamPage />);
-    // 团队栏也收起来了：默认只剩左边缘的竖标签，指上去才铺开。
+    // 团队栏默认收起，点击左侧卡片按钮后展开。
     expect(screen.queryByTestId('team-list')).not.toBeInTheDocument();
-    fireEvent.mouseEnter(screen.getByTestId('team-hover'));
+    fireEvent.click(screen.getByTestId('team-hover-trigger'));
     expect(screen.getByTestId('team-list')).toBeInTheDocument();
     // 看板和结论都不再常驻：默认只留底部工作条，点哪块才铺出哪块。
     expect(screen.queryByTestId('dispatch-board')).not.toBeInTheDocument();
@@ -179,7 +179,7 @@ describe('AgentTeamPage', () => {
     );
     expect(screen.getByTestId('vote-stage')).toBeInTheDocument();
     expect(screen.getByTestId('vote-disc')).toBeInTheDocument();
-    expect(screen.getByTestId('result-dial')).toBeInTheDocument();
+    expect(screen.queryByTestId('result-dial')).not.toBeInTheDocument();
   });
 
   it('prefills the task from the url query', () => {

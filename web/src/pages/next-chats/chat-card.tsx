@@ -82,7 +82,10 @@ export function ChatCard({ data, showChatRenameModal }: IProps) {
       className="group relative flex h-[150px] w-full cursor-pointer items-center rounded-[18px] outline-none"
     >
       {/* one container: only the white bubble at rest, the whole thread on hover */}
-      <div className="relative h-[84px] w-full transition-[height] duration-500 [transition-timing-function:cubic-bezier(.3,1.2,.5,1)] group-hover:h-[150px] group-focus-visible:h-[150px]">
+      <div
+        data-chat-bubble={data.id}
+        className="relative h-[84px] w-full transition-[height] duration-500 [transition-timing-function:cubic-bezier(.3,1.2,.5,1)] group-hover:h-[150px] group-focus-visible:h-[150px]"
+      >
         <div className="absolute inset-0 overflow-hidden rounded-[18px] rounded-bl-[6px] border-[1.5px] border-border-default bg-bg-component shadow-[0_10px_24px_-22px_rgba(0,0,0,.55)]">
           <div className="pointer-events-none flex items-center gap-3 px-4 py-3">
             {/* the same live face the conversation wears, same seed = same colour */}

@@ -1,0 +1,211 @@
+/* Chat List Entrance Stage — 3D Phone Physics Throw-in + Frosted Glass Notification Overflow */
+
+.chats-intro-root {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.chats-intro-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.chats-intro-cards {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Frosted purple / rose / berry translucent glass notification card strictly matching reference */
+.chats-intro-notif {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform, opacity, width, height, filter;
+  border-radius: 18px;
+  padding: 11px 14px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  color: #ffffff;
+  border: 1.5px solid rgba(255, 255, 255, 0.56);
+  backdrop-filter: blur(18px) saturate(1.45);
+  -webkit-backdrop-filter: blur(18px) saturate(1.45);
+  box-shadow:
+    0 20px 38px -12px rgba(58, 18, 72, 0.45),
+    0 6px 16px -6px rgba(168, 76, 178, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.16);
+  transform-origin: center center;
+  overflow: hidden;
+  opacity: 0;
+}
+
+/* Specular diagonal glass highlight sweep */
+.chats-intro-notif::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    132deg,
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0.08) 38%,
+    rgba(255, 255, 255, 0) 64%
+  );
+  pointer-events: none;
+}
+
+.chats-intro-notif--violet {
+  background: linear-gradient(
+    128deg,
+    rgba(156, 114, 242, 0.88) 0%,
+    rgba(194, 118, 224, 0.82) 56%,
+    rgba(220, 148, 212, 0.78) 100%
+  );
+}
+
+.chats-intro-notif--berry {
+  background: linear-gradient(
+    126deg,
+    rgba(154, 48, 146, 0.9) 0%,
+    rgba(186, 66, 162, 0.84) 55%,
+    rgba(216, 114, 188, 0.8) 100%
+  );
+}
+
+.chats-intro-notif--rose {
+  background: linear-gradient(
+    128deg,
+    rgba(226, 142, 196, 0.88) 0%,
+    rgba(238, 178, 210, 0.84) 58%,
+    rgba(246, 206, 222, 0.8) 100%
+  );
+}
+
+.chats-intro-notif--orchid {
+  background: linear-gradient(
+    130deg,
+    rgba(192, 108, 218, 0.88) 0%,
+    rgba(218, 128, 202, 0.83) 56%,
+    rgba(236, 166, 206, 0.78) 100%
+  );
+}
+
+.chats-intro-notif__avatar {
+  position: relative;
+  z-index: 1;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 4px 10px -2px rgba(40, 12, 54, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.chats-intro-notif__avatar-eyes {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+}
+
+.chats-intro-notif__avatar-eye {
+  width: 3.5px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+}
+
+.chats-intro-notif__body {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chats-intro-notif__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.chats-intro-notif__title {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(48, 12, 62, 0.28);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chats-intro-notif__time {
+  font-size: 10px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.76);
+  flex-shrink: 0;
+}
+
+.chats-intro-notif__msg {
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: rgba(255, 255, 255, 0.92);
+  text-shadow: 0 1px 2px rgba(48, 12, 62, 0.22);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Staged real chat card reveal as each flying notification card lands on top of it */
+.chats-page-stage--intro .chats-page-header,
+.chats-page-stage--intro .chats-page-footer {
+  opacity: 0;
+  transform: translateY(10px);
+  pointer-events: none;
+  transition:
+    opacity 0.52s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chats-page-stage--landing .chats-page-header,
+.chats-page-stage--landing .chats-page-footer,
+.chats-page-stage--done .chats-page-header,
+.chats-page-stage--done .chats-page-footer {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 0.52s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chats-card-slot {
+  transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity;
+}
+
+.chats-card-slot--hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.chats-card-slot--revealed {
+  opacity: 1;
+}

@@ -133,7 +133,7 @@ const ProcessMenu = ({
   );
 
   const rows = AGENT_TEAM_PROCESSES;
-  const height = open ? PILL_H + rows.length * ROW_H + 14 : PILL_H;
+  const height = open ? PILL_H + rows.length * ROW_H + 28 : PILL_H;
   const Icon = PROCESS_ICONS[value] ?? Network;
 
   return (

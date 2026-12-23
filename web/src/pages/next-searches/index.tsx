@@ -25,10 +25,11 @@ import { RAGFlowPagination } from '@/components/ui/ragflow-pagination';
 import { useTranslate } from '@/hooks/common-hooks';
 import { useGoToPreviousPageOnEmpty } from '@/hooks/logic-hooks';
 import { useNavigatePage } from '@/hooks/logic-hooks/navigate-hooks';
+import { requestSearchPaperBurnTransition } from '@/layouts/components/search-paper-burn-transition';
 import { buildOwnersFilter } from '@/utils/list-filter-util';
 import { pick } from 'lodash';
 import { Plus } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useSearchParams } from 'react-router';
 import { useFetchSearchList, useRenameSearch } from './hooks';
 import { SearchCard } from './search-card';
@@ -39,34 +40,17 @@ export default function SearchList() {
   const { t } = useTranslate('search');
   const { t: tc } = useTranslate('common');
   const { navigateToSearch } = useNavigatePage();
-  const [enteringSearch, setEnteringSearch] = useState(false);
-  const enterTimerRef = useRef<number>();
 
-  useEffect(
-    () => () => {
-      if (enterTimerRef.current) window.clearTimeout(enterTimerRef.current);
-    },
-    [],
-  );
-
-  // 点击具体搜索卡片时：先让 3D 立体方柱升起遮挡页面完成过渡，再跳转至具体搜索页
+  // 点击具体搜索卡片时：将整个界面当做一张纸从右下角点燃（含多点燃烧孔洞与手绘撞色火焰），烧穿露出具体搜索页
   const handleEnterSearch = useCallback(
     (id: string) => {
-      if (enteringSearch) return;
-      const reduceMotion =
-        typeof window !== 'undefined' &&
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (reduceMotion) {
-        navigateToSearch(id)();
-        return;
+      const commit = () => navigateToSearch(id)();
+      const started = requestSearchPaperBurnTransition({ commit });
+      if (!started) {
+        commit();
       }
-      setEnteringSearch(true);
-      enterTimerRef.current = window.setTimeout(() => {
-        navigateToSearch(id)();
-      }, 1120);
     },
-    [enteringSearch, navigateToSearch],
+    [navigateToSearch],
   );
   // const [isEdit, setIsEdit] = useState(false);
   const {
@@ -135,18 +119,16 @@ export default function SearchList() {
           <clipPath id="search-keycap-frame-clip" clipPathUnits="objectBoundingBox">
             <path
               id="search-keycap-frame-clip-path"
-              d="M 0,0.072 Q 0,0.048 0.024,0.048 L 0.976,0.048 Q 1,0.048 1,0.072 L 1,0.976 Q 1,1 0.976,1 L 0.024,1 Q 0,1 0,0.976 Z"
+              d="M 0,0.030 Q 0,0.006 0.024,0.006 L 0.976,0.006 Q 1,0.006 1,0.030 L 1,0.976 Q 1,1 0.976,1 L 0.024,1 Q 0,1 0,0.976 Z"
             />
           </clipPath>
         </defs>
       </svg>
 
       {/* 大容器：将整片幽灵键帽背景与所有搜索内容一起稳稳框在内部；点击进入具体搜索时平滑收缩成矩形键盘容器 */}
-      <div
-        className={`search-frame-shell relative size-full min-w-0 ${enteringSearch ? 'is-shrinking-to-keyboard' : ''}`}
-      >
+      <div className="search-frame-shell relative size-full min-w-0">
         <div className="search-frame-inner relative size-full min-w-0 flex flex-col">
-          <SearchEntrance rising={enteringSearch} />
+          <SearchEntrance />
           {list?.data?.search_apps?.length || searchString ? (
             <article
               className="relative z-20 size-full min-w-0 flex flex-col"
@@ -237,7 +219,7 @@ export default function SearchList() {
         >
           <path
             id="search-frame-outline-path"
-            d="M 0,72 Q 0,48 24,48 L 976,48 Q 1000,48 1000,72 L 1000,976 Q 1000,1000 976,1000 L 24,1000 Q 0,1000 0,976 Z"
+            d="M 0,30 Q 0,6 24,6 L 976,6 Q 1000,6 1000,30 L 1000,976 Q 1000,1000 976,1000 L 24,1000 Q 0,1000 0,976 Z"
           />
         </svg>
       </div>

@@ -220,9 +220,20 @@ interface VoteOrbitProps {
   workers: IAgentTeamWorker[];
   cards: ITeamBoardCard[];
   running: boolean;
+  entranceActive?: boolean;
+  landedAnchors?: ReadonlySet<number>;
+  cascadeStarted?: boolean;
 }
 
-const VoteOrbit = ({ workers, cards, running }: VoteOrbitProps) => {
+const VoteOrbit = ({
+  workers,
+  cards,
+  running,
+  entranceActive = false,
+  landedAnchors,
+  cascadeStarted = false,
+}: VoteOrbitProps) => {
+  const showChrome = !entranceActive || cascadeStarted;
   const agents = buildVoteAgents({ workers, cards, running });
   const agentPorts = agents.map((agent, index) => {
     const degrees = -90 + (index * 360) / Math.max(agents.length, 1);
@@ -379,7 +390,7 @@ const VoteOrbit = ({ workers, cards, running }: VoteOrbitProps) => {
         <div
           data-testid="vote-disc"
           aria-hidden="true"
-          className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-full border border-text-secondary/40 bg-bg-base"
+          className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-full border border-text-secondary/40 bg-bg-base transition-opacity duration-700 ease-out ${showChrome ? 'opacity-100' : 'opacity-0'}`}
           style={{
             width: DiscSize,
             height: DiscSize,
@@ -392,7 +403,7 @@ const VoteOrbit = ({ workers, cards, running }: VoteOrbitProps) => {
 
         <svg
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-10 h-full w-full overflow-visible"
+          className={`pointer-events-none absolute inset-0 z-10 h-full w-full overflow-visible transition-opacity duration-700 ease-out ${showChrome ? 'opacity-100' : 'opacity-0'}`}
           viewBox={'0 0 ' + StageW + ' ' + StageH}
           fill="none"
         >
@@ -670,7 +681,13 @@ const VoteOrbit = ({ workers, cards, running }: VoteOrbitProps) => {
           </g>
         </svg>
 
-        <VoteKineticRing running={running} agentCount={agents.length} />
+        <VoteKineticRing
+          running={running}
+          agentCount={agents.length}
+          entranceActive={entranceActive}
+          landedAnchors={landedAnchors}
+          cascadeStarted={cascadeStarted}
+        />
       </div>
     </div>
   );

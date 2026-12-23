@@ -1,0 +1,50 @@
+/* Chat Conversation Entrance Transition — Mascot Elastic Bounce Spread + Center Particle Dissolve */
+
+.chat-mascot-tx-root {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  pointer-events: none;
+  overflow: hidden;
+  user-select: none;
+}
+
+/* Theme-aware backdrop that dissolves outward from the center via dynamic radial mask-image */
+.chat-mascot-tx-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--bg-base, #ffffff);
+  opacity: 0.96;
+  pointer-events: none;
+  will-change: mask-image, -webkit-mask-image, opacity;
+}
+
+.dark .chat-mascot-tx-backdrop {
+  background: var(--bg-base, #0b0d14);
+}
+
+.chat-mascot-tx-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.chat-mascot-tx-node {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center center;
+  will-change: transform, opacity, filter;
+  opacity: 0;
+}
+
+.chat-mascot-tx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}

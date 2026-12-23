@@ -94,6 +94,114 @@
   color: rgb(var(--state-error));
 }
 
+.pk--triangle {
+  margin-top: 0;
+  flex-shrink: 0;
+}
+
+.pk-pill--triangle {
+  position: relative;
+  width: 64px;
+  height: 60px;
+  padding: 5px 4px;
+  justify-content: center;
+  border-radius: 16px;
+  background: color-mix(in srgb, rgb(var(--text-primary)) 4%, var(--bg-base));
+}
+
+.pk-pill--triangle[data-empty] {
+  padding: 5px 4px;
+  border-style: dashed;
+}
+
+.pk-rail--triangle {
+  position: relative;
+  width: 54px;
+  height: 48px;
+}
+
+.pk-empty-icon {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgb(var(--text-secondary));
+}
+
+.pk-face--triangle {
+  width: 28px;
+  height: 28px;
+  top: auto;
+  left: auto;
+  filter: drop-shadow(0 2px 4px rgb(0 0 0 / 0.28));
+}
+
+/* 3 头像三角形排布：顶 1 底 2 */
+.pk-rail--triangle[data-count='3'] .pk-face--triangle[data-slot='0'] {
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+}
+
+.pk-rail--triangle[data-count='3'] .pk-face--triangle[data-slot='1'] {
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+}
+
+.pk-rail--triangle[data-count='3'] .pk-face--triangle[data-slot='2'] {
+  bottom: 0;
+  right: 0;
+  z-index: 1;
+}
+
+/* 2 头像水平居中微叠 */
+.pk-rail--triangle[data-count='2'] .pk-face--triangle[data-slot='0'] {
+  top: 50%;
+  left: 1px;
+  transform: translateY(-50%);
+  z-index: 2;
+}
+
+.pk-rail--triangle[data-count='2'] .pk-face--triangle[data-slot='1'] {
+  top: 50%;
+  right: 1px;
+  transform: translateY(-50%);
+  z-index: 1;
+}
+
+/* 1 头像居中放大 */
+.pk-rail--triangle[data-count='1'] .pk-face--triangle[data-slot='0'] {
+  width: 36px;
+  height: 36px;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.pk-behind--badge {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  z-index: 4;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, rgb(var(--text-primary)) 16%, transparent);
+  background: var(--bg-base);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  color: rgb(var(--text-primary));
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.35);
+}
+
 /* ── the list ─────────────────────────────────────────────
    Fixed, because the rail it belongs to clips its children; anchored on the
    pill's own corner so it unfolds from there rather than arriving from nowhere. */

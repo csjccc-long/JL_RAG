@@ -6,22 +6,70 @@ import { RAGFlowPagination } from '@/components/ui/ragflow-pagination';
 import { Spin } from '@/components/ui/spin';
 import { useGoToPreviousPageOnEmpty } from '@/hooks/logic-hooks';
 import { useFetchNextKnowledgeListByPage } from '@/hooks/use-knowledge-request';
+import { IDataset } from '@/interfaces/database/dataset';
 import { useQueryClient } from '@tanstack/react-query';
 import { pick } from 'lodash';
-import { Database, Plus, RotateCw, Search } from 'lucide-react';
-import { useCallback, useEffect, useMemo } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Crown,
+  Database,
+  Plus,
+  RotateCw,
+  Search,
+  X,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { DatasetCreatingDialog } from './dataset-creating-dialog';
 import { useSaveKnowledge } from './hooks';
 import { countOf, formatRelativeTime, toTimestamp } from './knowledge-studio/format';
 import { KnowledgeCard } from './knowledge-studio/kb-card';
-import { DatasetMelliBee } from './knowledge-studio/melli-bee';
 import { OverviewCard } from './knowledge-studio/overview-card';
-import { KnowledgeHall } from './knowledge-studio/scene';
+import {
+  CHESS_MODEL_URLS,
+  CHESS_PIECE_COUNT,
+  CHESS_PIECE_LABELS,
+  KnowledgeHall,
+} from './knowledge-studio/scene';
 import { useRenameDataset } from './use-rename-dataset';
 import { useSelectOwners } from './use-select-owners';
 import './knowledge-studio/studio.css';
+
+/** 离线无后端数据时的示例知识库实体，保证单实体卡片与棋子轮播完整可体验 */
+const DEMO_DATASETS: IDataset[] = [
+  {
+    id: 'demo-kb-finance-01',
+    name: '金流财务与风控知识库',
+    status: '1',
+    document_count: 38,
+    chunk_count: 1420,
+    embedding_model_name: 'bge-large-zh-v1.5',
+    nickname: '财务风控组',
+    update_time: Date.now() - 1000 * 60 * 18,
+  } as unknown as IDataset,
+  {
+    id: 'demo-kb-erp-02',
+    name: 'ERP 供应链与仓储制度库',
+    status: '1',
+    document_count: 24,
+    chunk_count: 896,
+    embedding_model_name: 'text-embedding-3-large',
+    nickname: '供应链中心',
+    update_time: Date.now() - 1000 * 60 * 95,
+  } as unknown as IDataset,
+  {
+    id: 'demo-kb-tax-03',
+    name: '企业税务合规与审计指南',
+    status: '1',
+    document_count: 19,
+    chunk_count: 642,
+    embedding_model_name: 'bge-m3',
+    nickname: '合规法务部',
+    update_time: Date.now() - 1000 * 60 * 240,
+  } as unknown as IDataset,
+];
 
 export default function Datasets() {
   const { t } = useTranslation();
@@ -86,64 +134,101 @@ export default function Datasets() {
   }, [isCreate, showModal, searchUrl, setSearchUrl, queryClient]);
 
   const datasets = useMemo(() => kbs ?? [], [kbs]);
+  const isDemoMode = !loading && datasets.length === 0 && !searchString;
+  const displayDatasets = useMemo(
+    () => (datasets.length > 0 ? datasets : isDemoMode ? DEMO_DATASETS : []),
+    [datasets, isDemoMode],
+  );
+
+  // 当前聚焦展示的唯一知识库实体索引 & 棋子轮播状态
+  const [activeEntityIdx, setActiveEntityIdx] = useState(0);
+  const [carouselActive, setCarouselActive] = useState(false);
+  const [carouselSwapCount, setCarouselSwapCount] = useState(0);
+  // 初始化即随机打乱 9 枚棋子映射顺序，每一枚棋子代表一个知识库实体（卡片侧 45° 照片与轮播主角 1:1 同步）
+  const [pieceOrder, setPieceOrder] = useState<number[]>(() => {
+    const arr = Array.from({ length: CHESS_PIECE_COUNT }, (_, i) => i);
+    for (let i = arr.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = arr[i];
+      arr[i] = arr[j];
+      arr[j] = tmp;
+    }
+    return arr;
+  });
+
+  const safeEntityIdx =
+    displayDatasets.length > 0 ? activeEntityIdx % displayDatasets.length : 0;
+  const activeDataset = displayDatasets[safeEntityIdx];
+  const focusedPieceIndex = pieceOrder[safeEntityIdx % pieceOrder.length] ?? 0;
+
+  const handleToggleCarousel = useCallback(() => {
+    setCarouselActive((prev) => {
+      if (!prev) {
+        // 首次进入棋子轮播：洗牌随机挑选一枚棋子作为起始主角，每一枚代表一个知识库实体
+        const shuffled = Array.from({ length: CHESS_PIECE_COUNT }, (_, i) => i);
+        for (let i = shuffled.length - 1; i > 0; i -= 1) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const tmp = shuffled[i];
+          shuffled[i] = shuffled[j];
+          shuffled[j] = tmp;
+        }
+        setPieceOrder(shuffled);
+        setCarouselSwapCount(0);
+        return true;
+      }
+      return false;
+    });
+  }, []);
+
+  const handleStepCarousel = useCallback(
+    (delta: number) => {
+      if (displayDatasets.length <= 1) return;
+      setActiveEntityIdx(
+        (prev) => (prev + delta + displayDatasets.length) % displayDatasets.length,
+      );
+      setCarouselSwapCount((c) => c + 1);
+    },
+    [displayDatasets.length],
+  );
+
+  // 支持键盘左右方向键轮播棋子、ESC 放下棋子退出轮播
+  useEffect(() => {
+    if (!carouselActive) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleStepCarousel(1);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handleStepCarousel(-1);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        setCarouselActive(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [carouselActive, handleStepCarousel]);
 
   const latestUpdate = useMemo(
     () =>
-      datasets.reduce(
+      displayDatasets.reduce(
         (latest, dataset) => Math.max(latest, toTimestamp(dataset.update_time) ?? 0),
         0,
       ),
-    [datasets],
+    [displayDatasets],
   );
 
   const maxDocuments = useMemo(
     () =>
-      datasets.reduce(
+      displayDatasets.reduce(
         (total, dataset) => Math.max(total, countOf(dataset.document_count)),
         0,
       ),
-    [datasets],
+    [displayDatasets],
   );
 
-  const totals = useMemo(() => {
-    const hasWholeCollection = datasets.length >= (total_datasets ?? 0);
-    if (!hasWholeCollection) {
-      return { documents: undefined, chunks: undefined };
-    }
-    return datasets.reduce(
-      (result, dataset) => ({
-        documents: (result.documents ?? 0) + countOf(dataset.document_count),
-        chunks: (result.chunks ?? 0) + countOf(dataset.chunk_count),
-      }),
-      { documents: 0, chunks: 0 } as {
-        documents?: number;
-        chunks?: number;
-      },
-    );
-  }, [datasets, total_datasets]);
-
-  const recentDatasets = useMemo(
-    () =>
-      [...datasets]
-        .sort(
-          (left, right) =>
-            (toTimestamp(right.update_time) ?? 0) -
-            (toTimestamp(left.update_time) ?? 0),
-        )
-        .slice(0, 3),
-    [datasets],
-  );
-
-  const accentDatasetId = useMemo(() => {
-    if (datasets.length < 2) {
-      return undefined;
-    }
-    return datasets.reduce((accent, dataset) =>
-      countOf(dataset.document_count) > countOf(accent.document_count)
-        ? dataset
-        : accent,
-    ).id;
-  }, [datasets]);
+  const accentDatasetId = activeDataset?.id;
 
   const subtitle = total_datasets
     ? t('datasetStudio.subtitle', {
@@ -221,11 +306,53 @@ export default function Datasets() {
         </header>
 
         <div className="ks-backdrop" aria-hidden="true">
-          <KnowledgeHall label={hallLabel} />
+          <KnowledgeHall
+            label={hallLabel}
+            carouselActive={carouselActive}
+            focusedPieceIndex={focusedPieceIndex}
+            carouselSwapCount={carouselSwapCount}
+          />
         </div>
         <div className="ks-stage" />
 
-        {loading && !datasets.length ? (
+        {carouselActive && activeDataset && (
+          <div className="ks-carousel-dock" role="region" aria-label="棋子知识库轮播控制">
+            <button
+              type="button"
+              className="ks-carousel-dock__btn"
+              onClick={() => handleStepCarousel(-1)}
+            >
+              <ChevronLeft size={14} />
+              上一枚
+            </button>
+            <div className="ks-carousel-dock__info">
+              <Crown size={14} />
+              <span>{activeDataset.name}</span>
+              <span className="ks-carousel-dock__count">
+                {CHESS_PIECE_LABELS[focusedPieceIndex] ?? '雕塑棋子'} ·{' '}
+                {safeEntityIdx + 1}/{displayDatasets.length}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="ks-carousel-dock__btn"
+              onClick={() => handleStepCarousel(1)}
+            >
+              下一枚
+              <ChevronRight size={14} />
+            </button>
+            <button
+              type="button"
+              className="ks-carousel-dock__btn ks-carousel-dock__btn--exit"
+              onClick={() => setCarouselActive(false)}
+            >
+              <X size={13} />
+              放下棋子
+            </button>
+          </div>
+        )}
+
+        {loading && !displayDatasets.length ? (
           <div className="ks-cards ks-cards--center">
             <div className="ks-empty">
               <div className="ks-loading">
@@ -233,24 +360,32 @@ export default function Datasets() {
               </div>
             </div>
           </div>
-        ) : datasets.length ? (
-          <div className="ks-cards">
-            {datasets.map((dataset, index) => (
-              <KnowledgeCard
-                key={dataset.id}
-                dataset={dataset}
-                accent={dataset.id === accentDatasetId}
-                showDatasetRenameModal={showDatasetRenameModal}
-                staggerIndex={index}
-              />
-            ))}
+        ) : activeDataset ? (
+          <div
+            className={`ks-cards ks-cards--dock${carouselActive ? ' ks-cards--carousel' : ''}`}
+          >
+            {/* 左下角：当前知识库连接状态、切块状态、磁盘空间看板 */}
             <OverviewCard
-              total={total_datasets ?? 0}
-              documents={totals.documents}
-              chunks={totals.chunks}
-              recent={recentDatasets}
-              onCreate={handleCreate}
-              staggerIndex={datasets.length}
+              activeDataset={activeDataset}
+              total={total_datasets || displayDatasets.length}
+              connected={!isDemoMode}
+              flattened={carouselActive}
+              staggerIndex={0}
+            />
+
+            {/* 右侧：仅展示当前选中的 1 个知识库实例卡片（含随机棋子侧45°照片与切换按钮） */}
+            <KnowledgeCard
+              key={activeDataset.id}
+              dataset={activeDataset}
+              accent={activeDataset.id === accentDatasetId}
+              isDemo={isDemoMode}
+              chessModelUrl={CHESS_MODEL_URLS[focusedPieceIndex]}
+              entityIndex={safeEntityIdx}
+              entityTotal={displayDatasets.length}
+              carouselActive={carouselActive}
+              onToggleCarousel={handleToggleCarousel}
+              showDatasetRenameModal={showDatasetRenameModal}
+              staggerIndex={1}
             />
           </div>
         ) : (
@@ -289,8 +424,6 @@ export default function Datasets() {
           </footer>
         )}
       </article>
-
-      <DatasetMelliBee />
 
       {visible && (
         <DatasetCreatingDialog

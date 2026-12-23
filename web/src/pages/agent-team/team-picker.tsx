@@ -8,10 +8,11 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, Users } from 'lucide-react';
 import { IFlow } from '@/interfaces/database/agent';
+import { cn } from '@/lib/utils';
+import { ChatMascotAvatar } from '@/pages/next-chats/chat/components/chat-mascot-avatar';
 import { IAgentTeamSummary } from './utils/extract-teams';
-import { AgentAvatar } from './result-dial';
 import { playFanSound } from './team-fan';
 import './team-picker.css';
 
@@ -53,6 +54,8 @@ interface TeamPickerProps {
   saving?: boolean;
   /** why the last attempt to change the crew was refused */
   failure?: string;
+  /** 头像排布方式：默认横向叠放；卡片左上角使用 3 头像三角形排布 */
+  layout?: 'row' | 'triangle';
 }
 
 const TeamPicker = ({
@@ -61,6 +64,7 @@ const TeamPicker = ({
   onAssign,
   saving = false,
   failure,
+  layout = 'row',
 }: TeamPickerProps) => {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -193,52 +197,96 @@ const TeamPicker = ({
     [onAssign, picked],
   );
 
+  const isTriangle = layout === 'triangle';
+  const triangleFaceSize = shown.length === 1 ? 36 : 28;
+
   return (
-    <div className="pk">
+    <div className={cn('pk', isTriangle && 'pk--triangle')}>
       <button
         ref={pillRef}
         type="button"
-        className="pk-pill"
+        className={cn('pk-pill', isTriangle && 'pk-pill--triangle')}
         aria-expanded={open}
         aria-haspopup="listbox"
+        aria-label={t('flow.agentTeam.page.assignHint')}
+        title={t('flow.agentTeam.page.assignHint')}
         data-empty={shown.length === 0 || undefined}
         onClick={toggleOpen}
       >
-        <span className="pk-rail" style={{ width: rail }}>
-          {shown.map((worker, i) => (
+        {isTriangle ? (
+          <>
             <span
-              key={worker.id}
-              className="pk-face"
-              title={worker.name || worker.id}
-              style={
-                {
-                  transform: `translateX(${i * (FACE - LAP)}px)`,
-                  zIndex: shown.length - i,
-                  '--i': i,
-                } as CSSProperties
-              }
+              className="pk-rail pk-rail--triangle"
+              data-count={shown.length}
             >
-              <AgentAvatar
-                seed={worker.agent_id || worker.id || worker.name || ''}
-                size={38}
-              />
+              {shown.length === 0 ? (
+                <span className="pk-empty-icon" aria-hidden="true">
+                  <Users size={18} strokeWidth={1.8} />
+                </span>
+              ) : (
+                shown.map((worker, i) => (
+                  <span
+                    key={worker.id}
+                    className="pk-face pk-face--triangle"
+                    data-slot={i}
+                    title={worker.name || worker.id}
+                    style={{ '--i': i } as CSSProperties}
+                  >
+                    <ChatMascotAvatar
+                      seed={worker.agent_id || worker.id || worker.name || ''}
+                      size={triangleFaceSize}
+                      animateEyes={false}
+                    />
+                  </span>
+                ))
+              )}
             </span>
-          ))}
-        </span>
-        {behind > 0 && <span className="pk-say pk-behind">+{behind}</span>}
-        {shown.length === 0 && (
-          <span className="pk-say">
-            {t('flow.agentTeam.page.assignNone')}
-          </span>
+            {behind > 0 && (
+              <span className="pk-say pk-behind pk-behind--badge">
+                +{behind}
+              </span>
+            )}
+          </>
+        ) : (
+          <>
+            <span className="pk-rail" style={{ width: rail }}>
+              {shown.map((worker, i) => (
+                <span
+                  key={worker.id}
+                  className="pk-face"
+                  title={worker.name || worker.id}
+                  style={
+                    {
+                      transform: `translateX(${i * (FACE - LAP)}px)`,
+                      zIndex: shown.length - i,
+                      '--i': i,
+                    } as CSSProperties
+                  }
+                >
+                  <ChatMascotAvatar
+                    seed={worker.agent_id || worker.id || worker.name || ''}
+                    size={36}
+                    animateEyes={false}
+                  />
+                </span>
+              ))}
+            </span>
+            {behind > 0 && <span className="pk-say pk-behind">+{behind}</span>}
+            {shown.length === 0 && (
+              <span className="pk-say">
+                {t('flow.agentTeam.page.assignNone')}
+              </span>
+            )}
+            {saving && <span className="pk-say pk-saving">…</span>}
+            <ChevronDown
+              className="pk-chev"
+              size={14}
+              strokeWidth={2}
+              aria-hidden="true"
+              data-open={open || undefined}
+            />
+          </>
         )}
-        {saving && <span className="pk-say pk-saving">…</span>}
-        <ChevronDown
-          className="pk-chev"
-          size={14}
-          strokeWidth={2}
-          aria-hidden="true"
-          data-open={open || undefined}
-        />
       </button>
 
       {failure && (
@@ -302,7 +350,11 @@ const TeamPicker = ({
                     onClick={() => toggleWorker(option.id)}
                   >
                     <span className="pk-face pk-face--row">
-                      <AgentAvatar seed={option.id} size={36} />
+                      <ChatMascotAvatar
+                        seed={option.id}
+                        size={32}
+                        animateEyes={false}
+                      />
                     </span>
                     <span className="pk-who">
                       <span className="pk-name">{option.name}</span>

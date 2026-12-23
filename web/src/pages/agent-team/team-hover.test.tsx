@@ -7,6 +7,8 @@ jest.mock('react-i18next', () => ({
 
 jest.mock('./team-list', () => ({
   __esModule: true,
+  teamKey: (team: { agentId: string; componentId?: string }) =>
+    `${team.agentId}:${team.componentId ?? ''}`,
   default: ({
     onSelect,
   }: {
@@ -42,7 +44,7 @@ const renderTeamHover = (
   );
 
 describe('TeamHover', () => {
-  it('stays collapsed until the pointer enters', () => {
+  it('stays collapsed on hover and opens on click', () => {
     renderTeamHover();
     expect(screen.queryByTestId('team-hover-panel')).not.toBeInTheDocument();
     expect(screen.getByTestId('team-hover-trigger')).toHaveAttribute(
@@ -51,6 +53,9 @@ describe('TeamHover', () => {
     );
 
     fireEvent.mouseEnter(screen.getByTestId('team-hover'));
+    expect(screen.queryByTestId('team-hover-panel')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('team-hover-trigger'));
     expect(screen.getByTestId('team-hover-panel')).toBeInTheDocument();
     expect(screen.getByTestId('team-hover-trigger')).toHaveAttribute(
       'aria-expanded',
@@ -58,30 +63,31 @@ describe('TeamHover', () => {
     );
   });
 
-  it('collapses when the pointer leaves even if the trigger kept focus', () => {
+  it('stays open when the pointer leaves and closes on Escape', () => {
     renderTeamHover();
-    const trigger = screen.getByTestId('team-hover-trigger');
-    trigger.focus();
-    fireEvent.click(trigger);
+    fireEvent.click(screen.getByTestId('team-hover-trigger'));
     expect(screen.getByTestId('team-hover-panel')).toBeInTheDocument();
 
     fireEvent.mouseLeave(screen.getByTestId('team-hover'));
-    expect(screen.queryByTestId('team-hover-panel')).not.toBeInTheDocument();
-  });
-
-  it('toggles from the trigger and closes on Escape', () => {
-    renderTeamHover();
-    fireEvent.click(screen.getByTestId('team-hover-trigger'));
     expect(screen.getByTestId('team-hover-panel')).toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByTestId('team-hover-panel')).not.toBeInTheDocument();
   });
 
+  it('closes when clicking outside the panel', () => {
+    renderTeamHover();
+    fireEvent.click(screen.getByTestId('team-hover-trigger'));
+    expect(screen.getByTestId('team-hover-panel')).toBeInTheDocument();
+
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByTestId('team-hover-panel')).not.toBeInTheDocument();
+  });
+
   it('closes after a team is picked', () => {
     const onSelect = jest.fn();
     renderTeamHover({ onSelect });
-    fireEvent.mouseEnter(screen.getByTestId('team-hover'));
+    fireEvent.click(screen.getByTestId('team-hover-trigger'));
     fireEvent.click(screen.getByTestId('pick-team'));
 
     expect(onSelect).toHaveBeenCalledWith(

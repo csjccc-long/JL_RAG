@@ -1,30 +1,29 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { BoxModel, BoxSurface, Camera3D, createCamera, Point, Tone } from './model';
-import { FloorPetals } from './petals';
-
-/**
- * 知识库 3D 展厅入场镜头桥接状态：
- * 由 KnowledgeHall 在入场俯冲围绕期间每帧更新，供 DatasetMelliBee 读取，
- * 实现蜜蜂模型第三人称跟随镜头视角并在镜头内有机随机游走。
- */
-export interface KsIntroCameraBridge {
-  active: boolean;
-  progress: number;
-  /** 当前镜头相对终态的偏航角差 (rad)，用于蜜蜂顺势压翼转弯 */
-  yawDelta: number;
-  /** 当前镜头俯冲角速度估计 (0..1)，用于增强振翅与俯冲倾角 */
-  diveSpeed: number;
-}
-
-declare global {
-  interface Window {
-    __ksIntroBridge?: KsIntroCameraBridge;
-  }
-}
+import { useIsDarkTheme } from '@/components/theme-provider';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  ChessFxAnchor,
+  ChessFxOverlay,
+  ChessPieceKind,
+} from './chess-fx';
+import {
+  BakedDropTrajectory,
+  bakeChessDropTrajectory,
+  HandInspectPose,
+  sampleChessDropPose,
+  sampleHandPickupPose,
+  sampleHandPutdownPose,
+} from './chess-physics';
+import {
+  CrownCrystalTheme,
+  GlacierWebGLEngine,
+  PillarFrameState,
+} from './glacier-webgl';
+import { createCamera } from './model';
 
 const VIEW_W = 1440;
 const VIEW_H = 900;
 
+/** 保持与知识库展厅一致的稳态透视视角 */
 const REST_CAM_OPTS = {
   focal: 1700,
   originX: 720,
@@ -35,288 +34,395 @@ const REST_CAM_OPTS = {
 };
 
 const CAMERA = createCamera(REST_CAM_OPTS);
+const WALL_Z = 24.4;
+const TILE = 1.6;
+/** 等待路由切换与 GLB 缓冲首帧稳定后启动刚体物理散落入场 */
+const INTRO_START_DELAY_MS = 220;
 
-const INTRO_DURATION_MS = 2300;
-
-const deg = (value: number) => (value * Math.PI) / 180;
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-const smoothstep = (e0: number, e1: number, x: number) => {
-  const t = clamp((x - e0) / (e1 - e0), 0, 1);
-  return t * t * (3 - 2 * t);
-};
-const easeOutCubic = (t: number) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
-const easeOutQuart = (t: number) => 1 - Math.pow(1 - clamp(t, 0, 1), 4);
-const easeInOutCubic = (t: number) =>
-  t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+interface ChessPieceSpec {
+  key: string;
+  /** 地板坐标格索引（可支持半格交错，形成三排纵深视觉层次） */
+  ix: number;
+  iz: number;
+  /** 最终站立高度（世界单位） */
+  targetHeight: number;
+  /** 底座宽度缩放系数 */
+  sizeScale?: number;
+  /** 散落波次：0 = 最前排先落，1 = 中排次落，2 = 最远后排后落 */
+  waveIndex: number;
+  /** 同波次内的列索引 (0..2) */
+  colIndex: number;
+  /** 随机种子 */
+  seed: number;
+  /** 雕刻雕塑 GLB 路径 */
+  modelUrl: string;
+  /** 棋子专属手绘特效类型 */
+  pieceKind: ChessPieceKind;
+  /** 特效锚点高度比例 */
+  fxYRatio: number;
+  fxOffsetX?: number;
+  fxOffsetZ?: number;
+  /** Hover 时王冠/铠甲双色水晶通透晕染主题 */
+  crownTheme?: CrownCrystalTheme;
+  crownStartY?: number;
+  crownEndY?: number;
+}
 
 /**
- * 入场镜头曲线：起始拉至更远的高空俯视（eye=44, focal=720, tilt=68°, yaw=-64°），
- * 保留远距定场感后快速围绕弧线前推俯冲靠近到展厅默认视角，充分展现镜头前推纵深。
+ * 9 枚国际象棋雕塑的三排纵深阵型：
+ * - 第 1 波（前排 iz=5，最近先落）：王后、国王、马
+ * - 第 2 波（中排 iz=7，次落）：士兵、车、象
+ * - 第 3 波（后排 iz=8.2，最后向后落定，横向错半格填补空隙）：3 枚新增雕塑棋子
  */
-function buildIntroCamera(progress: number): {
-  cam: Camera3D;
-  yawDelta: number;
-  diveSpeed: number;
-} {
-  const p = clamp(progress, 0, 1);
-  if (p >= 1) {
-    return { cam: CAMERA, yawDelta: 0, diveSpeed: 0 };
-  }
+const RAW_CHESS_SPECS: ChessPieceSpec[] = [
+  // 第 1 波：前排（最近）
+  {
+    key: 'glacier-1-0',
+    ix: -5.0,
+    iz: 5.0,
+    targetHeight: 2.95,
+    waveIndex: 0,
+    colIndex: 0,
+    seed: 14.8,
+    modelUrl: '/pillars/pillar-4.glb',
+    pieceKind: 'queen',
+    fxYRatio: 0.96,
+    crownTheme: 'platinum',
+    crownStartY: 0.62,
+  },
+  {
+    key: 'glacier-1-1',
+    ix: -2.0,
+    iz: 5.0,
+    targetHeight: 2.8,
+    waveIndex: 0,
+    colIndex: 1,
+    seed: 18.5,
+    modelUrl: '/pillars/pillar-5.glb',
+    pieceKind: 'king',
+    fxYRatio: 0.06,
+    crownTheme: 'crimsonGold',
+    crownStartY: 0.72,
+  },
+  {
+    key: 'glacier-1-2',
+    ix: 1.0,
+    iz: 5.0,
+    targetHeight: 2.45,
+    waveIndex: 0,
+    colIndex: 2,
+    seed: 22.2,
+    modelUrl: '/pillars/pillar-6.glb',
+    pieceKind: 'knight',
+    fxYRatio: 0.7,
+    fxOffsetX: -0.14,
+  },
 
-  const approach = 0.58 * easeOutCubic(p) + 0.42 * easeInOutCubic(p);
-  const orbitArc = Math.sin(p * Math.PI) * deg(20); // 围绕弧线外摆增强环绕感
-  const startYaw = deg(-64);
-  const yaw = startYaw + (REST_CAM_OPTS.yaw - startYaw) * easeInOutCubic(p) + orbitArc;
-  const tilt = deg(68) + (REST_CAM_OPTS.tilt - deg(68)) * approach;
-  const eye = 44.0 + (REST_CAM_OPTS.eye - 44.0) * approach;
-  const focal = 720 + (REST_CAM_OPTS.focal - 720) * approach;
-  const originX = 600 + (REST_CAM_OPTS.originX - 600) * approach;
-  const originY = 405 + (REST_CAM_OPTS.originY - 405) * approach;
+  // 第 2 波：中排（向后递进）
+  {
+    key: 'glacier-0-0',
+    ix: -5.0,
+    iz: 7.0,
+    targetHeight: 3.1,
+    waveIndex: 1,
+    colIndex: 0,
+    seed: 3.7,
+    modelUrl: '/pillars/pillar-1.glb',
+    pieceKind: 'pawn',
+    fxYRatio: 0.43,
+    crownTheme: 'sapphireCyan',
+    crownStartY: 0.545,
+    crownEndY: 0.712,
+  },
+  {
+    key: 'glacier-0-1',
+    ix: -2.0,
+    iz: 7.0,
+    targetHeight: 2.55,
+    sizeScale: 0.78,
+    waveIndex: 1,
+    colIndex: 1,
+    seed: 7.4,
+    modelUrl: '/pillars/pillar-2.glb',
+    pieceKind: 'rook',
+    fxYRatio: 0.88,
+    fxOffsetX: 0.04,
+    crownTheme: 'emeraldGold',
+    crownStartY: 0.848,
+  },
+  {
+    key: 'glacier-0-2',
+    ix: 1.0,
+    iz: 7.0,
+    targetHeight: 2.95,
+    waveIndex: 1,
+    colIndex: 2,
+    seed: 11.1,
+    modelUrl: '/pillars/pillar-3.glb',
+    pieceKind: 'bishop',
+    fxYRatio: 0.86,
+    fxOffsetX: 0.04,
+  },
 
-  const cam = createCamera({
-    focal,
-    originX,
-    originY,
-    tilt,
-    eye,
-    yaw,
-  });
-
-  const diveSpeed = Math.sin(p * Math.PI) * (1 - p * 0.35);
-  return {
-    cam,
-    yawDelta: yaw - REST_CAM_OPTS.yaw,
-    diveSpeed,
-  };
-}
-
-interface GroupSpec {
-  key: string;
-  tone: Tone;
-  kind?: 'cabinet' | 'unit';
-  z: number;
-  screenCenter: number;
-  screenUnit: number;
-  screenHeight: number;
-  count: number;
-  depth: number;
-  yawDeg?: number;
-  y0?: number;
-}
-
-const buildGroup = (spec: GroupSpec): BoxModel[] => {
-  const yaw = deg(spec.yawDeg ?? 0);
-  const cos = Math.cos(yaw);
-  const sin = Math.sin(yaw);
-
-  const sinCam = Math.sin(CAMERA.yaw);
-  const cosCam = Math.cos(CAMERA.yaw);
-  const sinTilt = Math.sin(CAMERA.tilt);
-  const cosTilt = Math.cos(CAMERA.tilt);
-  const offset = spec.screenCenter - CAMERA.originX;
-  const centerX =
-    (offset * (CAMERA.eye * sinTilt + spec.z * cosCam * cosTilt) +
-      CAMERA.focal * spec.z * sinCam) /
-    (CAMERA.focal * cosCam - offset * sinCam * cosTilt);
-
-  const depth = CAMERA.eye * sinTilt + (centerX * sinCam + spec.z * cosCam) * cosTilt;
-  const unitWidth = (spec.screenUnit * depth) / CAMERA.focal;
-  const bodyHeight = (spec.screenHeight * depth) / CAMERA.focal;
-  const step = unitWidth * 1.03;
-  const start = -((spec.count - 1) / 2) * step;
-
-  return Array.from({ length: spec.count }, (_, index) => {
-    const shift = start + index * step;
-    return {
-      key: spec.key + '-' + index,
-      kind: spec.kind ?? 'cabinet',
-      tone: spec.tone,
-      x: centerX + shift * cos,
-      z: spec.z + shift * sin,
-      w: unitWidth,
-      h: bodyHeight,
-      d: spec.depth,
-      y0: spec.y0 ?? 0,
-      yaw,
-    };
-  });
-};
-
-const WALL_Z = 24.4;
-
-const GROUPS: GroupSpec[] = [
-  { key: 'north-left', tone: 'white', z: 22.8, screenCenter: 268, screenUnit: 46, screenHeight: 86, count: 4, depth: 1.15 },
-  { key: 'north-mid', tone: 'white', z: 22.8, screenCenter: 735, screenUnit: 47, screenHeight: 90, count: 5, depth: 1.15 },
-  { key: 'north-right', tone: 'white', z: 22.8, screenCenter: 1175, screenUnit: 46, screenHeight: 84, count: 4, depth: 1.15 },
-  { key: 'row-yellow', tone: 'white', z: 19.3, screenCenter: 356, screenUnit: 50, screenHeight: 106, count: 4, depth: 1.15 },
-  { key: 'row-right-mid', tone: 'white', z: 19.1, screenCenter: 1110, screenUnit: 49, screenHeight: 94, count: 2, depth: 1.15 },
-  { key: 'unit-front-a', tone: 'white', kind: 'unit', z: 16.2, screenCenter: 472, screenUnit: 92, screenHeight: 112, count: 1, depth: 1.2, yawDeg: 4 },
-  { key: 'unit-lag', tone: 'white', kind: 'unit', z: 15.5, screenCenter: 705, screenUnit: 100, screenHeight: 118, count: 1, depth: 1.24, yawDeg: 0 },
-  { key: 'unit-front-b', tone: 'white', kind: 'unit', z: 16.1, screenCenter: 938, screenUnit: 92, screenHeight: 112, count: 1, depth: 1.2, yawDeg: -3 },
-  { key: 'unit-front-c', tone: 'white', kind: 'unit', z: 16.8, screenCenter: 1138, screenUnit: 86, screenHeight: 104, count: 1, depth: 1.16, yawDeg: -5 },
+  // 第 3 波：最远后排（最后向后落定，横向错半格形成清晰层次）
+  {
+    key: 'glacier-2-0',
+    ix: -6.6,
+    iz: 8.2,
+    targetHeight: 2.65,
+    sizeScale: 0.92,
+    waveIndex: 2,
+    colIndex: 0,
+    seed: 26.9,
+    modelUrl: '/pillars/pillar-7.glb',
+    pieceKind: 'bishop',
+    fxYRatio: 0.86,
+    fxOffsetX: 0.02,
+  },
+  {
+    key: 'glacier-2-1',
+    ix: -3.5,
+    iz: 8.2,
+    targetHeight: 2.75,
+    sizeScale: 0.92,
+    waveIndex: 2,
+    colIndex: 1,
+    seed: 31.3,
+    modelUrl: '/pillars/pillar-8.glb',
+    pieceKind: 'rook',
+    fxYRatio: 0.88,
+  },
+  {
+    key: 'glacier-2-2',
+    ix: -0.4,
+    iz: 8.2,
+    targetHeight: 2.65,
+    sizeScale: 0.92,
+    waveIndex: 2,
+    colIndex: 2,
+    seed: 35.7,
+    modelUrl: '/pillars/pillar-9.glb',
+    pieceKind: 'knight',
+    fxYRatio: 0.78,
+  },
 ];
 
-const BOXES: BoxModel[] = GROUPS.flatMap(buildGroup);
-const SORTED_BOXES = [...BOXES].sort((left, right) => right.z - left.z);
+interface ResolvedChessCell extends ChessPieceSpec {
+  finalX: number;
+  finalZ: number;
+  finalSize: number;
+  trajectory: BakedDropTrajectory;
+}
 
-const cross2D = (o: Point, a: Point, b: Point) =>
-  (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-
-const buildBoxHull = (box: BoxModel): Point[] => {
-  const yaw = box.yaw ?? 0;
-  const cos = Math.cos(yaw);
-  const sin = Math.sin(yaw);
-  const base = box.y0 ?? 0;
-  const pts: Point[] = [];
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      for (const y of [base, base + box.h]) {
-        const lx = (sx * box.w) / 2;
-        const lz = (sz * box.d) / 2;
-        pts.push(CAMERA.project(box.x + lx * cos - lz * sin, y, box.z + lx * sin + lz * cos));
-      }
-    }
-  }
-  const s = [...pts].sort((a, b) => (a.x === b.x ? a.y - b.y : a.x - b.x));
-  const half = (arr: Point[]) => {
-    const st: Point[] = [];
-    for (const p of arr) {
-      while (st.length >= 2 && cross2D(st[st.length - 2], st[st.length - 1], p) <= 0) st.pop();
-      st.push(p);
-    }
-    st.pop();
-    return st;
+const PILLAR_CELLS: ResolvedChessCell[] = RAW_CHESS_SPECS.map((spec) => {
+  const finalX = (spec.ix + 0.5) * TILE;
+  const finalZ = 8 + (spec.iz + 0.5) * TILE;
+  const finalSize = TILE * 0.98 * (spec.sizeScale ?? 1);
+  const trajectory = bakeChessDropTrajectory({
+    finalX,
+    finalZ,
+    size: finalSize,
+    height: spec.targetHeight,
+    waveIndex: spec.waveIndex,
+    colIndex: spec.colIndex,
+    seed: spec.seed,
+  });
+  return {
+    ...spec,
+    finalX,
+    finalZ,
+    finalSize,
+    trajectory,
   };
-  return [...half(s), ...half([...s].reverse())];
-};
+});
 
-const pointInHull = (pt: Point, hull: Point[]) => {
-  for (let i = 0; i < hull.length; i++) {
-    if (cross2D(hull[i], hull[(i + 1) % hull.length], pt) < -1.0) return false;
-  }
-  return true;
-};
+/** 全部 9 枚棋子完成物理散落并稳稳静止的总时长（秒） */
+const PIECE_SETTLE_SEC = Math.max(
+  ...PILLAR_CELLS.map((c) => c.trajectory.delaySec + c.trajectory.durationSec),
+);
 
-const HIT_BOXES = [...SORTED_BOXES]
-  .reverse()
-  .map((box) => ({ key: box.key, hull: buildBoxHull(box) }));
+const TILE_FLIP_DUR_SEC = 0.56;
+/** 全视野最远地板砖翻面完成的最晚时刻估算，确保入场 rAF 完整驱动全屏翻面 */
+const BOARD_SETTLE_SEC =
+  Math.max(...PILLAR_CELLS.map((c) => c.trajectory.firstImpactSec)) + 1.05 + TILE_FLIP_DUR_SEC;
 
-const LAG_BOX = BOXES.find((box) => box.key === 'unit-lag-0') ?? BOXES[0];
+const TOTAL_INTRO_SEC = Math.max(PIECE_SETTLE_SEC, BOARD_SETTLE_SEC);
 
-const TILE = 1.6;
 const FLOOR_LINES_X = Array.from({ length: 21 }, (_, index) => (index - 10) * TILE);
 const FLOOR_LINES_Z = Array.from({ length: 11 }, (_, index) => 8 + index * TILE);
 
-interface FloorWaveTile {
-  key: string;
-  x0: number;
-  x1: number;
-  z0: number;
-  z1: number;
-  /** 从左上（远左）到右下（近右）的参差波浪起点进度 [0..0.68] */
-  startAt: number;
-  /** 每块地板略微参差的波峰高度 */
-  crestAmp: number;
-  /** 交替微弱明暗色差，增强正方形地板立体层次 */
-  alt: 0 | 1;
+export const CHESS_PIECE_COUNT = PILLAR_CELLS.length;
+
+export const CHESS_MODEL_URLS = PILLAR_CELLS.map((c) => c.modelUrl);
+
+export const CHESS_PIECE_LABELS = [
+  '白玉王后 · Queen',
+  '鎏金国王 · King',
+  '跃影骑士 · Knight',
+  '冰晶士兵 · Pawn',
+  '翡翠城堡 · Rook',
+  '光棱主教 · Bishop',
+  '圣殿石塔 · Citadel',
+  '冠冕卫士 · Sovereign',
+  '皇庭权冠 · Crown',
+];
+
+export interface KnowledgeHallProps {
+  label?: string;
+  /** 是否进入棋子轮播模式（地板与周围棋子消失，主角棋子人手拿起靠近屏幕） */
+  carouselActive?: boolean;
+  /** 当前轮播聚焦的棋子索引 (0..8) */
+  focusedPieceIndex?: number;
+  /** 轮播切换计数（>0 表示轮播内部切换棋子，0 表示首次从地板拿起） */
+  carouselSwapCount?: number;
 }
 
-const buildFloorWaveTiles = (): FloorWaveTile[] => {
-  const tiles: FloorWaveTile[] = [];
-  const minIx = -11;
-  const maxIx = 11;
-  const minIz = -1;
-  const maxIz = 9; // z from 6.4 up to 24.0
-  const spanX = maxIx - minIx;
-  const spanZ = maxIz - minIz;
-
-  // 按远到近 (iz 降序) 排布，保证 SVG 画家算法前景压背景不穿插
-  for (let iz = maxIz; iz >= minIz; iz -= 1) {
-    for (let ix = minIx; ix <= maxIx; ix += 1) {
-      const x0 = ix * TILE;
-      const x1 = (ix + 1) * TILE;
-      const z0 = 8 + iz * TILE;
-      const z1 = Math.min(WALL_Z, z0 + TILE);
-      // 左上角 = 低 ix + 高 iz；右下角 = 高 ix + 低 iz
-      const diag = ((ix - minIx) / spanX + (maxIz - iz) / spanZ) * 0.5;
-      const hash = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453;
-      const frac = hash - Math.floor(hash);
-      const jitter = (frac - 0.5) * 0.13;
-      const startAt = clamp(diag * 0.54 + jitter + 0.02, 0, 0.6);
-      const crestAmp = 0.95 + frac * 0.95;
-      tiles.push({
-        key: `ft-${ix}-${iz}`,
-        x0,
-        x1,
-        z0,
-        z1,
-        startAt,
-        crestAmp,
-        alt: (((ix + iz) & 1) as 0 | 1),
-      });
-    }
-  }
-  return tiles;
-};
-
-const FLOOR_WAVE_TILES = buildFloorWaveTiles();
-
-const footprint = (
-  box: BoxModel,
-  cam: Camera3D,
-  expand: number,
-  shiftX = 0,
-  shiftZ = 0,
-) => {
-  const yaw = box.yaw ?? 0;
-  const cos = Math.cos(yaw);
-  const sin = Math.sin(yaw);
-  const base = box.y0 ?? 0;
-  const at = (sx: number, sz: number) => {
-    const lx = (sx * box.w * expand) / 2;
-    const lz = (sz * box.d * expand) / 2;
-    return cam.project(
-      box.x + shiftX + lx * cos - lz * sin,
-      base,
-      box.z + shiftZ + lx * sin + lz * cos,
-    );
-  };
-  const quad = [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)];
-  return quad
-    .map((point) => point.x.toFixed(1) + ',' + point.y.toFixed(1))
-    .join(' ');
-};
-
-const estimateLabelWidth = (text: string) => {
-  let width = 0;
-  for (const char of text) {
-    width += /[\u3000-\u9fff\uff00-\uffef]/.test(char) ? 13.4 : 7.2;
-  }
-  return Math.min(320, Math.max(108, width + 38));
-};
-
-const ptsStr = (pts: Point[]) =>
-  pts.map((p) => p.x.toFixed(1) + ',' + p.y.toFixed(1)).join(' ');
-
-export function KnowledgeHall({ label }: { label: string }) {
+export function KnowledgeHall({
+  carouselActive = false,
+  focusedPieceIndex = 0,
+  carouselSwapCount = 0,
+}: KnowledgeHallProps) {
   const uid = useId().replace(/:/g, '');
+  const isDark = useIsDarkTheme();
   const hallRef = useRef<HTMLDivElement | null>(null);
-  const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const engineRef = useRef<GlacierWebGLEngine | null>(null);
 
   const reducedMotion =
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const [introProgress, setIntroProgress] = useState<number>(() =>
-    reducedMotion ? 1 : 0,
+  const [elapsedSec, setElapsedSec] = useState<number>(() =>
+    reducedMotion ? TOTAL_INTRO_SEC : 0,
   );
 
-  // 入场镜头俯冲围绕 + 正方形地板左上至右下参差波浪加载，并同步桥接状态给蜜蜂第三视角跟随
+  // 棋子轮播「人手拿起 → 靠近屏幕展示 → 人手放下」实时物理状态
+  const [carouselFrame, setCarouselFrame] = useState<{
+    phase: 'idle' | 'active' | 'putdown';
+    pieceIdx: number;
+    bgVis: number;
+    pose: HandInspectPose | null;
+  }>({
+    phase: 'idle',
+    pieceIdx: -1,
+    bgVis: 1,
+    pose: null,
+  });
+
+  const carouselStateRef = useRef<{
+    phase: 'idle' | 'active' | 'putdown';
+    pieceIdx: number;
+    startedAt: number;
+    fromSwap: boolean;
+    bgVis: number;
+    lastPose: HandInspectPose | null;
+    putdownStart: HandInspectPose | null;
+  }>({
+    phase: 'idle',
+    pieceIdx: -1,
+    startedAt: 0,
+    fromSwap: false,
+    bgVis: 1,
+    lastPose: null,
+    putdownStart: null,
+  });
+
+  // 响应 carouselActive / focusedPieceIndex / carouselSwapCount 切换
+  useEffect(() => {
+    const st = carouselStateRef.current;
+    const now = performance.now();
+    if (carouselActive) {
+      const safeIdx = ((focusedPieceIndex % PILLAR_CELLS.length) + PILLAR_CELLS.length) % PILLAR_CELLS.length;
+      const isSwap = st.phase === 'active' && carouselSwapCount > 0;
+      st.phase = 'active';
+      st.pieceIdx = safeIdx;
+      st.startedAt = now;
+      st.fromSwap = isSwap;
+    } else if (st.phase === 'active') {
+      st.phase = 'putdown';
+      st.startedAt = now;
+      const cell = PILLAR_CELLS[st.pieceIdx] ?? PILLAR_CELLS[0];
+      st.putdownStart =
+        st.lastPose ??
+        sampleHandPickupPose(cell.finalX, cell.finalZ, 1.2, false);
+    }
+  }, [carouselActive, focusedPieceIndex, carouselSwapCount]);
+
+  // 驱动棋子拿起 / 悬浮展示 / 放下的 60fps 物理动画循环
+  useEffect(() => {
+    if (!carouselActive && carouselStateRef.current.phase === 'idle') {
+      return;
+    }
+    let rafId = 0;
+    let lastNow = performance.now();
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) * 0.001));
+      lastNow = now;
+      const st = carouselStateRef.current;
+
+      if (st.phase === 'active') {
+        const cell = PILLAR_CELLS[st.pieceIdx] ?? PILLAR_CELLS[0];
+        const t = (now - st.startedAt) * 0.001;
+        const pose = sampleHandPickupPose(cell.finalX, cell.finalZ, t, st.fromSwap);
+        st.lastPose = pose;
+        st.bgVis = Math.max(0, st.bgVis - dt / 0.42);
+        setCarouselFrame({
+          phase: 'active',
+          pieceIdx: st.pieceIdx,
+          bgVis: st.bgVis,
+          pose,
+        });
+        rafId = window.requestAnimationFrame(tick);
+      } else if (st.phase === 'putdown') {
+        const cell = PILLAR_CELLS[st.pieceIdx] ?? PILLAR_CELLS[0];
+        const t = (now - st.startedAt) * 0.001;
+        const startPose =
+          st.putdownStart ??
+          sampleHandPickupPose(cell.finalX, cell.finalZ, 1.2, false);
+        const { pose, done } = sampleHandPutdownPose(
+          cell.finalX,
+          cell.finalZ,
+          t,
+          startPose,
+        );
+        st.lastPose = pose;
+        st.bgVis = Math.min(1, st.bgVis + dt / 0.48);
+        if (done && st.bgVis >= 0.995) {
+          st.phase = 'idle';
+          st.pieceIdx = -1;
+          st.bgVis = 1;
+          st.lastPose = null;
+          st.putdownStart = null;
+          setCarouselFrame({
+            phase: 'idle',
+            pieceIdx: -1,
+            bgVis: 1,
+            pose: null,
+          });
+          return;
+        }
+        setCarouselFrame({
+          phase: 'putdown',
+          pieceIdx: st.pieceIdx,
+          bgVis: st.bgVis,
+          pose,
+        });
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [carouselActive, focusedPieceIndex, carouselSwapCount]);
+
+  // 入场刚体物理散落驱动：前排 → 中排 → 后排依次抛落、弹跳、滑行与重底阻尼回正
   useEffect(() => {
     if (reducedMotion) {
-      window.__ksIntroBridge = { active: false, progress: 1, yawDelta: 0, diveSpeed: 0 };
-      setIntroProgress(1);
+      setElapsedSec(TOTAL_INTRO_SEC);
       return;
     }
 
@@ -324,128 +430,194 @@ export function KnowledgeHall({ label }: { label: string }) {
     let rafId = 0;
 
     const step = (now: number) => {
-      const p = clamp((now - startedAt) / INTRO_DURATION_MS, 0, 1);
-      const { yawDelta, diveSpeed } = buildIntroCamera(p);
-      window.__ksIntroBridge = {
-        active: p < 1,
-        progress: p,
-        yawDelta,
-        diveSpeed,
-      };
-      setIntroProgress(p);
-      if (p < 1) {
-        rafId = window.requestAnimationFrame(step);
+      const t = Math.max(0, (now - startedAt - INTRO_START_DELAY_MS) * 0.001);
+      if (t >= TOTAL_INTRO_SEC) {
+        setElapsedSec(TOTAL_INTRO_SEC);
+        return;
       }
+      setElapsedSec(t);
+      rafId = window.requestAnimationFrame(step);
     };
 
-    window.__ksIntroBridge = {
-      active: true,
-      progress: 0,
-      yawDelta: deg(-54),
-      diveSpeed: 0.4,
-    };
     rafId = window.requestAnimationFrame(step);
-
     return () => {
       window.cancelAnimationFrame(rafId);
-      window.__ksIntroBridge = { active: false, progress: 1, yawDelta: 0, diveSpeed: 0 };
     };
   }, [reducedMotion]);
 
+  // 初始化 Three.js WebGL 渲染引擎（9 枚国际象棋雕塑 + 实时 3D 刚体旋转 + Hover 水晶晕染）
   useEffect(() => {
-    const onPointerMove = (e: PointerEvent) => {
-      const host = hallRef.current;
-      if (!host) return;
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        target.closest('.ks-header, .ks-cards, .ks-kb, .ks-empty, button, input, a, [role="dialog"]')
-      ) {
-        setHoveredKey((prev) => (prev === null ? prev : null));
-        return;
-      }
-      const rect = host.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const scale = Math.max(rect.width / VIEW_W, rect.height / VIEW_H);
-      const offX = (rect.width - VIEW_W * scale) * 0.5;
-      const offY = (rect.height - VIEW_H * scale) * 0.5;
-      const svgPt: Point = {
-        x: (e.clientX - rect.left - offX) / scale,
-        y: (e.clientY - rect.top - offY) / scale,
-      };
-      let hit: string | null = null;
-      for (let i = 0; i < HIT_BOXES.length; i++) {
-        if (pointInHull(svgPt, HIT_BOXES[i].hull)) {
-          hit = HIT_BOXES[i].key;
-          break;
-        }
-      }
-      setHoveredKey((prev) => (prev === hit ? prev : hit));
-    };
-    const onPointerLeave = () => {
-      setHoveredKey((prev) => (prev === null ? prev : null));
-    };
-    window.addEventListener('pointermove', onPointerMove, { passive: true });
-    document.addEventListener('pointerleave', onPointerLeave);
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const engine = new GlacierWebGLEngine(
+      canvas,
+      PILLAR_CELLS.map((c) => ({
+        seed: c.seed,
+        targetHeight: c.targetHeight,
+        modelUrl: c.modelUrl,
+        crownTheme: c.crownTheme,
+        crownStartY: c.crownStartY,
+        crownEndY: c.crownEndY,
+        dropTrigger: {
+          x: c.finalX,
+          z: c.finalZ,
+          impactSec: c.trajectory.firstImpactSec,
+        },
+      })),
+    );
+    engineRef.current = engine;
     return () => {
-      window.removeEventListener('pointermove', onPointerMove);
-      document.removeEventListener('pointerleave', onPointerLeave);
+      engine.dispose();
+      engineRef.current = null;
     };
   }, []);
 
-  const activeCamera = useMemo(
-    () => buildIntroCamera(introProgress).cam,
-    [introProgress],
+  // 按当前帧物理时间采样 9 枚棋子的 3D 位置、欧拉旋转、触地冲击与透明度（轮播聚焦态自动接管）
+  const pillarStates = useMemo<PillarFrameState[]>(
+    () =>
+      PILLAR_CELLS.map((cell, idx) => {
+        const dropPose = sampleChessDropPose(cell.trajectory, elapsedSec);
+
+        if (carouselFrame.phase !== 'idle') {
+          if (idx === carouselFrame.pieceIdx && carouselFrame.pose) {
+            const hp = carouselFrame.pose;
+            return {
+              cx: hp.x,
+              cz: hp.z,
+              size: cell.finalSize * hp.scaleBoost,
+              baseY: hp.y,
+              height: cell.targetHeight * hp.scaleBoost,
+              opacity: 1,
+              carveProgress: 1,
+              rotX: hp.rotX,
+              rotY: hp.rotY,
+              rotZ: hp.rotZ,
+              impactFlash: hp.impactFlash,
+            };
+          }
+          // 周围其余 8 枚棋子随地板一起优雅淡出消失
+          const fade = carouselFrame.bgVis;
+          return {
+            cx: dropPose.x,
+            cz: dropPose.z + (1 - fade) * 1.1,
+            size: cell.finalSize,
+            baseY: dropPose.y - (1 - fade) * 0.45,
+            height: cell.targetHeight,
+            opacity: dropPose.opacity * fade,
+            carveProgress: 1,
+            rotX: dropPose.rotX,
+            rotY: dropPose.rotY,
+            rotZ: dropPose.rotZ,
+            impactFlash: 0,
+          };
+        }
+
+        return {
+          cx: dropPose.x,
+          cz: dropPose.z,
+          size: cell.finalSize,
+          baseY: dropPose.y,
+          height: cell.targetHeight,
+          opacity: dropPose.opacity,
+          carveProgress: 1,
+          rotX: dropPose.rotX,
+          rotY: dropPose.rotY,
+          rotZ: dropPose.rotZ,
+          impactFlash: dropPose.impactFlash,
+        };
+      }),
+    [carouselFrame, elapsedSec],
   );
-  const isIntro = introProgress < 1;
-  const wallBase = activeCamera.project(0, 0, WALL_Z).y;
-  let wallYLeft = wallBase;
-  let wallYRight = wallBase;
-  if (isIntro) {
-    const wL = activeCamera.project(-30, 0, WALL_Z);
-    const wR = activeCamera.project(30, 0, WALL_Z);
-    const dx = wR.x - wL.x;
-    if (Math.abs(dx) > 1) {
-      const slope = (wR.y - wL.y) / dx;
-      const yAt0 = wL.y + slope * (0 - wL.x);
-      const yAtW = wL.y + slope * (VIEW_W - wL.x);
-      const wallBlend = 1 - smoothstep(0.75, 1.0, introProgress);
-      wallYLeft = wallBase + (yAt0 - wallBase) * wallBlend;
-      wallYRight = wallBase + (yAtW - wallBase) * wallBlend;
+
+  // 轮播模式下自动点亮当前主角棋子的双色水晶晕染，退出轮播时恢复由鼠标悬停控制
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    if (carouselFrame.phase === 'active' && carouselFrame.pieceIdx >= 0) {
+      engine.setHoveredIndex(carouselFrame.pieceIdx);
+    } else if (carouselFrame.phase === 'idle') {
+      engine.setHoveredIndex(-1);
     }
-  }
-  const floorClipPts = `0,${wallYLeft.toFixed(1)} ${VIEW_W},${wallYRight.toFixed(1)} ${VIEW_W},${VIEW_H + 2000} 0,${VIEW_H + 2000}`;
-  const wallPolyPts = `0,-2000 ${VIEW_W},-2000 ${VIEW_W},${(wallYRight + 1).toFixed(1)} 0,${(wallYLeft + 1).toFixed(1)}`;
-  const hazePolyPts = `0,${wallYLeft.toFixed(1)} ${VIEW_W},${wallYRight.toFixed(1)} ${VIEW_W},${(wallYRight + 22).toFixed(1)} 0,${(wallYLeft + 22).toFixed(1)}`;
-  const gridOpacity = isIntro ? smoothstep(0.68, 1.0, introProgress) : 1;
+  }, [carouselFrame.phase, carouselFrame.pieceIdx]);
+
+  const chessFxAnchors = useMemo<ChessFxAnchor[]>(
+    () =>
+      PILLAR_CELLS.map((cell, idx) => {
+        const st = pillarStates[idx];
+        const pose = sampleChessDropPose(cell.trajectory, elapsedSec);
+        return {
+          key: cell.key,
+          kind: cell.pieceKind,
+          wx: st.cx + (cell.fxOffsetX ?? 0) * st.size,
+          wy: st.baseY + st.height * cell.fxYRatio,
+          wz: st.cz + (cell.fxOffsetZ ?? 0) * st.size,
+          baseX: st.cx,
+          baseY: st.baseY,
+          baseZ: st.cz,
+          pillarSize: st.size,
+          pillarHeight: st.height,
+          // 物理完全落定且非轮播过渡期才允许 Hover 触发手绘特效
+          carveProgress: pose.settled && carouselFrame.phase === 'idle' ? 1 : 0,
+          opacity: st.opacity,
+          phase: idx * 0.73,
+        };
+      }),
+    [carouselFrame.phase, elapsedSec, pillarStates],
+  );
+
+  const handleHoverKeyChange = useCallback(
+    (hoveredKey: string | null) => {
+      if (carouselFrame.phase !== 'idle') return;
+      const engine = engineRef.current;
+      if (!engine) return;
+      const idx = hoveredKey
+        ? PILLAR_CELLS.findIndex((c) => c.key === hoveredKey)
+        : -1;
+      engine.setHoveredIndex(idx);
+    },
+    [carouselFrame.phase],
+  );
+
+  // 每帧同步 9 枚棋子的刚体姿态与地板透明度到 WebGL
+  useEffect(() => {
+    const host = hallRef.current;
+    if (!host) return;
+
+    const renderFrame = () => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      const rect = host.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+
+      engine.setIntroElapsed(elapsedSec);
+      engine.setFloorOpacity(carouselFrame.bgVis);
+      engine.render(rect.width, rect.height, VIEW_W, VIEW_H, CAMERA, pillarStates, isDark);
+    };
+
+    renderFrame();
+    const ro = new ResizeObserver(renderFrame);
+    ro.observe(host);
+    return () => ro.disconnect();
+  }, [carouselFrame.bgVis, elapsedSec, isDark, pillarStates]);
+
+  // 背景墙面与地平线投影
+  const wallBase = CAMERA.project(0, 0, WALL_Z).y;
+  const floorClipPts = `0,${wallBase.toFixed(1)} ${VIEW_W},${wallBase.toFixed(1)} ${VIEW_W},${VIEW_H + 2000} 0,${VIEW_H + 2000}`;
+  const wallPolyPts = `0,-2000 ${VIEW_W},-2000 ${VIEW_W},${(wallBase + 1).toFixed(1)} 0,${(wallBase + 1).toFixed(1)}`;
+  const hazePolyPts = `0,${wallBase.toFixed(1)} ${VIEW_W},${wallBase.toFixed(1)} ${VIEW_W},${(wallBase + 22).toFixed(1)} 0,${(wallBase + 22).toFixed(1)}`;
 
   const ids = {
     wall: 'ks-wall-' + uid,
     floor: 'ks-floor-grad-' + uid,
     floorGlow: 'ks-floor-glow-' + uid,
     haze: 'ks-haze-' + uid,
-    shade: 'ks-shade-' + uid,
-    topShade: 'ks-top-shade-' + uid,
-    sideShade: 'ks-side-shade-' + uid,
-    blur: 'ks-blur-' + uid,
-    blurSoft: 'ks-blur-soft-' + uid,
-    tagShadow: 'ks-tag-shadow-' + uid,
     clip: 'ks-floor-clip-' + uid,
     vignette: 'ks-vignette-' + uid,
   };
-  const shades = { face: ids.shade, top: ids.topShade, side: ids.sideShade };
-
-  const labelWidth = estimateLabelWidth(label);
-  const lagTop = activeCamera.project(
-    LAG_BOX.x,
-    (LAG_BOX.y0 ?? 0) + LAG_BOX.h,
-    LAG_BOX.z,
-  );
-  const labelX = lagTop.x;
-  const labelY = lagTop.y - 48;
 
   return (
     <div className="ks-hall" ref={hallRef} role="presentation">
+      {/* 底层 SVG：展厅墙面与地板透视网格 */}
       <svg
         className="ks-hall__svg ks-scene"
         viewBox={'0 0 ' + VIEW_W + ' ' + VIEW_H}
@@ -472,20 +644,6 @@ export function KnowledgeHall({ label }: { label: string }) {
             <stop offset="0%" stopColor="var(--ks-hall-haze)" stopOpacity="0.85" />
             <stop offset="100%" stopColor="var(--ks-hall-haze)" stopOpacity="0" />
           </linearGradient>
-          <linearGradient id={ids.shade} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.24" />
-            <stop offset="32%" stopColor="#ffffff" stopOpacity="0.02" />
-            <stop offset="100%" stopColor="#000000" stopOpacity="0.11" />
-          </linearGradient>
-          <linearGradient id={ids.topShade} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.34" />
-            <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
-          </linearGradient>
-          <linearGradient id={ids.sideShade} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.12" />
-            <stop offset="48%" stopColor="#000000" stopOpacity="0.02" />
-            <stop offset="100%" stopColor="#000000" stopOpacity="0.24" />
-          </linearGradient>
           <radialGradient id={ids.vignette} cx="50%" cy="42%" r="82%">
             <stop offset="58%" stopColor="#000000" stopOpacity="0" />
             <stop offset="100%" stopColor="var(--ks-hall-vignette)" stopOpacity="0.18" />
@@ -493,15 +651,6 @@ export function KnowledgeHall({ label }: { label: string }) {
           <clipPath id={ids.clip}>
             <polygon points={floorClipPts} />
           </clipPath>
-          <filter id={ids.blur} x="-70%" y="-220%" width="240%" height="540%">
-            <feGaussianBlur stdDeviation="8" />
-          </filter>
-          <filter id={ids.blurSoft} x="-70%" y="-260%" width="240%" height="620%">
-            <feGaussianBlur stdDeviation="2.4" />
-          </filter>
-          <filter id={ids.tagShadow} x="-25%" y="-40%" width="150%" height="220%">
-            <feDropShadow dx="0" dy="6" stdDeviation="6" floodColor="var(--ks-tag-shadow)" floodOpacity="0.55" />
-          </filter>
         </defs>
 
         <rect x="0" y="0" width={VIEW_W} height={VIEW_H} fill={'url(#' + ids.floor + ')'} />
@@ -514,101 +663,16 @@ export function KnowledgeHall({ label }: { label: string }) {
           fill={'url(#' + ids.floorGlow + ')'}
         />
 
-        {/* 入场阶段：正方形地板从左上到右下大幅参差波浪起伏加载 */}
-        {isIntro ? (
-          <g clipPath={'url(#' + ids.clip + ')'}>
-            {FLOOR_WAVE_TILES.map((tile) => {
-              const localU = clamp((introProgress - tile.startAt) / 0.38, 0, 1);
-              if (localU <= 0.005) return null;
-              // 先从较深地底大幅升起并带强烈参差波峰过冲，再平滑落平到 y=0
-              const rise = easeOutQuart(localU);
-              const waveCrest = Math.sin(localU * Math.PI) * tile.crestAmp;
-              const tileY = -3.6 * (1 - rise) + waveCrest;
-              const fade = smoothstep(0, 0.26, localU);
-              const settleFade = 1 - smoothstep(0.84, 1.0, introProgress);
-              const op = fade * (0.28 + 0.72 * settleFade);
-
-              const cx = (tile.x0 + tile.x1) * 0.5;
-              const cz = (tile.z0 + tile.z1) * 0.5;
-              const tileScale = 0.72 + 0.28 * easeOutCubic(localU);
-              const tx0 = cx + (tile.x0 - cx) * tileScale;
-              const tx1 = cx + (tile.x1 - cx) * tileScale;
-              const tz0 = cz + (tile.z0 - cz) * tileScale;
-              const tz1 = cz + (tile.z1 - cz) * tileScale;
-
-              const p00 = activeCamera.project(tx0, tileY, tz0);
-              const p10 = activeCamera.project(tx1, tileY, tz0);
-              const p11 = activeCamera.project(tx1, tileY, tz1);
-              const p01 = activeCamera.project(tx0, tileY, tz1);
-
-              // 升起期间给近侧与侧面加立体厚度裙边，强化大幅波浪方块立体起伏感
-              const skirtDepth = Math.max(0, (1 - localU) * 1.35 + waveCrest * 1.05);
-              const hasSkirt = skirtDepth > 0.03;
-              const s00 = hasSkirt
-                ? activeCamera.project(tx0, tileY - skirtDepth, tz0)
-                : null;
-              const s10 = hasSkirt
-                ? activeCamera.project(tx1, tileY - skirtDepth, tz0)
-                : null;
-              const sidePts =
-                hasSkirt && s00 && s10
-                  ? cx >= 0
-                    ? [
-                        p01,
-                        p00,
-                        s00,
-                        activeCamera.project(tx0, tileY - skirtDepth, tz1),
-                      ]
-                    : [
-                        p10,
-                        p11,
-                        activeCamera.project(tx1, tileY - skirtDepth, tz1),
-                        s10,
-                      ]
-                  : null;
-
-              return (
-                <g key={tile.key} opacity={op.toFixed(3)}>
-                  {s00 && s10 ? (
-                    <polygon
-                      points={ptsStr([p00, p10, s10, s00])}
-                      fill="var(--ks-hall-line)"
-                      fillOpacity="0.46"
-                    />
-                  ) : null}
-                  {sidePts ? (
-                    <polygon
-                      points={ptsStr(sidePts)}
-                      fill="var(--ks-hall-baseboard)"
-                      fillOpacity="0.52"
-                    />
-                  ) : null}
-                  <polygon
-                    points={ptsStr([p00, p10, p11, p01])}
-                    fill={
-                      tile.alt === 0
-                        ? 'var(--ks-hall-floor)'
-                        : 'var(--ks-hall-floor-near)'
-                    }
-                    stroke="var(--ks-hall-line)"
-                    strokeWidth="1.25"
-                    strokeOpacity="0.72"
-                  />
-                </g>
-              );
-            })}
-          </g>
-        ) : null}
-
+        {/* 展厅地板透视网格（轮播模式下与全息地板一同淡隐） */}
         <g
           clipPath={'url(#' + ids.clip + ')'}
           fill="none"
           strokeLinecap="round"
-          opacity={gridOpacity}
+          opacity={carouselFrame.bgVis}
         >
           {FLOOR_LINES_Z.map((lineZ) => {
-            const left = activeCamera.project(-60, 0, lineZ);
-            const right = activeCamera.project(60, 0, lineZ);
+            const left = CAMERA.project(-60, 0, lineZ);
+            const right = CAMERA.project(60, 0, lineZ);
             return (
               <line
                 key={'floor-z-' + lineZ}
@@ -623,8 +687,8 @@ export function KnowledgeHall({ label }: { label: string }) {
             );
           })}
           {FLOOR_LINES_X.map((lineX) => {
-            const far = activeCamera.project(lineX, 0, WALL_Z);
-            const near = activeCamera.project(lineX, 0, 9.4);
+            const far = CAMERA.project(lineX, 0, WALL_Z);
+            const near = CAMERA.project(lineX, 0, 9.4);
             return (
               <line
                 key={'floor-x-' + lineX}
@@ -640,94 +704,18 @@ export function KnowledgeHall({ label }: { label: string }) {
           })}
         </g>
 
-        <polygon points={wallPolyPts} fill={'url(#' + ids.wall + ')'} />
-        <line
-          x1="0"
-          y1={wallYLeft - 0.6}
-          x2={VIEW_W}
-          y2={wallYRight - 0.6}
-          stroke="var(--ks-hall-baseboard)"
-          strokeWidth="1.6"
-          opacity="0.55"
-        />
-        <polygon
-          points={hazePolyPts}
-          fill={'url(#' + ids.haze + ')'}
-          opacity="0.92"
-        />
-
-        {SORTED_BOXES.map((spec, index) => (
-          <g key={spec.key}>
-            <g
-              className="ks-pop-shadow"
-              style={{ animationDelay: index * 54 + 'ms' }}
-            >
-              <polygon
-                points={footprint(spec, activeCamera, 1.18, 0.24, -0.14)}
-                fill="var(--ks-shadow)"
-                opacity="0.34"
-                filter={'url(#' + ids.blur + ')'}
-              />
-              <polygon
-                points={footprint(spec, activeCamera, 1.035, 0.04, -0.02)}
-                fill="var(--ks-shadow)"
-                opacity="0.58"
-                filter={'url(#' + ids.blurSoft + ')'}
-              />
-            </g>
-            <g className="ks-pop" style={{ animationDelay: index * 54 + 'ms' }}>
-              <BoxSurface
-                box={hoveredKey === spec.key ? { ...spec, tone: 'yellow' } : spec}
-                camera={activeCamera}
-                shades={shades}
-              />
-            </g>
-          </g>
-        ))}
-
-        <g
-          className="ks-hall-tag"
-          filter={'url(#' + ids.tagShadow + ')'}
-          opacity={isIntro ? smoothstep(0.65, 0.98, introProgress) : 1}
-        >
-          <rect
-            x={labelX - labelWidth / 2}
-            y={labelY}
-            width={labelWidth}
-            height="33"
-            rx="11.5"
-            fill="var(--ks-tag-bg)"
-            stroke="var(--ks-tag-border)"
-            strokeWidth="1"
+        <g>
+          <polygon points={wallPolyPts} fill={'url(#' + ids.wall + ')'} />
+          <line
+            x1="0"
+            y1={wallBase - 0.6}
+            x2={VIEW_W}
+            y2={wallBase - 0.6}
+            stroke="var(--ks-hall-baseboard)"
+            strokeWidth="1.6"
+            opacity="0.55"
           />
-          <path
-            d={
-              'M' +
-              (labelX - 6) +
-              ' ' +
-              (labelY + 32) +
-              ' L' +
-              labelX +
-              ' ' +
-              (labelY + 40) +
-              ' L' +
-              (labelX + 6) +
-              ' ' +
-              (labelY + 32) +
-              ' Z'
-            }
-            fill="var(--ks-tag-bg)"
-          />
-          <text
-            x={labelX}
-            y={labelY + 21.5}
-            textAnchor="middle"
-            fontSize="13"
-            fontWeight="600"
-            fill="var(--ks-tag-text)"
-          >
-            {label}
-          </text>
+          <polygon points={hazePolyPts} fill={'url(#' + ids.haze + ')'} opacity="0.92" />
         </g>
 
         <rect
@@ -740,15 +728,29 @@ export function KnowledgeHall({ label }: { label: string }) {
         />
       </svg>
 
-      {!isIntro ? (
-        <FloorPetals
-          camera={CAMERA}
-          viewW={VIEW_W}
-          viewH={VIEW_H}
-          wallZ={WALL_Z}
-          obstacles={BOXES}
-        />
-      ) : null}
+      {/* 中层高清 Canvas：9 枚 3D 国际象棋雕塑刚体物理散落与 Hover 水晶晕染 */}
+      <canvas
+        ref={canvasRef}
+        aria-hidden="true"
+        style={{
+          position: 'absolute',
+          inset: 0,
+          width: '100%',
+          height: '100%',
+          pointerEvents: 'none',
+          zIndex: 1,
+        }}
+      />
+
+      {/* 上层 2D 矢量手绘赛璐璐特效：9 枚棋子 Hover 动效 */}
+      <ChessFxOverlay
+        camera={CAMERA}
+        viewW={VIEW_W}
+        viewH={VIEW_H}
+        anchors={chessFxAnchors}
+        isDark={isDark}
+        onHoverKeyChange={handleHoverKeyChange}
+      />
     </div>
   );
 }

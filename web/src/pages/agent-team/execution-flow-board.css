@@ -1,0 +1,783 @@
+/*
+ * 右侧从上到下依次执行的流程看板（ExecutionFlowBoard）。
+ *
+ * 每位队员一张大卡片，沿左侧纵向时间轴按执行顺序排列；
+ * 卡片内部/下方依次展开 5 个阶段的可视化：
+ * 动作（Action）→ 思考决策（Thought）→ 列清单（Checklist）→ 列证据（Evidence）→ 置信程度（Confidence）。
+ * 全程使用主题语义色变量，兼容亮色与暗色主题，并遵守 prefers-reduced-motion。
+ */
+
+.ef-board {
+  position: absolute;
+  right: 0;
+  top: 4px;
+  bottom: 8px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  width: 320px;
+  max-width: calc(100% - 280px);
+  border-radius: 20px;
+  border: 1px solid color-mix(in srgb, rgb(var(--text-primary)) 10%, transparent);
+  background: color-mix(in srgb, var(--bg-base) 86%, transparent);
+  box-shadow: 0 18px 44px -26px rgb(0 0 0 / 0.48);
+  backdrop-filter: blur(14px);
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+@media (max-width: 1280px) {
+  .ef-board {
+    width: 286px;
+  }
+}
+
+.ef-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 14px;
+  border-bottom: 1px solid color-mix(in srgb, rgb(var(--text-primary)) 9%, transparent);
+  background: color-mix(in srgb, var(--bg-component) 72%, transparent);
+}
+
+.ef-header-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.ef-header-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: rgb(var(--text-disabled));
+}
+
+.ef-header-dot[data-running='true'] {
+  background: rgb(var(--accent-primary));
+  box-shadow: 0 0 0 4px color-mix(in srgb, rgb(var(--accent-primary)) 22%, transparent);
+  animation: ef-dot-pulse 1.5s ease-in-out infinite;
+}
+
+.ef-header-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: rgb(var(--text-primary));
+  white-space: nowrap;
+}
+
+.ef-header-mode {
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, rgb(var(--text-primary)) 11%, transparent);
+  background: color-mix(in srgb, rgb(var(--text-primary)) 5%, transparent);
+  font-size: 10.5px;
+  color: rgb(var(--text-secondary));
+  white-space: nowrap;
+}
+
+.ef-header-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ef-header-count {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--text-secondary));
+  white-space: nowrap;
+}
+
+.ef-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgb(var(--text-secondary));
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+.ef-dismiss:hover {
+  background: color-mix(in srgb, rgb(var(--text-primary)) 8%, transparent);
+  color: rgb(var(--text-primary));
+}
+
+.ef-waiting {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, rgb(var(--accent-primary)) 40%, transparent);
+  background: color-mix(in srgb, rgb(var(--accent-primary)) 7%, var(--bg-component));
+  animation: ef-card-enter 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ef-waiting-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: rgb(var(--text-primary));
+}
+
+.ef-waiting-query {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: rgb(var(--text-secondary));
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ef-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 12px 16px 10px;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, rgb(var(--text-secondary)) 28%, transparent) transparent;
+}
+
+.ef-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.ef-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, rgb(var(--text-secondary)) 28%, transparent);
+}
+
+.ef-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ── 时间轴节点行 ─────────────────────────────────────────── */
+.ef-row {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: 9px;
+  animation: ef-card-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--i, 0) * 65ms);
+}
+
+.ef-rail {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 22px;
+  flex-shrink: 0;
+  padding-top: 14px;
+}
+
+.ef-node {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1.5px solid color-mix(in srgb, rgb(var(--text-secondary)) 35%, transparent);
+  background: var(--bg-base);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--text-secondary));
+  transition:
+    border-color 220ms ease,
+    background-color 220ms ease,
+    color 220ms ease;
+}
+
+.ef-node[data-status='running'] {
+  border-color: rgb(var(--accent-primary));
+  background: color-mix(in srgb, rgb(var(--accent-primary)) 16%, var(--bg-base));
+  color: rgb(var(--accent-primary));
+}
+
+.ef-node[data-status='running']::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 999px;
+  border: 1.5px solid rgb(var(--accent-primary));
+  animation: ef-ring-expand 1.6s ease-out infinite;
+}
+
+.ef-node[data-status='done'],
+.ef-node[data-status='waitingResult'] {
+  border-color: rgb(var(--state-success));
+  background: color-mix(in srgb, rgb(var(--state-success)) 16%, var(--bg-base));
+  color: rgb(var(--state-success));
+}
+
+.ef-node[data-status='waitingResult'] {
+  border-color: rgb(var(--state-warning));
+  background: color-mix(in srgb, rgb(var(--state-warning)) 16%, var(--bg-base));
+  color: rgb(var(--state-warning));
+}
+
+.ef-node[data-status='failed'] {
+  border-color: rgb(var(--state-error));
+  background: color-mix(in srgb, rgb(var(--state-error)) 16%, var(--bg-base));
+  color: rgb(var(--state-error));
+}
+
+.ef-line {
+  position: relative;
+  flex: 1;
+  width: 2px;
+  margin-top: 4px;
+  margin-bottom: -14px;
+  border-radius: 999px;
+  background: color-mix(in srgb, rgb(var(--text-secondary)) 20%, transparent);
+  overflow: hidden;
+}
+
+.ef-line[data-status='done'],
+.ef-line[data-status='waitingResult'] {
+  background: linear-gradient(
+    to bottom,
+    rgb(var(--state-success)),
+    color-mix(in srgb, rgb(var(--accent-primary)) 65%, transparent)
+  );
+}
+
+.ef-line[data-status='running']::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -40%;
+  height: 42%;
+  border-radius: 999px;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    rgb(var(--accent-primary)),
+    transparent
+  );
+  animation: ef-beam-down 1.25s linear infinite;
+}
+
+/* ── 队员大卡片 ───────────────────────────────────────────── */
+.ef-card {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, rgb(var(--text-primary)) 10%, transparent);
+  background: color-mix(in srgb, var(--bg-component) 94%, var(--bg-base));
+  box-shadow: 0 8px 22px -18px rgb(0 0 0 / 0.55);
+  overflow: hidden;
+  transition:
+    border-color 220ms ease,
+    box-shadow 220ms ease,
+    background-color 220ms ease;
+}
+
+.ef-card[data-status='running'] {
+  border-color: color-mix(in srgb, rgb(var(--accent-primary)) 58%, transparent);
+  box-shadow:
+    0 12px 28px -18px color-mix(in srgb, rgb(var(--accent-primary)) 55%, transparent),
+    inset 0 1px 0 color-mix(in srgb, rgb(var(--accent-primary)) 28%, transparent);
+}
+
+.ef-card[data-status='running']::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(var(--accent-primary)) 50%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: ef-shimmer 1.8s linear infinite;
+}
+
+.ef-card[data-status='done'] {
+  border-color: color-mix(in srgb, rgb(var(--state-success)) 34%, transparent);
+}
+
+.ef-card[data-status='failed'] {
+  border-color: color-mix(in srgb, rgb(var(--state-error)) 45%, transparent);
+}
+
+.ef-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 12px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 160ms ease;
+}
+
+.ef-card-head:hover {
+  background: color-mix(in srgb, rgb(var(--text-primary)) 3.5%, transparent);
+}
+
+.ef-card-avatar {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: color-mix(in srgb, rgb(var(--text-primary)) 5%, var(--bg-base));
+  border: 1px solid color-mix(in srgb, rgb(var(--text-primary)) 8%, transparent);
+}
+
+.ef-card-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.ef-card-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ef-card-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: rgb(var(--text-primary));
+}
+
+.ef-card-role {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, rgb(var(--text-primary)) 7%, transparent);
+  font-size: 10px;
+  color: rgb(var(--text-secondary));
+}
+
+.ef-card-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 11px;
+  color: rgb(var(--text-secondary));
+}
+
+.ef-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 500;
+}
+
+.ef-status-pill[data-status='running'] {
+  color: rgb(var(--accent-primary));
+}
+
+.ef-status-pill[data-status='done'] {
+  color: rgb(var(--state-success));
+}
+
+.ef-status-pill[data-status='waitingResult'] {
+  color: rgb(var(--state-warning));
+}
+
+.ef-status-pill[data-status='failed'] {
+  color: rgb(var(--state-error));
+}
+
+.ef-elapsed {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+}
+
+.ef-chev {
+  flex-shrink: 0;
+  color: rgb(var(--text-secondary));
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ef-chev[data-open='true'] {
+  transform: rotate(180deg);
+}
+
+/* ── 阶段可视化明细区 ─────────────────────────────────────── */
+.ef-stages {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 12px 12px;
+  border-top: 1px solid color-mix(in srgb, rgb(var(--text-primary)) 7%, transparent);
+  padding-top: 10px;
+}
+
+.ef-stage {
+  position: relative;
+  padding-left: 16px;
+  animation: ef-stage-enter 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--s, 0) * 65ms);
+}
+
+.ef-stage::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 14px;
+  bottom: -10px;
+  width: 1px;
+  background: color-mix(in srgb, rgb(var(--text-secondary)) 22%, transparent);
+}
+
+.ef-stage:last-child::before {
+  display: none;
+}
+
+.ef-stage-dot {
+  position: absolute;
+  left: 0;
+  top: 3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  border: 1.5px solid color-mix(in srgb, rgb(var(--text-secondary)) 45%, transparent);
+  background: var(--bg-base);
+}
+
+.ef-stage[data-state='active'] .ef-stage-dot {
+  border-color: rgb(var(--accent-primary));
+  background: rgb(var(--accent-primary));
+  box-shadow: 0 0 8px rgb(var(--accent-primary));
+  animation: ef-dot-pulse 1.3s ease-in-out infinite;
+}
+
+.ef-stage[data-state='done'] .ef-stage-dot {
+  border-color: rgb(var(--state-success));
+  background: rgb(var(--state-success));
+}
+
+.ef-stage-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgb(var(--text-secondary));
+  line-height: 1.3;
+}
+
+.ef-stage[data-state='active'] .ef-stage-label {
+  color: rgb(var(--accent-primary));
+}
+
+.ef-stage-content {
+  margin-top: 4px;
+  font-size: 11.5px;
+  line-height: 1.48;
+  color: rgb(var(--text-primary));
+  word-break: break-word;
+}
+
+.ef-stage-content--muted {
+  color: rgb(var(--text-secondary));
+  font-size: 11px;
+}
+
+.ef-decision-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, rgb(var(--accent-primary)) 40%, transparent);
+  background: color-mix(in srgb, rgb(var(--accent-primary)) 12%, transparent);
+  font-size: 11px;
+  font-weight: 600;
+  color: rgb(var(--accent-primary));
+}
+
+.ef-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ef-check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: rgb(var(--text-primary));
+  animation: ef-stage-enter 280ms ease both;
+  animation-delay: calc(var(--k, 0) * 55ms);
+}
+
+.ef-check-box {
+  flex-shrink: 0;
+  margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, rgb(var(--text-secondary)) 40%, transparent);
+  color: var(--bg-base);
+}
+
+.ef-check-box[data-done='true'] {
+  border-color: rgb(var(--state-success));
+  background: rgb(var(--state-success));
+}
+
+.ef-evidence-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ef-evidence-item {
+  padding: 5px 8px;
+  border-radius: 8px;
+  border-left: 2.5px solid color-mix(in srgb, rgb(var(--accent-primary)) 65%, transparent);
+  background: color-mix(in srgb, rgb(var(--text-primary)) 4%, var(--bg-base));
+  font-size: 11px;
+  line-height: 1.42;
+  color: rgb(var(--text-secondary));
+}
+
+/* ── 置信度仪表条 ─────────────────────────────────────────── */
+.ef-conf-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ef-conf-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+}
+
+.ef-conf-val {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--text-primary));
+}
+
+.ef-conf-tier {
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.ef-conf-tier[data-tier='high'] {
+  background: color-mix(in srgb, rgb(var(--state-success)) 15%, transparent);
+  color: rgb(var(--state-success));
+}
+
+.ef-conf-tier[data-tier='mid'] {
+  background: color-mix(in srgb, rgb(var(--state-warning)) 15%, transparent);
+  color: rgb(var(--state-warning));
+}
+
+.ef-conf-tier[data-tier='low'] {
+  background: color-mix(in srgb, rgb(var(--state-error)) 15%, transparent);
+  color: rgb(var(--state-error));
+}
+
+.ef-conf-track {
+  position: relative;
+  height: 7px;
+  width: 100%;
+  border-radius: 999px;
+  background: color-mix(in srgb, rgb(var(--text-primary)) 9%, transparent);
+  overflow: hidden;
+}
+
+.ef-conf-fill {
+  height: 100%;
+  border-radius: 999px;
+  transform-origin: left center;
+  background: linear-gradient(
+    90deg,
+    rgb(var(--accent-primary)),
+    rgb(var(--state-success))
+  );
+  animation: ef-bar-grow 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ef-conf-fill[data-tier='mid'] {
+  background: linear-gradient(
+    90deg,
+    rgb(var(--state-warning)),
+    color-mix(in srgb, rgb(var(--accent-primary)) 70%, rgb(var(--state-warning)))
+  );
+}
+
+.ef-conf-fill[data-tier='low'] {
+  background: linear-gradient(
+    90deg,
+    rgb(var(--state-error)),
+    rgb(var(--state-warning))
+  );
+}
+
+.ef-shimmer-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, rgb(var(--text-primary)) 6%, transparent) 25%,
+    color-mix(in srgb, rgb(var(--accent-primary)) 26%, transparent) 50%,
+    color-mix(in srgb, rgb(var(--text-primary)) 6%, transparent) 75%
+  );
+  background-size: 220% 100%;
+  animation: ef-shimmer 1.5s linear infinite;
+}
+
+.ef-error {
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, rgb(var(--state-error)) 35%, transparent);
+  background: color-mix(in srgb, rgb(var(--state-error)) 10%, transparent);
+  font-size: 11px;
+  line-height: 1.4;
+  color: rgb(var(--state-error));
+}
+
+.ef-idle-hint {
+  margin-top: 2px;
+  font-size: 11px;
+  color: rgb(var(--text-secondary));
+  opacity: 0.78;
+}
+
+@keyframes ef-card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ef-stage-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ef-dot-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.25);
+    opacity: 0.65;
+  }
+}
+
+@keyframes ef-ring-expand {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+
+@keyframes ef-beam-down {
+  0% {
+    top: -42%;
+  }
+  100% {
+    top: 100%;
+  }
+}
+
+@keyframes ef-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes ef-bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ef-row,
+  .ef-stage,
+  .ef-check-item,
+  .ef-header-dot,
+  .ef-node::after,
+  .ef-line::after,
+  .ef-card::before,
+  .ef-stage-dot,
+  .ef-conf-fill,
+  .ef-shimmer-bar {
+    animation: none;
+  }
+}

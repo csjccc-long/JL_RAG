@@ -50,13 +50,13 @@ export default function SearchPage() {
 
   return (
     <section
-      className="size-full flex-1 relative px-5 pb-5 flex pt-4 overflow-x-auto"
+      className="search-detail-viewport size-full flex-1 relative px-4 pb-4 pt-3 flex justify-center overflow-hidden"
       data-testid="search-detail"
     >
-      <div className="relative z-20 flex gap-3 w-full bg-bg-base border-0.5 border-border-button min-w-[1280px] ">
-        <div className="flex-1 min-w-0">
+      <div className="search-detail-shell relative z-20 flex w-full max-w-[1480px] min-w-0 overflow-hidden rounded-[24px]">
+        <div className="relative flex-1 min-w-0 overflow-y-auto">
           {!isSearching && (
-            <div className="animate-fade-in-down">
+            <div className="animate-fade-in-down h-full">
               <SearchHome
                 setIsSearching={setIsSearching}
                 isSearching={isSearching}
@@ -78,23 +78,27 @@ export default function SearchPage() {
               />
             </div>
           )}
+
+          <Button
+            variant="transparent"
+            aria-label="Search settings"
+            className="search-detail-settings-btn absolute right-5 top-5 z-30 h-10 w-10 rounded-full p-0"
+            onClick={() => setOpenSetting(!openSetting)}
+          >
+            <Settings className="size-[18px] transition-transform duration-300" />
+          </Button>
         </div>
+
         {openSetting && (
-          <SearchSetting
-            open={openSetting}
-            setOpen={setOpenSetting}
-            data={SearchData as ISearchAppDetailProps}
-          />
+          <div className="search-detail-drawer shrink-0 border-l border-border-default/60">
+            <SearchSetting
+              open={openSetting}
+              setOpen={setOpenSetting}
+              data={SearchData as ISearchAppDetailProps}
+            />
+          </div>
         )}
       </div>
-
-      <Button
-        variant="transparent"
-        className="relative z-20 bg-bg-card ml-5"
-        onClick={() => setOpenSetting(!openSetting)}
-      >
-        <Settings className="text-text-secondary" />
-      </Button>
     </section>
   );
 }

@@ -1,15 +1,10 @@
-import {
-  type MouseEvent as ReactMouseEvent,
-  useCallback,
-  useEffect,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, Users, X } from 'lucide-react';
+import { ChevronRight, Plus, Users, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { IFlow } from '@/interfaces/database/agent';
 import { cn } from '@/lib/utils';
-import TeamList from './team-list';
+import TeamList, { teamKey } from './team-list';
 import { IAgentTeamSummary } from './utils/extract-teams';
 
 interface TeamHoverProps {
@@ -28,9 +23,8 @@ interface TeamHoverProps {
   onCreate: () => void;
 }
 
-/* 团队栏收成左边缘的一条竖标签，指上去才铺开：屏幕的主区留给分发盘和
-   投票圆盘，选团队是低频动作，不需要一直占着 260px。选中、新建、打开
-   画布都会自动收起；键盘用户点标签展开，Esc 收起。 */
+/* 团队入口以悬浮卡片按钮常驻左侧，点击展开/收起（不再由 hover 触发）。
+   选中团队、新建、打开画布、按 Esc 或点击面板外部区域时自动收起。 */
 const TeamHover = ({
   teams,
   loading,
@@ -48,8 +42,13 @@ const TeamHover = ({
 }: TeamHoverProps) => {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const asideRef = useRef<HTMLElement | null>(null);
 
-  const handleOpen = useCallback(() => setOpen(true), []);
+  const selectedTeam = useMemo(
+    () => teams.find((team) => teamKey(team) === selectedKey),
+    [teams, selectedKey],
+  );
+
   const handleClose = useCallback(() => setOpen(false), []);
   const handleToggle = useCallback(() => setOpen((current) => !current), []);
 
@@ -74,35 +73,35 @@ const TeamHover = ({
     setOpen(false);
   }, [onCreate]);
 
-  // 面板里有键盘焦点时，鼠标移出去不应该把正在操作的面板收掉；
-  // 但焦点停在触发按钮上不算“正在操作面板”，否则点开后再也 hover 不走。
-  const handleMouseLeave = useCallback(
-    (event: ReactMouseEvent<HTMLElement>) => {
-      const panel = event.currentTarget.querySelector('#team-hover-panel');
-      if (panel?.contains(document.activeElement)) return;
-      setOpen(false);
-    },
-    [],
-  );
-
   useEffect(() => {
     if (!open) return undefined;
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setOpen(false);
     };
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (!target) return;
+      if (asideRef.current?.contains(target)) return;
+      // 成员选择下拉与卡片扇形按钮挂载在 document.body，点击它们不应关闭团队面板。
+      if (target.closest('.pk-card, .nod-fan')) return;
+      setOpen(false);
+    };
     window.addEventListener('keydown', handleEscape);
-    return () => window.removeEventListener('keydown', handleEscape);
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => {
+      window.removeEventListener('keydown', handleEscape);
+      document.removeEventListener('pointerdown', handlePointerDown);
+    };
   }, [open]);
 
   return (
     <aside
+      ref={asideRef}
       data-testid="team-hover"
       className={cn(
-        'absolute inset-y-0 left-0 z-30',
-        open ? 'w-[260px]' : 'w-9',
+        'pointer-events-none absolute inset-y-0 left-0 z-30',
+        open ? 'w-[296px]' : 'w-auto',
       )}
-      onMouseEnter={handleOpen}
-      onMouseLeave={handleMouseLeave}
     >
       <button
         type="button"
@@ -110,39 +109,49 @@ const TeamHover = ({
         aria-expanded={open}
         aria-controls="team-hover-panel"
         aria-label={t('flow.agentTeam.page.teams')}
-        className="absolute left-0 top-1/2 flex w-9 -translate-y-1/2 flex-col items-center gap-1 rounded-r-lg border border-l-0 border-border-button bg-bg-card py-3 text-text-secondary shadow-sm transition-colors hover:bg-bg-accent hover:text-text-primary"
+        className={cn(
+          'pointer-events-auto absolute bottom-3 left-0 flex w-[204px] items-center gap-3 rounded-2xl border border-border-button bg-bg-component/95 px-3.5 py-3 text-left shadow-lg backdrop-blur-md transition-all hover:border-accent-primary/50 hover:bg-bg-accent',
+          open && 'pointer-events-none opacity-0',
+        )}
         onClick={handleToggle}
       >
-        <Users className="h-4 w-4" />
-        <span className="text-[11px] tracking-widest [writing-mode:vertical-rl]">
-          {t('flow.agentTeam.page.teams')}
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border-button bg-bg-base/80 text-text-primary">
+          <Users className="h-4.5 w-4.5" />
         </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold leading-tight text-text-primary">
+            {t('flow.agentTeam.page.teams')}
+          </span>
+          <span className="mt-1 block truncate text-xs text-text-secondary">
+            {selectedTeam?.agentTitle ??
+              t('flow.agentTeam.page.teamsEmpty')}
+          </span>
+        </span>
+        <ChevronRight className="h-4 w-4 shrink-0 text-text-secondary" />
       </button>
 
       {open ? (
         <>
-          {/* 面板只占 260px，右侧用一段渐隐把被压住的成员卡柔和地收掉，
-              避免卡片从面板边缘露出半截。 */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 left-0 w-[360px] bg-gradient-to-r from-bg-base from-70% via-bg-base via-78% to-transparent"
+            className="pointer-events-none absolute inset-y-0 left-0 w-[390px] bg-gradient-to-r from-bg-base from-70% via-bg-base via-78% to-transparent"
           />
           <div
             id="team-hover-panel"
             data-testid="team-hover-panel"
             role="dialog"
             aria-label={t('flow.agentTeam.page.teams')}
-            className="absolute inset-y-0 left-0 flex w-[260px] flex-col overflow-hidden rounded-lg border border-border-button bg-bg-base shadow-xl"
+            className="pointer-events-auto absolute inset-y-0 left-0 flex w-[296px] flex-col overflow-hidden rounded-2xl border border-border-button bg-bg-base shadow-2xl"
           >
-            <div className="flex items-center justify-between gap-2 border-b border-border-button py-1.5 pl-3 pr-2">
-              <span className="text-sm font-medium text-text-primary">
+            <div className="flex items-center justify-between gap-2 border-b border-border-button py-2.5 pl-4 pr-2.5">
+              <span className="text-sm font-semibold text-text-primary">
                 {t('flow.agentTeam.page.teams')}
               </span>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
                   data-testid="new-team"
-                  className="flex items-center gap-1 rounded-md px-1.5 py-1 text-xs text-text-secondary transition-colors hover:bg-bg-accent hover:text-text-primary"
+                  className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-text-secondary transition-colors hover:bg-bg-accent hover:text-text-primary"
                   onClick={handleCreate}
                 >
                   <Plus className="h-3.5 w-3.5" />

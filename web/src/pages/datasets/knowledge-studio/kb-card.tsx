@@ -4,6 +4,7 @@ import { SharedBadge } from '@/components/shared-badge';
 import { useNavigatePage } from '@/hooks/logic-hooks/navigate-hooks';
 import { IDataset } from '@/interfaces/database/dataset';
 import { requestDatasetBeeTransition } from '@/layouts/components/dataset-bee-transition';
+import { ArrowLeftRight, Crown } from 'lucide-react';
 import { CSSProperties, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DatasetDropdown } from '../dataset-dropdown';
@@ -15,18 +16,36 @@ import {
   formatEmbeddingModel,
   formatRelativeTime,
 } from './format';
+import { ChessPieceThumb } from './chess-thumb';
 import { KnowledgeThumb } from './thumb';
 
 export type KnowledgeCardProps = {
   dataset: IDataset;
   accent?: boolean;
   staggerIndex?: number;
+  /** 是否为离线演示实体（不执行跳转） */
+  isDemo?: boolean;
+  /** 当前实体绑定的棋子模型路径（用于展示侧 45° 真实雕塑照片） */
+  chessModelUrl?: string;
+  /** 当前序号与总数 */
+  entityIndex?: number;
+  entityTotal?: number;
+  /** 是否处于棋子轮播平铺态 */
+  carouselActive?: boolean;
+  /** 点击切换知识库实体按钮回调 */
+  onToggleCarousel?: () => void;
 } & Pick<ReturnType<typeof useRenameDataset>, 'showDatasetRenameModal'>;
 
 export function KnowledgeCard({
   dataset,
   accent = false,
   staggerIndex = 0,
+  isDemo = false,
+  chessModelUrl,
+  entityIndex = 0,
+  entityTotal = 1,
+  carouselActive = false,
+  onToggleCarousel,
   showDatasetRenameModal,
 }: KnowledgeCardProps) {
   const { t, i18n } = useTranslation();
@@ -36,6 +55,7 @@ export function KnowledgeCard({
 
   const triggerOpen = useCallback(
     (originX?: number, originY?: number) => {
+      if (isDemo) return;
       const started = requestDatasetBeeTransition({
         commit: openDataset,
         originX,
@@ -45,7 +65,7 @@ export function KnowledgeCard({
         openDataset();
       }
     },
-    [openDataset],
+    [isDemo, openDataset],
   );
 
   const handleOpen = useCallback(
@@ -74,6 +94,14 @@ export function KnowledgeCard({
     event.stopPropagation();
   }, []);
 
+  const handleSwitchClick = useCallback(
+    (event: React.MouseEvent<HTMLButtonElement>) => {
+      event.stopPropagation();
+      onToggleCarousel?.();
+    },
+    [onToggleCarousel],
+  );
+
   const glyphCount = Math.min(
     5,
     Math.max(1, Math.ceil(countOf(dataset.document_count) / 8)),
@@ -81,7 +109,7 @@ export function KnowledgeCard({
 
   return (
     <article
-      className="ks-kb group"
+      className={cn('ks-kb ks-kb--single group', carouselActive && 'is-flattened')}
       style={
         { '--ks-card-idx': Math.min(staggerIndex, 12) } as CSSProperties
       }
@@ -104,22 +132,28 @@ export function KnowledgeCard({
           <span className="ks-kb__dot" />
           {ready ? t('datasetStudio.ready') : t('datasetStudio.idle')}
         </span>
-        <span
-          className="ks-kb__more"
-          onClick={handleMoreClick}
-          onKeyDown={handleMoreKeyDown}
-        >
-          <DatasetDropdown
-            dataset={dataset}
-            showDatasetRenameModal={showDatasetRenameModal}
+        {!isDemo && (
+          <span
+            className="ks-kb__more"
+            onClick={handleMoreClick}
+            onKeyDown={handleMoreKeyDown}
           >
-            <MoreButton className="opacity-100" />
-          </DatasetDropdown>
-        </span>
+            <DatasetDropdown
+              dataset={dataset}
+              showDatasetRenameModal={showDatasetRenameModal}
+            >
+              <MoreButton className="opacity-100" />
+            </DatasetDropdown>
+          </span>
+        )}
       </div>
 
       <div className={cn('ks-kb__thumb', accent && 'ks-kb__thumb--accent')}>
-        <KnowledgeThumb count={glyphCount} accent={accent} />
+        {chessModelUrl ? (
+          <ChessPieceThumb modelUrl={chessModelUrl} alt={`${dataset.name} 棋子侧45度视图`} />
+        ) : (
+          <KnowledgeThumb count={glyphCount} accent={accent} />
+        )}
       </div>
 
       <div className="ks-kb__code">
@@ -161,6 +195,26 @@ export function KnowledgeCard({
           </span>
         </div>
       </div>
+
+      {onToggleCarousel && (
+        <div className="ks-kb__switch-bar">
+          <span className="ks-kb__entity-meta">
+            <Crown size={12} />
+            实体 {entityIndex + 1} / {Math.max(1, entityTotal)}
+          </span>
+          <button
+            type="button"
+            className={cn(
+              'ks-kb__switch-btn',
+              carouselActive && 'is-active',
+            )}
+            onClick={handleSwitchClick}
+          >
+            <ArrowLeftRight size={13} />
+            {carouselActive ? '放下棋子' : '切换知识库'}
+          </button>
+        </div>
+      )}
     </article>
   );
 }

@@ -19,7 +19,7 @@ import { ThemeEnum } from '@/constants/common';
 import { cn } from '@/lib/utils';
 import { Root, Thumb } from '@radix-ui/react-switch';
 import { LucideMoon, LucideSun } from 'lucide-react';
-import { forwardRef } from 'react';
+import { forwardRef, useRef } from 'react';
 
 const ThemeSwitch = forwardRef<
   React.ElementRef<typeof Root>,
@@ -27,10 +27,18 @@ const ThemeSwitch = forwardRef<
 >(function ThemeSwitch({ className, ...props }, ref) {
   const { setTheme } = useTheme();
   const isDark = useIsDarkTheme();
+  const rootElRef = useRef<HTMLButtonElement | null>(null);
 
   return (
     <Root
-      ref={ref}
+      ref={(node) => {
+        rootElRef.current = node;
+        if (typeof ref === 'function') {
+          ref(node);
+        } else if (ref) {
+          ref.current = node;
+        }
+      }}
       className={cn(
         'group/theme-switch relative rounded-full outline-none self-center focus-visible:ring-1 focus-visible:ring-accent-primary',
         className,
@@ -38,7 +46,11 @@ const ThemeSwitch = forwardRef<
       {...props}
       checked={isDark}
       onCheckedChange={(value) =>
-        setTheme(value ? ThemeEnum.Dark : ThemeEnum.Light)
+        setTheme(
+          value ? ThemeEnum.Dark : ThemeEnum.Light,
+          true,
+          rootElRef.current,
+        )
       }
     >
       <div className="self-center p-3 py-2 rounded-full bg-bg-card transition-[background-color]">

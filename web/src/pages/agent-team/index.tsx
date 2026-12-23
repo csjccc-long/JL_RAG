@@ -20,9 +20,10 @@ import { useSetProcess } from './hooks/use-set-process';
 import ProcessMenu from './process-menu';
 import { useTeamProgress } from './hooks/use-team-progress';
 import { useTeamRun } from './hooks/use-team-run';
-import ResultDial from './result-dial';
 import { teamKey } from './team-list';
 import TeamHover from './team-hover';
+import MemberDeck from './member-deck';
+import ExecutionFlowBoard from './execution-flow-board';
 import AgentTeamEntrance from './agent-team-entrance';
 import VoteOrbit from './vote-orbit';
 import { IDelegationLike, buildBoardCards } from './utils/board';
@@ -45,7 +46,8 @@ const AgentTeamPage = () => {
   const { roster } = useAgentRoster();
   const assign = useAssignWorkers();
   const setProcess = useSetProcess();
-  const { run, stop, running, taskId, snapshot, answer, error } = useTeamRun();
+  const { run, stop, running, taskId, query, snapshot, answer, error } =
+    useTeamRun();
   const [selectedKey, setSelectedKey] = useState<string>();
   const [task, setTask] = useState(searchParams.get('task') ?? '');
   const [createOpen, setCreateOpen] = useState(false);
@@ -53,13 +55,31 @@ const AgentTeamPage = () => {
   const [entrancePhase, setEntrancePhase] = useState<
     'playing' | 'settling' | 'done'
   >('playing');
+  const [landedAnchors, setLandedAnchors] = useState<Set<number>>(
+    () => new Set(),
+  );
+  const [cascadeStarted, setCascadeStarted] = useState(false);
   const autoRunRef = useRef(false);
 
   const handleEntranceSettling = useCallback(() => {
     setEntrancePhase((prev) => (prev === 'playing' ? 'settling' : prev));
   }, []);
 
+  const handleAnchorLand = useCallback((pillarIndex: number) => {
+    setLandedAnchors((prev) => {
+      if (prev.has(pillarIndex)) return prev;
+      const next = new Set(prev);
+      next.add(pillarIndex);
+      return next;
+    });
+  }, []);
+
+  const handleCascadeStart = useCallback(() => {
+    setCascadeStarted(true);
+  }, []);
+
   const handleEntranceComplete = useCallback(() => {
+    setCascadeStarted(true);
     setEntrancePhase('done');
   }, []);
 
@@ -175,8 +195,6 @@ const AgentTeamPage = () => {
     run(selectedTeam.agentId, task.trim());
   }, [searchParams, selectedTeam, task, run]);
 
-  const isVoteTeam = selectedTeam?.process === 'vote';
-
   const cards = useMemo(
     () =>
       buildBoardCards({
@@ -190,7 +208,7 @@ const AgentTeamPage = () => {
 
   return (
     <section className="flex h-full flex-col gap-4 p-5">
-      <header className="flex flex-col gap-3">
+      <header className="relative z-40 flex flex-col gap-3">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h1 className="text-lg font-semibold text-text-primary">
@@ -242,32 +260,34 @@ const AgentTeamPage = () => {
       </header>
 
       <div className="relative min-h-0 flex-1">
-        <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_340px] gap-4">
-          <div
-            data-testid="agent-team-stage"
-            className="flex min-h-0 items-center justify-center"
-          >
-            {isVoteTeam ? (
-              <div
-                className={
-                  entrancePhase === 'playing'
-                    ? 'flex h-full w-full items-center justify-center opacity-0 transition-opacity duration-500 ease-out'
-                    : 'flex h-full w-full items-center justify-center opacity-100 transition-opacity duration-500 ease-out'
-                }
-              >
-                <VoteOrbit
-                  workers={selectedTeam?.workers ?? []}
-                  cards={cards}
-                  running={running}
-                />
-              </div>
-            ) : null}
-          </div>
-
-          <div className="relative min-h-0 overflow-hidden">
-            <ResultDial />
-          </div>
+        <div
+          data-testid="agent-team-stage"
+          className="flex h-full min-h-0 w-full items-center justify-center"
+        >
+          {selectedTeam ? (
+            <div className="flex h-full w-full items-center justify-center">
+              <VoteOrbit
+                workers={selectedTeam.workers}
+                cards={cards}
+                running={running}
+                entranceActive={entrancePhase !== 'done'}
+                landedAnchors={landedAnchors}
+                cascadeStarted={cascadeStarted}
+              />
+            </div>
+          ) : null}
         </div>
+
+        <MemberDeck team={selectedTeam} cards={cards} running={running} />
+
+        <ExecutionFlowBoard
+          team={selectedTeam}
+          cards={cards}
+          progress={progress}
+          snapshot={snapshot}
+          running={running}
+          query={query}
+        />
 
         <TeamHover
           teams={teams}
@@ -312,6 +332,8 @@ const AgentTeamPage = () => {
       {entrancePhase !== 'done' ? (
         <AgentTeamEntrance
           onSettling={handleEntranceSettling}
+          onAnchorLand={handleAnchorLand}
+          onCascadeStart={handleCascadeStart}
           onComplete={handleEntranceComplete}
         />
       ) : null}

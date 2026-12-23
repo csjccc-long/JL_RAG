@@ -48,11 +48,12 @@
   transition: opacity 180ms linear;
 }
 
-/* 融合完成后让液体层淡出，只留下干净的卡片，避免边缘留下光晕 */
+/* 悬停时快速退隐静态分团，让 WebGL2 粘稠墨液与 3D 材质揭示成为主角 */
 .liquid-agent:hover .liquid-agent__goo,
-.liquid-agent:focus-visible .liquid-agent__goo {
+.liquid-agent:focus-visible .liquid-agent__goo,
+.liquid-agent[data-ink-active='true'] .liquid-agent__goo {
   opacity: 0;
-  transition: opacity 420ms linear 4000ms;
+  transition: opacity 280ms ease;
 }
 
 .liquid-agent__blob {
@@ -631,25 +632,48 @@
 }
 
 .liquid-agent:hover .liquid-agent__plate,
-.liquid-agent:focus-visible .liquid-agent__plate {
+.liquid-agent:focus-visible .liquid-agent__plate,
+.liquid-agent[data-ink-active='true'] .liquid-agent__plate {
   opacity: 1;
   clip-path: circle(165% at var(--liquid-origin));
-  /* 液面已经灌满后才托出清晰卡底 */
   transition:
-    clip-path 1ms linear 3600ms,
-    opacity 340ms linear 3600ms;
+    clip-path 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+
+/* 由 LiquidTrail 共享 WebGL2 引擎同步裁切写入的卡内多彩消除揭示层（位于底板上方、文字下方） */
+.liquid-agent__ink-clip {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: 18px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.liquid-agent__ink-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 18px;
+  transform-origin: 50% 50%;
+  will-change: transform, filter;
+  pointer-events: none;
 }
 
 .liquid-agent__rim {
   position: absolute;
   inset: 0;
-  z-index: 3;
+  z-index: 5;
   border-radius: 18px;
   border: 1.5px solid transparent;
   opacity: 0;
   transition:
-    border-color 240ms linear 320ms,
-    opacity 200ms linear 320ms;
+    border-color 220ms ease,
+    opacity 200ms ease,
+    box-shadow 240ms ease;
   pointer-events: none;
 }
 
@@ -659,10 +683,56 @@
   opacity: 1;
 }
 
+.liquid-agent[data-ink-active='true'] .liquid-agent__rim {
+  border-color: rgba(14, 14, 18, 0.42);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.35);
+  opacity: 1;
+}
+
 .liquid-agent__content {
   position: absolute;
   inset: 0;
-  z-index: 2;
+  z-index: 4;
+}
+
+/* 文字层：外层用 difference 混合在纯黑/纯白墨液边界逐像素反相，内层承载 SVG 液态扭曲滤镜 */
+.liquid-agent__text-blend {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.liquid-agent__text-warp {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 50%;
+  will-change: transform, filter;
+}
+
+.liquid-agent[data-ink-active='true'] .liquid-agent__text-blend {
+  mix-blend-mode: difference;
+}
+
+.liquid-agent.liquid-agent[data-ink-active='true'] .liquid-agent__title,
+.liquid-agent.liquid-agent[data-ink-active='true'] .liquid-agent__time,
+.liquid-agent.liquid-agent[data-ink-active='true'] .liquid-agent__desc {
+  color: #ffffff;
+  transition-delay: 0ms;
+  transition-duration: 0ms;
+}
+
+.liquid-agent.liquid-agent[data-ink-active='true'] .liquid-agent__time {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.liquid-agent.liquid-agent[data-ink-active='true'] .liquid-agent__desc {
+  color: rgba(255, 255, 255, 0.84);
+}
+
+/* 暗色模式下墨液为纯白，激活态底板切为深墨以与纯白墨液形成清晰反差 */
+.dark .liquid-agent[data-ink-active='true'] {
+  --liquid-plate: #16161a;
 }
 
 .liquid-agent__title,

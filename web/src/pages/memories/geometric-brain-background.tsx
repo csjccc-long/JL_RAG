@@ -1179,9 +1179,17 @@ export function GeometricBrainBackground({
       uniforms.uMouseNdc.value.copy(mouseSmooth);
 
       if (occluderMesh) {
+        // Keep the dark internal occluder hidden while geometric fragments are still assembling
+        // (and before the obsidian window expands behind the brain) so no solid black brain silhouette appears.
+        const assembledGate = smoothstep(0.92, 1.0, easeEntrance);
+        const backdropGate = reducedMotion
+          ? 1
+          : windowExpandFired
+            ? smoothstep(1.24, 1.6, elapsed)
+            : 0;
         const corePresence = Math.max(
           0,
-          (1 - currentScatter * 2.2) * Math.min(1, easeEntrance * 1.4),
+          (1 - currentScatter * 2.2) * assembledGate * backdropGate,
         );
         occluderMesh.visible = corePresence > 0.02;
         occluderMesh.scale.setScalar(0.86 + corePresence * 0.14);

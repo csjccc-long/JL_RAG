@@ -198,11 +198,12 @@ export function FluidGhostKeyboard({
   let seq = 0;
 
   return (
-    <div
-      className="fgk-dock"
-      data-testid="fluid-ghost-keyboard"
-      aria-label="幽灵流彩联动机械键盘"
-    >
+    <div className="fgk-stage">
+      <div
+        className="fgk-dock"
+        data-testid="fluid-ghost-keyboard"
+        aria-label="幽灵流彩联动机械键盘"
+      >
       <svg
         width="0"
         height="0"
@@ -319,6 +320,7 @@ export function FluidGhostKeyboard({
             </div>
           ))}
         </div>
+      </div>
       </div>
     </div>
   );

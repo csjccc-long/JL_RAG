@@ -13,8 +13,12 @@ export default function ThemeButton({ className }: { className?: string }) {
       variant="ghost"
       size="icon"
       className={cn('relative size-10 shrink-0 lg:size-8', className)}
-      onClick={() =>
-        setTheme(theme === ThemeEnum.Dark ? ThemeEnum.Light : ThemeEnum.Dark)
+      onClick={(e) =>
+        setTheme(
+          theme === ThemeEnum.Dark ? ThemeEnum.Light : ThemeEnum.Dark,
+          true,
+          e.currentTarget,
+        )
       }
     >
       {theme === ThemeEnum.Light ? (

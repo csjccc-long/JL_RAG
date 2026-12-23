@@ -122,9 +122,9 @@ describe('TeamCard', () => {
     /* fewer than three members must not leave two empty seats behind them */
     expect(document.querySelectorAll('.pk-face')).toHaveLength(1);
     expect(document.querySelector('.pk-behind')).toBeNull();
-    expect((document.querySelector('.pk-rail') as HTMLElement).style.width).toBe(
-      '38px',
-    );
+    expect(
+      document.querySelector('.pk-rail--triangle')?.getAttribute('data-count'),
+    ).toBe('1');
     unmount();
 
     const two = { ...buildTeam(), workers: buildTeam().workers.slice(0, 2) };
@@ -141,10 +141,9 @@ describe('TeamCard', () => {
     );
     expect(document.querySelectorAll('.pk-face')).toHaveLength(2);
     expect(document.querySelector('.pk-behind')).toBeNull();
-    /* 38px 一张、每张压 15px，两张就是 38 + 23 */
-    expect((document.querySelector('.pk-rail') as HTMLElement).style.width).toBe(
-      '61px',
-    );
+    expect(
+      document.querySelector('.pk-rail--triangle')?.getAttribute('data-count'),
+    ).toBe('2');
   });
 
   it('stops at three faces once the crew is exactly three', () => {

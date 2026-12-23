@@ -4,39 +4,87 @@
    - 按动：叠层 ghost-fluid-light-full.png / ghost-fluid-dark-full.png 通过斜向羽化遮罩从右向左丝滑铺满整颗键帽，
          实现 100% 原图级全键帽流动晕染！ */
 
+/* 上方俯视透视舞台：赋予键盘真实的上窄下宽梯形外框，入场形成前呈现更明显的上方俯视视角 */
+.fgk-stage {
+  position: relative;
+  width: min(880px, 100%);
+  margin: 22px auto 0;
+  perspective: 1120px;
+  perspective-origin: 50% 6%;
+  padding-bottom: 18px;
+}
+
 .fgk-dock {
   position: relative;
-  width: min(860px, 96vw);
-  margin: 18px auto 0;
-  padding: 13px 14px 15px;
-  border-radius: 20px;
-  background: linear-gradient(165deg, #252831 0%, #14161c 48%, #0b0d12 100%);
-  border: 1.5px solid rgba(255, 255, 255, 0.1);
+  width: 100%;
+  padding: 15px 16px 17px;
+  border-radius: 22px;
+  transform-style: preserve-3d;
+  transform-origin: 50% 100%;
+  transform: rotateX(19deg);
+  background: linear-gradient(170deg, #2b2f3a 0%, #171a22 45%, #0c0e14 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.13);
   box-shadow:
-    0 28px 66px rgba(0, 0, 0, 0.45),
-    0 6px 18px rgba(0, 0, 0, 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    inset 0 -2px 6px rgba(0, 0, 0, 0.72);
-  animation: fgk-dock-settle 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    0 34px 72px -14px rgba(0, 0, 0, 0.56),
+    0 14px 26px -8px rgba(0, 0, 0, 0.42),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -3px 8px rgba(0, 0, 0, 0.78);
+  animation: fgk-dock-settle 760ms cubic-bezier(0.22, 1, 0.36, 1) both;
   user-select: none;
 }
 
-.fgk-plate {
-  padding: 8px;
-  border-radius: 13px;
-  background: #07080c;
-  box-shadow:
-    inset 0 4px 12px rgba(0, 0, 0, 0.88),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+/* CNC 铝金属梯形底座前唇厚度立面，强化实体机械键盘的俯视梯形厚重质感 */
+.fgk-dock::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: -12px;
+  height: 14px;
+  border-radius: 0 0 18px 18px;
+  background: linear-gradient(180deg, #1b1e26 0%, #0d0f15 65%, #07080c 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: none;
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.48);
+  transform: rotateX(-55deg);
+  transform-origin: 50% 0%;
+  pointer-events: none;
 }
 
-/* 原地 0 位移柔滑融现，无缝承接飞入落位的 WebGL 键帽（彻底消除二次跳变） */
+/* 顶缘细腻反光倒角高光 */
+.fgk-dock::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.11) 0%,
+    rgba(255, 255, 255, 0) 24%
+  );
+  pointer-events: none;
+}
+
+.fgk-plate {
+  position: relative;
+  z-index: 1;
+  padding: 9px;
+  border-radius: 14px;
+  background: radial-gradient(120% 90% at 50% 0%, #10131b 0%, #07080c 72%);
+  box-shadow:
+    inset 0 5px 14px rgba(0, 0, 0, 0.92),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+/* 整体形成前呈现更明显的上方俯视梯形视角，随后平滑落位至舒适的立体梯形操作角 */
 @keyframes fgk-dock-settle {
   0% {
     opacity: 0;
+    transform: rotateX(38deg) translateY(-18px) scale(0.94);
   }
   100% {
     opacity: 1;
+    transform: rotateX(19deg) translateY(0) scale(1);
   }
 }
 

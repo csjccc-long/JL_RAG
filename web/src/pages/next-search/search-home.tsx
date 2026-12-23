@@ -70,47 +70,53 @@ export default function SearchHome({
   };
 
   return (
-    <section className="relative w-full flex transition-all justify-center items-center mt-[7vh]">
-      <div className="relative z-10 px-8 pt-8 flex  text-transparent flex-col justify-center items-center w-[780px]">
-        <RAGFlowLogo showEmbedIcon={showEmbedLogo}></RAGFlowLogo>
-        <div className="rounded-lg  text-primary text-xl sticky flex justify-center w-full transform scale-100 mt-8 p-6 min-h-[240px] border">
-          {!isSearching && <Spotlight className="z-0 dark:opacity-[0.12]" />}
-          <div className="flex flex-col justify-center items-center  w-2/3">
+    <section className="search-home-stage relative w-full min-h-full flex flex-col justify-center items-center px-6 py-8">
+      <div className="relative z-10 w-full max-w-[900px] flex flex-col items-center">
+        <div className="mb-5">
+          <RAGFlowLogo showEmbedIcon={showEmbedLogo} />
+        </div>
+
+        <div className="search-home-panel relative w-full max-w-[780px] overflow-hidden rounded-[22px] px-8 py-7">
+          {!isSearching && <Spotlight className="z-0 dark:opacity-[0.14]" />}
+          <div className="relative z-10 flex flex-col items-center w-full">
             {!isSearching && (
-              <>
-                <p className="mb-4 transition-opacity">👋 {t('search.hiThere')}</p>
-                <p className="mb-10 transition-opacity">
-                  {userInfo && (
-                    <>
-                      {t('search.welcomeBack')}, {userInfo.nickname}
-                    </>
-                  )}
-                </p>
-              </>
+              <div className="mb-6 flex flex-col items-center text-center">
+                <span className="search-home-badge mb-2.5 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-medium tracking-wide">
+                  <span>👋</span>
+                  <span>{t('search.hiThere')}</span>
+                </span>
+                {userInfo && (
+                  <h2 className="search-home-heading text-2xl font-semibold tracking-tight">
+                    {t('search.welcomeBack')}, {userInfo.nickname}
+                  </h2>
+                )}
+              </div>
             )}
 
-            <PromptInput
-              value={searchText}
-              onChange={(next) => {
-                if (!guardSearch()) return;
-                setSearchText(next);
-              }}
-              onSubmit={handleSubmit}
-              placeholder={t('search.searchGreeting')}
-              showChips={summaryEnabled}
-              summaryEnabled={summaryEnabled}
-              onSummaryToggle={setEnabled}
-              modelValue={modelId}
-              onModelChange={setModel}
-              effortValue={effort}
-              onEffortChange={setEffort}
-              chipsDisabled={updating}
-              testId="search-home-input"
-            />
+            <div className="w-full max-w-[620px]">
+              <PromptInput
+                value={searchText}
+                onChange={(next) => {
+                  if (!guardSearch()) return;
+                  setSearchText(next);
+                }}
+                onSubmit={handleSubmit}
+                placeholder={t('search.searchGreeting')}
+                showChips={summaryEnabled}
+                summaryEnabled={summaryEnabled}
+                onSummaryToggle={setEnabled}
+                modelValue={modelId}
+                onModelChange={setModel}
+                effortValue={effort}
+                onEffortChange={setEffort}
+                chipsDisabled={updating}
+                testId="search-home-input"
+              />
+            </div>
           </div>
         </div>
 
-        {/* 由搜索列表大容器收缩而成的矩形流动晕染字母幽灵键盘，实时响应输入框敲击 */}
+        {/* 上方俯视立体梯形客制化流体幽灵键盘，实时响应输入框敲击 */}
         {!isSearching && (
           <FluidGhostKeyboard
             value={searchText}

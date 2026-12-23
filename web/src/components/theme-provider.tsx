@@ -23,6 +23,66 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { flushSync } from 'react-dom';
+
+type ThemeTransitionOrigin =
+  | HTMLElement
+  | { x: number; y: number }
+  | null
+  | undefined;
+
+type ViewTransitionLike = {
+  ready: Promise<void>;
+  finished: Promise<void>;
+};
+
+type DocumentWithViewTransition = Document & {
+  startViewTransition?: (updateCallback: () => void) => ViewTransitionLike;
+};
+
+const VT_STYLE_ID = 'app-theme-circle-vt-style';
+
+function ensureCircleViewTransitionStyle() {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById(VT_STYLE_ID)) return;
+  const style = document.createElement('style');
+  style.id = VT_STYLE_ID;
+  style.textContent = `
+    ::view-transition-old(root),
+    ::view-transition-new(root) {
+      animation: none;
+      mix-blend-mode: normal;
+    }
+    ::view-transition-old(root) {
+      z-index: 1;
+    }
+    ::view-transition-new(root) {
+      z-index: 9999;
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+function resolveOriginPoint(origin: ThemeTransitionOrigin): {
+  x: number;
+  y: number;
+} | null {
+  if (!origin) return null;
+  if (origin instanceof HTMLElement) {
+    const rect = origin.getBoundingClientRect();
+    if (rect.width > 0 || rect.height > 0) {
+      return {
+        x: rect.left + rect.width * 0.5,
+        y: rect.top + rect.height * 0.5,
+      };
+    }
+    return null;
+  }
+  if (typeof origin.x === 'number' && typeof origin.y === 'number') {
+    return origin;
+  }
+  return null;
+}
 
 type ThemeProviderProps = {
   children: React.ReactNode;
@@ -32,7 +92,11 @@ type ThemeProviderProps = {
 
 type ThemeProviderState = {
   theme: ThemeEnum;
-  setTheme: (theme: ThemeEnum, persist?: boolean) => void;
+  setTheme: (
+    theme: ThemeEnum,
+    persist?: boolean,
+    origin?: ThemeTransitionOrigin,
+  ) => void;
 };
 
 const initialState: ThemeProviderState = {
@@ -53,19 +117,82 @@ export function ThemeProvider({
   );
   const persistRef = useRef(true);
 
-  const setTheme = useCallback((nextTheme: ThemeEnum, persist = true) => {
-    persistRef.current = persist;
-    setThemeState(nextTheme);
-  }, []);
+  const applyRootThemeClass = useCallback(
+    (nextTheme: ThemeEnum, persist: boolean) => {
+      const root = window.document.documentElement;
+      root.classList.remove(ThemeEnum.Light, ThemeEnum.Dark);
+      if (persist) {
+        localStorage.setItem(storageKey, nextTheme);
+      }
+      root.classList.add(nextTheme);
+    },
+    [storageKey],
+  );
+
+  const setTheme = useCallback(
+    (
+      nextTheme: ThemeEnum,
+      persist = true,
+      origin?: ThemeTransitionOrigin,
+    ) => {
+      persistRef.current = persist;
+
+      const pt = resolveOriginPoint(origin);
+      const doc = document as DocumentWithViewTransition;
+      const reducedMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      if (
+        pt &&
+        !reducedMotion &&
+        typeof doc.startViewTransition === 'function' &&
+        nextTheme !== theme
+      ) {
+        ensureCircleViewTransitionStyle();
+        const endRadius = Math.hypot(
+          Math.max(pt.x, window.innerWidth - pt.x),
+          Math.max(pt.y, window.innerHeight - pt.y),
+        );
+
+        const transition = doc.startViewTransition(() => {
+          applyRootThemeClass(nextTheme, persist);
+          flushSync(() => {
+            setThemeState(nextTheme);
+          });
+        });
+
+        transition.ready
+          .then(() => {
+            document.documentElement.animate(
+              {
+                clipPath: [
+                  `circle(0px at ${pt.x}px ${pt.y}px)`,
+                  `circle(${endRadius}px at ${pt.x}px ${pt.y}px)`,
+                ],
+              },
+              {
+                duration: 620,
+                easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                pseudoElement: '::view-transition-new(root)',
+              },
+            );
+          })
+          .catch(() => {
+            // Fallback silently if transition is aborted
+          });
+        return;
+      }
+
+      setThemeState(nextTheme);
+    },
+    [applyRootThemeClass, theme],
+  );
 
   useEffect(() => {
-    const root = window.document.documentElement;
-    root.classList.remove(ThemeEnum.Light, ThemeEnum.Dark);
-    if (persistRef.current) {
-      localStorage.setItem(storageKey, theme);
-    }
-    root.classList.add(theme);
-  }, [storageKey, theme]);
+    applyRootThemeClass(theme, persistRef.current);
+  }, [applyRootThemeClass, theme]);
 
   return (
     <ThemeProviderContext.Provider

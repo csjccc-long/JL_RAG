@@ -3,37 +3,39 @@ import { useLayoutEffect, useRef } from 'react';
 import { liquidAudio } from './liquid-audio';
 import './liquid-trail.css';
 
-// 网格上的一层 WebGL 液体，机理照顶部导航栏（gooey-nav）的切换效果：
-// 把卡片液面当成一池液体，指针带着液滴走的时候，从液面里“抽”出一根液丝——
-// 液丝是一串由粗到细的锥形胶囊，根始终钉在卡片液面上（不断开），
-// 所以看上去一直连着原液体；落进另一张卡片时整串往入口里收缩、半径归零，
-// 那张卡的液面同时鼓一下再回弹（质量转移）。
-const MAX_DROPS = 24;
+/**
+ * 统一的跨卡片 + 单卡内部纯色液态墨水引擎（复刻参考视频：文字扭曲、液体波动流动、飞溅与粘连）：
+ *
+ * - 全局纯色单墨（亮色模式 `#0b0b0e` 纯黑墨液，暗色模式 `#f4f4f5` 纯白墨液），无彩色渐变。
+ * - 全局仅占用 1 个 WebGL2 上下文；仅在 `queueMicrotask` 确认画布真正离开 DOM 时释放，
+ *   避免 React StrictMode / HMR 复用画布造成丢失态白屏。
+ * - 液体的波动与流动：沿指针流动方向驱动的 FBM 流体平流与行波扰动，叠加微弱重力下垂与
+ *   弹性回缩；跨卡 9 节弹簧液丝带中段重力下垂、沿丝传播的波动振颤与邻近卡片磁吸伸舌。
+ * - 飞溅效果：36 枚速度拉伸水滴形（`sdRoundCone`）纯色墨滴，在卡内快划、拉离边缘、
+ *   甩动液丝及撞击邻卡时爆发飞溅并随重力下坠收缩。
+ * - 文字扭曲：每张卡片内置轻量 SVG `<filter>`（`feTurbulence` + `feDisplacementMap`），
+ *   由指针划动速度与跨卡落液冲击实时驱动波浪频率与位移幅度，停驻后平滑回弹至锐利文字。
+ */
+
 const MAX_CARDS = 16;
-// 融合半径：越小越分得开，越不会糊成一坨
-const SMOOTH = 16;
-// 液滴半径 = 卡片高度 × 这个比例（卡片 118px → 头约 12px，比卡片液面细）
-const DROP_RATIO = 0.115;
-// 液丝由几节组成（头 + 颈 + 根）
-const LINKS = 5;
-// 每节之间的间隔：指针停下时液丝还是保持这个长度
-const TRAIL_GAP = 38;
-// 卡片表面那一端的粗细上限，保证溢出的液体比卡片液面细
-const ROOT_RADIUS = 5.2;
-// 液丝拉长时的收细范围
-const THIN_NEAR = 30;
-const THIN_FAR = 240;
-const THIN_FLOOR = 0.55;
-const EMERGE_TIME = 0.14;
-// 出口处的“开口”半径：让液丝能画进卡片内部一点，
-// 把卡片液面凹进去的那道缝糊住（同色，看不出叠了一层）
-const SEAL_RADIUS = 30;
-// 落液时溅起来的小液滴
-const MAX_SPLASH = 14;
-const SPLASH_GRAVITY = 620;
-const ABSORB_TIME = 0.26;
-// 质量弹簧（和导航栏同一组参数）
-const ZETA = 0.72;
+const MAX_DROPS = 18;
+const MAX_BRUSH = 34;
+const MAX_SPLASH = 36;
+
+const SMOOTH = 24;
+const DROP_RATIO = 0.145;
+const LINKS = 9;
+const TRAIL_GAP = 26;
+const ROOT_RADIUS = 11.5;
+const THIN_NEAR = 28;
+const THIN_FAR = 265;
+const THIN_FLOOR = 0.36;
+const EMERGE_TIME = 0.12;
+const SEAL_RADIUS = 24;
+const SPLASH_GRAVITY = 760;
+const ABSORB_TIME = 0.28;
+const ZETA = 0.66;
+const KISS_DISTANCE = 96;
 
 const VERTEX = `#version 300 es
 in vec2 aPosition;
@@ -46,29 +48,75 @@ const FRAGMENT = `#version 300 es
 precision highp float;
 
 #define MAX_CARDS 16
-#define MAX_DROPS 24
-#define MAX_SPLASH 14
+#define MAX_DROPS 18
+#define MAX_BRUSH 34
+#define MAX_SPLASH 36
 
 uniform vec2 uSize;
 uniform float uRatio;
+uniform float uTime;
+uniform float uMaskCards;
+uniform vec3 uInk;
+// 全局流动方向与波动强度：xy 归一化方向，z 速度强度 (0..1)
+uniform vec3 uFlow;
+
 uniform vec4 uCards[MAX_CARDS];
 uniform int uCardCount;
+
+// 跨卡液丝：xy 位置、z 半径、w 备用
 uniform vec4 uDrops[MAX_DROPS];
 uniform vec4 uRoots[MAX_DROPS];
 uniform int uDropCount;
-// 溅出来的小液滴：xy 位置、z 半径
+
+// 卡内墨液笔触：xy 位置、z 半径、w 备用
+uniform vec4 uBrush[MAX_BRUSH];
+uniform vec4 uBrushPrev[MAX_BRUSH];
+uniform int uBrushCount;
+
+// 飞溅墨滴：xy 位置、z 头部半径、w 备用；vel: xy 尾端偏移、z 尾部半径
 uniform vec4 uSplash[MAX_SPLASH];
+uniform vec4 uSplashTail[MAX_SPLASH];
 uniform int uSplashCount;
-uniform float uSmooth;
-uniform vec3 uInk;
-// 落液时贴在卡片边上的那团液体：xy 位置、z 半径
-uniform vec4 uEntry;
-// 抽液时被顶起来的液面鼓包：xy 位置、z 半径
+
+// 源/目标弯月面鼓包 & 邻近磁吸液舌
 uniform vec4 uSource;
-// 液丝出口处给卡片开的小口：xy 位置、z 半径
+uniform vec4 uEntry;
+uniform vec4 uKiss;
+uniform vec4 uKissAnchor;
 uniform vec4 uSeal;
+uniform vec4 uEntrySeal;
+uniform float uSmooth;
 
 out vec4 outColor;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 34.5);
+  return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}
+
+float fbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.52;
+  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+  for (int i = 0; i < 3; i++) {
+    v += a * vnoise(p);
+    p = rot * p * 2.04 + vec2(13.7, 29.3);
+    a *= 0.48;
+  }
+  return v;
+}
 
 float sdCard(vec2 p, vec4 card) {
   vec2 q = abs(p - card.xy) - card.zw + 18.0;
@@ -80,7 +128,6 @@ float smoothMin(float a, float b, float k) {
   return mix(b, a, h) - k * h * (1.0 - h);
 }
 
-// 两头半径不同的锥形胶囊：液丝就是靠它一节一节接起来
 float sdRoundCone(vec2 p, vec2 a, vec2 b, float r1, float r2) {
   vec2 ba = b - a;
   float l2 = max(dot(ba, ba), 1e-4);
@@ -90,31 +137,22 @@ float sdRoundCone(vec2 p, vec2 a, vec2 b, float r1, float r2) {
   vec2 pa = p - a;
   float y = dot(pa, ba);
   float z = y - l2;
-  float x2 = dot(pa * l2 - ba * y, pa * l2 - ba * y);
+  vec2 qv = pa * l2 - ba * y;
+  float x2 = dot(qv, qv);
   float y2 = y * y * l2;
   float z2 = z * z * l2;
   float k = sign(rr) * rr * rr * x2;
   if (sign(z) * a2 * z2 > k) return sqrt(x2 + z2) * il2 - r2;
   if (sign(y) * a2 * y2 < k) return sqrt(x2 + y2) * il2 - r1;
-  return (sqrt(x2 * a2 * il2) + y * rr) * il2 - r1;
+  return (sqrt(max(0.0, x2 * a2 * il2)) + y * rr) * il2 - r1;
 }
 
 void main() {
   vec2 p = vec2(gl_FragCoord.x, uSize.y * uRatio - gl_FragCoord.y) / uRatio;
 
-  // 卡片自己就是实心液面：落在卡片里的部分不画（底下本来就是同一片白色）
-  float cardD = 1e5;
-  for (int i = 0; i < MAX_CARDS; i++) {
-    if (i >= uCardCount) break;
-    cardD = min(cardD, sdCard(p, uCards[i]));
-  }
-  float mask = smoothstep(-1.2, 1.2, cardD);
-  // 出口周围允许画到卡片里面，液丝才能和卡片液面真的连上
-  if (uSeal.z > 0.5) {
-    mask = max(mask, 1.0 - smoothstep(uSeal.z * 0.55, uSeal.z, length(p - uSeal.xy)));
-  }
-
   float d = 1e5;
+
+  // 1. 跨卡粘连液丝（带波动振颤）
   for (int i = 0; i < MAX_DROPS; i++) {
     if (i >= uDropCount) break;
     vec4 drop = uDrops[i];
@@ -122,29 +160,89 @@ void main() {
     float shape = length(p - drop.xy) - drop.z;
     vec4 root = uRoots[i];
     if (root.w > 0.5) {
-      shape = min(shape, sdRoundCone(p, drop.xy, root.xy, drop.z, max(root.z, 0.5)));
+      shape = min(shape, sdRoundCone(p, drop.xy, root.xy, drop.z, max(root.z, 0.7)));
     }
     d = smoothMin(d, shape, uSmooth);
   }
 
-  if (uEntry.z > 0.35) {
-    d = smoothMin(d, length(p - uEntry.xy) - uEntry.z, uSmooth);
+  // 2. 卡内流动笔触与呼吸液池
+  for (int i = 0; i < MAX_BRUSH; i++) {
+    if (i >= uBrushCount) break;
+    vec4 b = uBrush[i];
+    if (b.z <= 0.4) continue;
+    float shape = length(p - b.xy) - b.z;
+    vec4 bp = uBrushPrev[i];
+    if (bp.w > 0.5) {
+      shape = min(shape, sdRoundCone(p, b.xy, bp.xy, b.z, max(bp.z, 0.7)));
+    }
+    d = smoothMin(d, shape, uSmooth * 0.96);
   }
 
+  // 3. 源/目标弯月面鼓包
   if (uSource.z > 0.35) {
-    d = smoothMin(d, length(p - uSource.xy) - uSource.z, uSmooth);
+    d = smoothMin(d, length(p - uSource.xy) - uSource.z, uSmooth * 1.2);
+  }
+  if (uEntry.z > 0.35) {
+    d = smoothMin(d, length(p - uEntry.xy) - uEntry.z, uSmooth * 1.25);
   }
 
+  // 4. 邻近卡片磁吸伸舌
+  if (uKiss.z > 0.35) {
+    float s = length(p - uKiss.xy) - uKiss.z;
+    if (uKissAnchor.w > 0.5) {
+      s = min(s, sdRoundCone(p, uKiss.xy, uKissAnchor.xy, uKiss.z, max(uKissAnchor.z, 0.9)));
+    }
+    d = smoothMin(d, s, uSmooth * 1.15);
+  }
+
+  // 5. 速度拉伸水滴形飞溅墨滴
   for (int i = 0; i < MAX_SPLASH; i++) {
     if (i >= uSplashCount) break;
-    vec4 drop = uSplash[i];
-    if (drop.z <= 0.3) continue;
-    d = smoothMin(d, length(p - drop.xy) - drop.z, uSmooth * 0.55);
+    vec4 sp = uSplash[i];
+    if (sp.z <= 0.3) continue;
+    vec4 tail = uSplashTail[i];
+    float s;
+    if (tail.w > 0.5) {
+      s = sdRoundCone(p, sp.xy, tail.xy, sp.z, max(tail.z, 0.25));
+    } else {
+      s = length(p - sp.xy) - sp.z;
+    }
+    d = smoothMin(d, s, uSmooth * 0.42);
   }
 
-  float aa = max(fwidth(d), 0.6);
-  float body = clamp(0.5 - d / aa, 0.0, 1.0) * mask;
-  outColor = vec4(uInk * body, body);
+  if (d > 16.0) discard;
+
+  // 液体的波动与流动：沿 uFlow 平流的多频 FBM + 方向行波
+  vec2 flowShift = uFlow.xy * (uTime * 1.85);
+  float nMacro = fbm(p * 0.026 - flowShift + vec2(0.0, -uTime * 0.42));
+  float nFine = vnoise(p * 0.072 - flowShift * 1.9 + vec2(uTime * 0.55, -uTime * 0.36));
+  float along = dot(p, uFlow.xy);
+  float across = dot(p, vec2(-uFlow.y, uFlow.x));
+  float ripple = sin(along * 0.095 - uTime * 7.8 + nMacro * 3.2) * (0.85 + uFlow.z * 1.95);
+  float crossWave = cos(across * 0.075 + uTime * 5.2 + nFine * 2.4) * 1.15;
+
+  float waveAmp = mix(3.4, 7.2, uFlow.z);
+  float organic = (nMacro - 0.5) * waveAmp * 1.35 + (nFine - 0.5) * waveAmp * 0.45;
+  float dWave = d + organic + ripple + crossWave;
+
+  if (dWave > 1.8) discard;
+
+  // Pass 2 严格仅绘卡片外部，避免纯色弯月面封口圆越界盖住卡内风景图形成黑点
+  float mask = 1.0;
+  if (uMaskCards > 0.5) {
+    float cardD = 1e5;
+    for (int i = 0; i < MAX_CARDS; i++) {
+      if (i >= uCardCount) break;
+      cardD = min(cardD, sdCard(p, uCards[i]));
+    }
+    mask = smoothstep(-0.2, 0.9, cardD);
+    if (mask < 0.004) discard;
+  }
+
+  // 纯色锐利抗锯齿墨液（无彩色渐变、无杂色）
+  float aa = max(fwidth(dWave), 0.72);
+  float alpha = clamp(0.5 - dWave / aa, 0.0, 1.0) * mask;
+  outColor = vec4(uInk * alpha, alpha);
 }
 `;
 
@@ -157,20 +255,14 @@ const compileShader = (
   if (!shader) return null;
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
-  return shader;
-};
-
-const parseRgb = (value: string) => {
-  const match = /rgba?\(([^)]+)\)/i.exec(value);
-  if (!match) return [0.96, 0.96, 0.96];
-  const parts = match[1]
-    .split(/[\s,/]+/)
-    .filter(Boolean)
-    .map(Number);
-  if (parts.length < 3 || parts.slice(0, 3).some((n) => !Number.isFinite(n))) {
-    return [0.96, 0.96, 0.96];
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    if (!gl.isContextLost()) {
+      console.warn('[LiquidTrail] shader compile error:', gl.getShaderInfoLog(shader));
+    }
+    gl.deleteShader(shader);
+    return null;
   }
-  return [parts[0] / 255, parts[1] / 255, parts[2] / 255];
+  return shader;
 };
 
 type Point = { x: number; y: number };
@@ -180,28 +272,59 @@ type CardBox = {
   top: number;
   right: number;
   bottom: number;
-  el: Element;
+  el: HTMLElement;
 };
 
-// 液丝上的一节：前面的（i 大的）追指针，后面的接在前一节上
 type Node = {
   x: number;
   y: number;
   vx: number;
   vy: number;
-  // 半径系数（0..1，最小的那节贴着卡片表面）
   weight: number;
-  // 当前半径
   r: number;
-  // 这一节接在哪（前一节，或者卡片液面里的固定点）
   root: Point;
-  // 落液瞬间相对入口的偏移：收进去的时候沿这个方向被吞掉，形状不散
   offset: Point;
   rootR: number;
-  // 0..1
   emerged: number;
   absorbed: number;
   delay: number;
+};
+
+type BrushBlob = {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r0: number;
+  r: number;
+  age: number;
+  life: number;
+  strokeId: number;
+  prevX: number;
+  prevY: number;
+  prevR: number;
+  hasPrev: boolean;
+  cardEl: HTMLElement;
+};
+
+type Splash = {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r0: number;
+  r: number;
+  life: number;
+  age: number;
+  insideCard: boolean;
+};
+
+type WarpState = {
+  energy: number;
+  dirX: number;
+  dirY: number;
+  phase: number;
+  active: boolean;
 };
 
 const clamp = (value: number, min: number, max: number) =>
@@ -210,7 +333,6 @@ const clamp = (value: number, min: number, max: number) =>
 const insideBox = (box: CardBox, x: number, y: number) =>
   x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
 
-// 从卡片里的一点朝指针方向穿过卡片表面：液体就是从这里被拔出来的
 const edgeMouth = (box: CardBox, from: Point, toward: Point): Point => {
   const dx = toward.x - from.x;
   const dy = toward.y - from.y;
@@ -225,13 +347,19 @@ const edgeMouth = (box: CardBox, from: Point, toward: Point): Point => {
   return { x: from.x + ux * hit, y: from.y + uy * hit };
 };
 
-// 把出口往卡片里面推一点：卡片液面的可见边界比外框要缩进几个像素，
-// 液丝如果刚好停在外框上就会看到一条缝。
+const nearestPointOnBox = (box: CardBox, p: Point): Point => ({
+  x: clamp(p.x, box.left, box.right),
+  y: clamp(p.y, box.top, box.bottom),
+});
+
 const intoCard = (mouth: Point, toward: Point, distance: number): Point => {
   const dx = toward.x - mouth.x;
   const dy = toward.y - mouth.y;
   const length = Math.hypot(dx, dy) || 1;
-  return { x: mouth.x + (dx / length) * distance, y: mouth.y + (dy / length) * distance };
+  return {
+    x: mouth.x + (dx / length) * distance,
+    y: mouth.y + (dy / length) * distance,
+  };
 };
 
 export function LiquidTrail({ className = '' }: { className?: string }) {
@@ -241,22 +369,36 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
     const canvas = canvasRef.current;
     if (!canvas) return;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
     const gl = canvas.getContext('webgl2', {
       alpha: true,
       premultipliedAlpha: true,
       antialias: false,
     });
-    if (!gl) return;
+    if (!gl || gl.isContextLost()) {
+      canvas.style.display = 'none';
+      return;
+    }
+    canvas.style.display = '';
 
     const program = gl.createProgram();
     const vertex = compileShader(gl, gl.VERTEX_SHADER, VERTEX);
     const fragment = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT);
-    if (!program || !vertex || !fragment) return;
+    if (!program || !vertex || !fragment) {
+      canvas.style.display = 'none';
+      return;
+    }
     gl.attachShader(program, vertex);
     gl.attachShader(program, fragment);
     gl.bindAttribLocation(program, 0, 'aPosition');
     gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      if (!gl.isContextLost()) {
+        console.warn('[LiquidTrail] program link error:', gl.getProgramInfoLog(program));
+      }
+      canvas.style.display = 'none';
+      return;
+    }
     gl.useProgram(program);
 
     const buffer = gl.createBuffer();
@@ -273,74 +415,235 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
     const loc = {
       size: uniform('uSize'),
       ratio: uniform('uRatio'),
+      time: uniform('uTime'),
+      maskCards: uniform('uMaskCards'),
+      ink: uniform('uInk'),
+      flow: uniform('uFlow'),
       cards: uniform('uCards'),
       cardCount: uniform('uCardCount'),
       drops: uniform('uDrops'),
       roots: uniform('uRoots'),
       dropCount: uniform('uDropCount'),
-      smooth: uniform('uSmooth'),
-      ink: uniform('uInk'),
-      entry: uniform('uEntry'),
-      source: uniform('uSource'),
-      seal: uniform('uSeal'),
+      brush: uniform('uBrush'),
+      brushPrev: uniform('uBrushPrev'),
+      brushCount: uniform('uBrushCount'),
       splash: uniform('uSplash'),
+      splashTail: uniform('uSplashTail'),
       splashCount: uniform('uSplashCount'),
+      smooth: uniform('uSmooth'),
+      source: uniform('uSource'),
+      entry: uniform('uEntry'),
+      kiss: uniform('uKiss'),
+      kissAnchor: uniform('uKissAnchor'),
+      seal: uniform('uSeal'),
+      entrySeal: uniform('uEntrySeal'),
     };
 
     const nodeData = new Float32Array(MAX_DROPS * 4);
     const rootData = new Float32Array(MAX_DROPS * 4);
+    const brushData = new Float32Array(MAX_BRUSH * 4);
+    const brushPrevData = new Float32Array(MAX_BRUSH * 4);
     const cardData = new Float32Array(MAX_CARDS * 4);
     const splashData = new Float32Array(MAX_SPLASH * 4);
+    const splashTailData = new Float32Array(MAX_SPLASH * 4);
 
-    // 溅起液滴的状态
-    type Splash = {
-      x: number;
-      y: number;
-      vx: number;
-      vy: number;
-      r0: number;
-      r: number;
-      life: number;
-      age: number;
+    // 每张卡片的 2D 裁切画布 + 高清真实风景图缓存 + SVG 液态扭曲滤镜节点缓存
+    const cardCtxCache = new WeakMap<
+      HTMLElement,
+      { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }
+    >();
+    const cardWarpDomCache = new WeakMap<
+      HTMLElement,
+      {
+        turb: Element | null;
+        disp: Element | null;
+        warpEl: HTMLElement | null;
+        inkCanvas: HTMLCanvasElement | null;
+        filterId: string;
+      }
+    >();
+    const warpStates = new Map<HTMLElement, WarpState>();
+    const dirtyCardsPrev = new Set<HTMLElement>();
+
+    // 预加载 6 张本地高清多彩风景摄影图（优胜美地霞光、金色群山、粉金海滩、星空极光、蓝天金花、多洛米蒂翡翠湖）
+    const SCENERY_URLS = [
+      '/agent-card-scenery/scenery-1.jpg',
+      '/agent-card-scenery/scenery-2.jpg',
+      '/agent-card-scenery/scenery-3.jpg',
+      '/agent-card-scenery/scenery-4.jpg',
+      '/agent-card-scenery/scenery-5.jpg',
+      '/agent-card-scenery/scenery-6.jpg',
+    ];
+    const sceneryImages: HTMLImageElement[] = SCENERY_URLS.map((src) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = src;
+      return img;
+    });
+
+    const hashCardSeed = (str: string) => {
+      let h = 2166136261;
+      for (let i = 0; i < str.length; i += 1) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return h >>> 0;
     };
-    let splash: Splash[] = [];
-    let seed = 7;
+
+    const getCardSceneryImage = (el: HTMLElement): HTMLImageElement | null => {
+      const key =
+        el.getAttribute('data-agent-name') || el.getAttribute('data-warp-id') || 'agent';
+      const idx = hashCardSeed(key) % sceneryImages.length;
+      const img = sceneryImages[idx];
+      if (img && img.complete && img.naturalWidth > 0) {
+        return img;
+      }
+      // 若当前图尚未解码完成，临时兜底取任意一张已就绪的风景图
+      for (const fallback of sceneryImages) {
+        if (fallback.complete && fallback.naturalWidth > 0) return fallback;
+      }
+      return null;
+    };
+
+    /** 按 object-fit: cover 等比居中裁切绘制风景图，避免画面拉伸变形 */
+    const drawImageCover = (
+      ctx2d: CanvasRenderingContext2D,
+      img: HTMLImageElement,
+      dstW: number,
+      dstH: number,
+    ) => {
+      const iw = img.naturalWidth;
+      const ih = img.naturalHeight;
+      if (!iw || !ih) return;
+      const scale = Math.max(dstW / iw, dstH / ih);
+      const sw = dstW / scale;
+      const sh = dstH / scale;
+      const sx = (iw - sw) * 0.5;
+      const sy = (ih - sh) * 0.5;
+      ctx2d.drawImage(img, sx, sy, sw, sh, 0, 0, dstW, dstH);
+    };
+
+    const getCardCanvas = (el: HTMLElement) => {
+      const cached = cardCtxCache.get(el);
+      if (cached && cached.canvas.isConnected) return cached;
+      const sub = el.querySelector<HTMLCanvasElement>('.liquid-agent__ink-canvas');
+      if (!sub) return null;
+      const ctx = sub.getContext('2d');
+      if (!ctx) return null;
+      const bundle = { canvas: sub, ctx };
+      cardCtxCache.set(el, bundle);
+      return bundle;
+    };
+
+    const getWarpDom = (el: HTMLElement) => {
+      const cached = cardWarpDomCache.get(el);
+      if (cached && cached.warpEl?.isConnected && cached.inkCanvas?.isConnected) return cached;
+      const filterId = el.getAttribute('data-warp-id') || '';
+      const turb = filterId
+        ? el.querySelector(`#${filterId} feTurbulence`)
+        : null;
+      const disp = filterId
+        ? el.querySelector(`#${filterId} feDisplacementMap`)
+        : null;
+      const warpEl = el.querySelector<HTMLElement>('.liquid-agent__text-warp');
+      const inkCanvas = el.querySelector<HTMLCanvasElement>('.liquid-agent__ink-canvas');
+      const bundle = { turb, disp, warpEl, inkCanvas, filterId };
+      cardWarpDomCache.set(el, bundle);
+      return bundle;
+    };
+
+    const triggerWarp = (
+      el: HTMLElement,
+      amount: number,
+      dirX = 1,
+      dirY = 0,
+    ) => {
+      const len = Math.hypot(dirX, dirY) || 1;
+      let st = warpStates.get(el);
+      if (!st) {
+        st = { energy: 0, dirX: dirX / len, dirY: dirY / len, phase: 0, active: false };
+        warpStates.set(el, st);
+      }
+      st.energy = clamp(Math.max(st.energy, amount), 0, 1.35);
+      st.dirX = st.dirX * 0.4 + (dirX / len) * 0.6;
+      st.dirY = st.dirY * 0.4 + (dirY / len) * 0.6;
+    };
+
+    const resetAllWarps = () => {
+      warpStates.forEach((_st, el) => {
+        const dom = getWarpDom(el);
+        if (dom.disp) dom.disp.setAttribute('scale', '0');
+        if (dom.warpEl) {
+          dom.warpEl.style.filter = '';
+          dom.warpEl.style.transform = '';
+        }
+        if (dom.inkCanvas) {
+          dom.inkCanvas.style.filter = '';
+          dom.inkCanvas.style.transform = '';
+        }
+      });
+      warpStates.clear();
+    };
+
+    let seed = 19;
     const rand = () => {
       seed = (seed * 16807) % 2147483647;
       return seed / 2147483647;
     };
 
+    const getInkRgb = () =>
+      document.documentElement.classList.contains('dark')
+        ? [244 / 255, 244 / 255, 245 / 255]
+        : [11 / 255, 11 / 255, 14 / 255];
+
+    let ink = getInkRgb();
     let liquids: CardBox[] = [];
-    // 网格里所有卡片（模板卡也要挡住液体，不能把别人的卡盖住）
     let blockers: CardBox[] = [];
     let cardsAt = 0;
-    let ink = parseRgb(getComputedStyle(canvas).color);
     const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
     const view = { width: 1, height: 1 };
 
     let nodes: Node[] = [];
-    // 卡片液面上那个固定的“出口”，液丝从头到尾都钉在这里
+    let brushes: BrushBlob[] = [];
+    let splash: Splash[] = [];
+    let strokeSeq = 1;
+    let activeStrokeId = 0;
+    let lastBrushPos: Point | null = null;
+    let lastBrushCard: HTMLElement | null = null;
+    let hoveredCard: CardBox | null = null;
+    let hoverPuddleR = 0;
+    let hoverPuddlePos: Point = { x: 0, y: 0 };
+
     let mouth: Point | null = null;
     let pointer: Point = { x: 0, y: 0 };
     let source: CardBox | null = null;
     let lastInside: { point: Point; card: CardBox } | null = null;
     let sink: CardBox | null = null;
-    // 落液时的那团液体：位置 + 半径 + 已经过了多久
+
     let entry: Point | null = null;
     let entryAge = 0;
     let entryR = 0;
-    // 抽液时被带起来的那团液体：位置 + 半径 + 已经过了多久
+
     let sourceAt: Point | null = null;
     let sourceAge = 0;
     let sourceR = 0;
-    // 指针速度（驱动水流声）
+
+    let kissPos: Point = { x: 0, y: 0 };
+    let kissAnchor: Point = { x: 0, y: 0 };
+    let kissR = 0;
+    let kissActive = false;
+
+    let flowX = 1;
+    let flowY = 0;
+    let flowSpeed = 0;
     let pointerSpeed = 0;
     let lastMoveAt = 0;
+    let dripCooldown = 0;
+    let swipeSplashCooldown = 0;
     let clock = 0;
     let raf = 0;
     let last = 0;
-    let painted: { x0: number; y0: number; x1: number; y1: number } | null =
-      null;
+    let painted: { x0: number; y0: number; x1: number; y1: number } | null = null;
 
     const measure = () => {
       const rect = canvas.getBoundingClientRect();
@@ -362,20 +665,32 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
       const rect = canvas.getBoundingClientRect();
       liquids = [];
       blockers = [];
-      for (const node of nodesInGrid) {
+      nodesInGrid.forEach((node) => {
+        if (!(node instanceof HTMLElement)) return;
         const box = node.getBoundingClientRect();
-        if (box.width < 2 || box.height < 2) continue;
-        const entry = {
+        if (box.width < 2 || box.height < 2) return;
+        const item: CardBox = {
           left: box.left - rect.left,
           top: box.top - rect.top,
           right: box.right - rect.left,
           bottom: box.bottom - rect.top,
           el: node,
         };
-        blockers.push(entry);
-        if (node.classList.contains('liquid-agent')) liquids.push(entry);
-      }
+        blockers.push(item);
+        if (node.classList.contains('liquid-agent')) liquids.push(item);
+      });
       cardsAt = performance.now();
+    };
+
+    const clearAllCardCanvases = () => {
+      dirtyCardsPrev.forEach((el) => {
+        const bundle = getCardCanvas(el);
+        if (bundle) {
+          bundle.ctx.clearRect(0, 0, bundle.canvas.width, bundle.canvas.height);
+        }
+        el.removeAttribute('data-ink-active');
+      });
+      dirtyCardsPrev.clear();
     };
 
     const clearAll = () => {
@@ -383,12 +698,15 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       painted = null;
+      clearAllCardCanvases();
+      resetAllWarps();
     };
 
     const stop = () => {
       cancelAnimationFrame(raf);
       raf = 0;
       nodes = [];
+      brushes = [];
       splash = [];
       mouth = null;
       entry = null;
@@ -397,7 +715,14 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
       sourceAt = null;
       sourceAge = 0;
       sourceR = 0;
+      kissR = 0;
+      kissActive = false;
+      hoverPuddleR = 0;
+      hoveredCard = null;
+      lastBrushPos = null;
+      lastBrushCard = null;
       pointerSpeed = 0;
+      flowSpeed = 0;
       source = null;
       lastInside = null;
       sink = null;
@@ -410,80 +735,212 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
       return card ? card.bottom - card.top : 118;
     };
 
+    const pushBrushBlob = (
+      at: Point,
+      cardEl: HTMLElement,
+      r0: number,
+      life: number,
+      vx = 0,
+      vy = 0,
+    ) => {
+      const canLink =
+        lastBrushCard === cardEl &&
+        lastBrushPos !== null &&
+        Math.hypot(at.x - lastBrushPos.x, at.y - lastBrushPos.y) < 130;
+      const prev = canLink ? lastBrushPos : null;
+      const prevBlob =
+        canLink &&
+        brushes.length > 0 &&
+        brushes[brushes.length - 1].strokeId === activeStrokeId
+          ? brushes[brushes.length - 1]
+          : null;
+
+      brushes.push({
+        x: at.x,
+        y: at.y,
+        vx,
+        vy,
+        r0,
+        r: r0 * 0.55,
+        age: 0,
+        life,
+        strokeId: activeStrokeId,
+        prevX: prev ? prev.x : at.x,
+        prevY: prev ? prev.y : at.y,
+        prevR: prevBlob ? prevBlob.r0 * 0.88 : r0 * 0.72,
+        hasPrev: Boolean(prev),
+        cardEl,
+      });
+      if (brushes.length > MAX_BRUSH - 1) {
+        brushes.shift();
+      }
+      lastBrushPos = { x: at.x, y: at.y };
+      lastBrushCard = cardEl;
+    };
+
+    const spawnSplash = (
+      at: Point,
+      dirX: number,
+      dirY: number,
+      count: number,
+      options?: {
+        speedMin?: number;
+        speedRange?: number;
+        spread?: number;
+        rMin?: number;
+        rRange?: number;
+        insideCard?: boolean;
+      },
+    ) => {
+      const {
+        speedMin = 110,
+        speedRange = 230,
+        spread = 1.65,
+        rMin = 2.0,
+        rRange = 5.4,
+        insideCard = false,
+      } = options ?? {};
+      const len = Math.hypot(dirX, dirY) || 1;
+      const base = Math.atan2(dirY / len, dirX / len);
+      for (let i = 0; i < count; i += 1) {
+        const angle = base + (rand() - 0.5) * spread;
+        const speed = speedMin + rand() * speedRange;
+        // 大小混排：少量较大墨滴 + 多数细小飞沫
+        const big = rand() > 0.78 ? 1.55 : 1.0;
+        const r0 = (rMin + rand() * rRange) * big;
+        splash.push({
+          x: at.x + (dirX / len) * 2 + (rand() - 0.5) * 10,
+          y: at.y + (dirY / len) * 2 + (rand() - 0.5) * 10,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          r0,
+          r: r0,
+          life: 0.38 + rand() * 0.38,
+          age: 0,
+          insideCard,
+        });
+      }
+      if (splash.length > MAX_SPLASH) {
+        splash.splice(0, splash.length - MAX_SPLASH);
+      }
+    };
+
     const render = () => {
-      let count = 0;
       let x0 = Infinity;
       let y0 = Infinity;
       let x1 = -Infinity;
       let y1 = -Infinity;
-      for (const node of nodes) {
-        if (node.delay > 0 || node.r <= 0.35) continue;
-        if (count >= MAX_DROPS) break;
-        nodeData[count * 4] = node.x;
-        nodeData[count * 4 + 1] = node.y;
-        nodeData[count * 4 + 2] = node.r;
-        nodeData[count * 4 + 3] = 0;
-        rootData[count * 4] = node.root.x;
-        rootData[count * 4 + 1] = node.root.y;
-        rootData[count * 4 + 2] = Math.max(0.5, node.rootR);
-        rootData[count * 4 + 3] = 1;
-        const pad = Math.max(node.r, node.rootR);
-        x0 = Math.min(x0, node.x - node.r, node.root.x - pad);
-        y0 = Math.min(y0, node.y - node.r, node.root.y - pad);
-        x1 = Math.max(x1, node.x + node.r, node.root.x + pad);
-        y1 = Math.max(y1, node.y + node.r, node.root.y + pad);
-        count += 1;
-      }
-      nodeData.fill(0, count * 4);
-      rootData.fill(0, count * 4);
 
-      // 溅起的小液滴
+      const expand = (px: number, py: number, pr: number) => {
+        x0 = Math.min(x0, px - pr);
+        y0 = Math.min(y0, py - pr);
+        x1 = Math.max(x1, px + pr);
+        y1 = Math.max(y1, py + pr);
+      };
+
+      // 1. 跨卡液丝
+      let dropCount = 0;
+      for (const node of nodes) {
+        if (node.delay > 0 || node.r <= 0.35 || dropCount >= MAX_DROPS) continue;
+        nodeData[dropCount * 4] = node.x;
+        nodeData[dropCount * 4 + 1] = node.y;
+        nodeData[dropCount * 4 + 2] = node.r;
+        nodeData[dropCount * 4 + 3] = 0;
+        rootData[dropCount * 4] = node.root.x;
+        rootData[dropCount * 4 + 1] = node.root.y;
+        rootData[dropCount * 4 + 2] = Math.max(0.7, node.rootR);
+        rootData[dropCount * 4 + 3] = 1;
+        expand(node.x, node.y, node.r);
+        expand(node.root.x, node.root.y, Math.max(node.r, node.rootR));
+        dropCount += 1;
+      }
+      nodeData.fill(0, dropCount * 4);
+      rootData.fill(0, dropCount * 4);
+
+      // 2. 卡内流动笔触 + 悬停呼吸液池
+      let brushCount = 0;
+      for (const b of brushes) {
+        if (b.r <= 0.4 || brushCount >= MAX_BRUSH - 1) continue;
+        brushData[brushCount * 4] = b.x;
+        brushData[brushCount * 4 + 1] = b.y;
+        brushData[brushCount * 4 + 2] = b.r;
+        brushData[brushCount * 4 + 3] = 0;
+        brushPrevData[brushCount * 4] = b.prevX;
+        brushPrevData[brushCount * 4 + 1] = b.prevY;
+        brushPrevData[brushCount * 4 + 2] = b.prevR;
+        brushPrevData[brushCount * 4 + 3] = b.hasPrev ? 1 : 0;
+        expand(b.x, b.y, b.r);
+        if (b.hasPrev) expand(b.prevX, b.prevY, b.prevR);
+        brushCount += 1;
+      }
+      if (hoveredCard && hoverPuddleR > 0.6 && brushCount < MAX_BRUSH) {
+        brushData[brushCount * 4] = hoverPuddlePos.x;
+        brushData[brushCount * 4 + 1] = hoverPuddlePos.y;
+        brushData[brushCount * 4 + 2] = hoverPuddleR;
+        brushData[brushCount * 4 + 3] = 0;
+        brushPrevData[brushCount * 4 + 3] = 0;
+        expand(hoverPuddlePos.x, hoverPuddlePos.y, hoverPuddleR);
+        brushCount += 1;
+      }
+      brushData.fill(0, brushCount * 4);
+      brushPrevData.fill(0, brushCount * 4);
+
+      // 3. 速度拉伸水滴形飞溅墨滴
       let splashCount = 0;
       for (const drop of splash) {
         if (drop.r <= 0.3 || splashCount >= MAX_SPLASH) continue;
+        const spd = Math.hypot(drop.vx, drop.vy);
+        const stretch = clamp(spd * 0.032, 0, drop.r * 3.8);
+        const hasTail = stretch > 1.2;
+        const tx = hasTail ? drop.x - (drop.vx / (spd || 1)) * stretch : drop.x;
+        const ty = hasTail ? drop.y - (drop.vy / (spd || 1)) * stretch : drop.y;
+        const tr = drop.r * 0.24;
+
         splashData[splashCount * 4] = drop.x;
         splashData[splashCount * 4 + 1] = drop.y;
         splashData[splashCount * 4 + 2] = drop.r;
         splashData[splashCount * 4 + 3] = 0;
-        x0 = Math.min(x0, drop.x - drop.r);
-        y0 = Math.min(y0, drop.y - drop.r);
-        x1 = Math.max(x1, drop.x + drop.r);
-        y1 = Math.max(y1, drop.y + drop.r);
+        splashTailData[splashCount * 4] = tx;
+        splashTailData[splashCount * 4 + 1] = ty;
+        splashTailData[splashCount * 4 + 2] = tr;
+        splashTailData[splashCount * 4 + 3] = hasTail ? 1 : 0;
+
+        expand(drop.x, drop.y, drop.r);
+        if (hasTail) expand(tx, ty, tr + 1);
         splashCount += 1;
       }
       splashData.fill(0, splashCount * 4);
+      splashTailData.fill(0, splashCount * 4);
 
-      // 出口开口也要算进包围盒
-      if (mouth) {
-        x0 = Math.min(x0, mouth.x - SEAL_RADIUS);
-        y0 = Math.min(y0, mouth.y - SEAL_RADIUS);
-        x1 = Math.max(x1, mouth.x + SEAL_RADIUS);
-        y1 = Math.max(y1, mouth.y + SEAL_RADIUS);
+      if (mouth) expand(mouth.x, mouth.y, SEAL_RADIUS);
+      if (sourceAt && sourceR > 0.35) expand(sourceAt.x, sourceAt.y, sourceR);
+      if (entry && entryR > 0.35) expand(entry.x, entry.y, entryR + SEAL_RADIUS * 0.5);
+      if (kissActive && kissR > 0.35) {
+        expand(kissPos.x, kissPos.y, kissR);
+        expand(kissAnchor.x, kissAnchor.y, kissR * 0.9);
       }
 
-      // 抽液那一口的鼓包也算进包围盒
-      if (sourceAt && sourceR > 0.35) {
-        x0 = Math.min(x0, sourceAt.x - sourceR);
-        y0 = Math.min(y0, sourceAt.y - sourceR);
-        x1 = Math.max(x1, sourceAt.x + sourceR);
-        y1 = Math.max(y1, sourceAt.y + sourceR);
-      }
+      const hasWork =
+        dropCount > 0 ||
+        brushCount > 0 ||
+        splashCount > 0 ||
+        entryR > 0.35 ||
+        sourceR > 0.35 ||
+        (kissActive && kissR > 0.35);
 
-      // 落液那团液体也算进包围盒
-      if (entry && entryR > 0.35) {
-        x0 = Math.min(x0, entry.x - entryR);
-        y0 = Math.min(y0, entry.y - entryR);
-        x1 = Math.max(x1, entry.x + entryR);
-        y1 = Math.max(y1, entry.y + entryR);
-      }
-
-      if (!count && entryR <= 0.35 && sourceR <= 0.35 && !splashCount) {
-        if (painted) clearAll();
+      if (!hasWork) {
+        if (painted || dirtyCardsPrev.size > 0) {
+          gl.disable(gl.SCISSOR_TEST);
+          gl.clearColor(0, 0, 0, 0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          painted = null;
+          clearAllCardCanvases();
+        }
         return;
       }
 
       const cardCount = Math.min(blockers.length, MAX_CARDS);
-      for (let i = 0; i < cardCount; i++) {
+      for (let i = 0; i < cardCount; i += 1) {
         const card = blockers[i];
         cardData[i * 4] = (card.left + card.right) / 2;
         cardData[i * 4 + 1] = (card.top + card.bottom) / 2;
@@ -494,59 +951,152 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
 
       gl.uniform2f(loc.size, view.width, view.height);
       gl.uniform1f(loc.ratio, ratio);
+      gl.uniform1f(loc.time, clock);
+      gl.uniform3fv(loc.ink, ink);
+      gl.uniform3f(loc.flow, flowX, flowY, clamp(flowSpeed, 0, 1));
       gl.uniform4fv(loc.cards, cardData);
       gl.uniform1i(loc.cardCount, cardCount);
       gl.uniform4fv(loc.drops, nodeData);
       gl.uniform4fv(loc.roots, rootData);
-      gl.uniform1i(loc.dropCount, count);
+      gl.uniform1i(loc.dropCount, dropCount);
+      gl.uniform4fv(loc.brush, brushData);
+      gl.uniform4fv(loc.brushPrev, brushPrevData);
+      gl.uniform1i(loc.brushCount, brushCount);
       gl.uniform4fv(loc.splash, splashData);
+      gl.uniform4fv(loc.splashTail, splashTailData);
       gl.uniform1i(loc.splashCount, splashCount);
       gl.uniform1f(loc.smooth, SMOOTH);
-      gl.uniform3fv(loc.ink, ink);
+      gl.uniform4f(loc.source, sourceAt ? sourceAt.x : 0, sourceAt ? sourceAt.y : 0, sourceR, 0);
       gl.uniform4f(loc.entry, entry ? entry.x : 0, entry ? entry.y : 0, entryR, 0);
+      gl.uniform4f(loc.kiss, kissPos.x, kissPos.y, kissActive ? kissR : 0, 0);
       gl.uniform4f(
-        loc.source,
-        sourceAt ? sourceAt.x : 0,
-        sourceAt ? sourceAt.y : 0,
-        sourceR,
-        0,
+        loc.kissAnchor,
+        kissAnchor.x,
+        kissAnchor.y,
+        kissActive ? kissR * 0.78 : 0,
+        kissActive ? 1 : 0,
       );
+      gl.uniform4f(loc.seal, mouth ? mouth.x : 0, mouth ? mouth.y : 0, mouth ? SEAL_RADIUS : 0, 0);
       gl.uniform4f(
-        loc.seal,
-        mouth ? mouth.x : 0,
-        mouth ? mouth.y : 0,
-        mouth ? SEAL_RADIUS : 0,
+        loc.entrySeal,
+        entry ? entry.x : 0,
+        entry ? entry.y : 0,
+        entry && entryR > 0.5 ? SEAL_RADIUS : 0,
         0,
       );
 
-      // 只光栅化这一帧的包围盒（和上一帧的并起来），不整屏重画
-      const pad = SMOOTH + 6;
-      const box = {
-        x0: Math.floor((Math.min(x0, painted ? painted.x0 : x0) - pad) * ratio),
-        y0: Math.floor((Math.min(y0, painted ? painted.y0 : y0) - pad) * ratio),
-        x1: Math.ceil((Math.max(x1, painted ? painted.x1 : x1) + pad) * ratio),
-        y1: Math.ceil((Math.max(y1, painted ? painted.y1 : y1) + pad) * ratio),
+      const pad = SMOOTH + 18;
+      const curBox = {
+        x0: clamp(x0 - pad, 0, view.width),
+        y0: clamp(y0 - pad, 0, view.height),
+        x1: clamp(x1 + pad, 0, view.width),
+        y1: clamp(y1 + pad, 0, view.height),
       };
+      const union = {
+        x0: Math.floor(Math.min(curBox.x0, painted ? painted.x0 : curBox.x0) * ratio),
+        y0: Math.floor(Math.min(curBox.y0, painted ? painted.y0 : curBox.y0) * ratio),
+        x1: Math.ceil(Math.max(curBox.x1, painted ? painted.x1 : curBox.x1) * ratio),
+        y1: Math.ceil(Math.max(curBox.y1, painted ? painted.y1 : curBox.y1) * ratio),
+      };
+      const sw = Math.max(1, union.x1 - union.x0);
+      const sh = Math.max(1, union.y1 - union.y0);
+
       gl.enable(gl.SCISSOR_TEST);
-      gl.scissor(
-        box.x0,
-        canvas.height - box.y1,
-        Math.max(1, box.x1 - box.x0),
-        Math.max(1, box.y1 - box.y0),
-      );
+      gl.scissor(union.x0, canvas.height - union.y1, sw, sh);
+
+      const dirtyCardsNow = new Set<HTMLElement>();
+      const overlapping: Array<{ card: CardBox; touched: boolean }> = [];
+      for (const card of liquids) {
+        if (
+          card.right >= curBox.x0 &&
+          card.left <= curBox.x1 &&
+          card.bottom >= curBox.y0 &&
+          card.top <= curBox.y1
+        ) {
+          const touched =
+            (hoveredCard !== null && hoveredCard.el === card.el) ||
+            (sink !== null && sink.el === card.el) ||
+            (source !== null && source.el === card.el) ||
+            brushes.some((b) => b.cardEl === card.el && b.r > 0.6) ||
+            splash.some((s) => s.insideCard && insideBox(card, s.x, s.y));
+          overlapping.push({ card, touched });
+          dirtyCardsNow.add(card.el);
+        }
+      }
+
+      // Pass 1：完整渲染（含卡内），同步裁切到各活跃卡片的 2D 画布（位于文字之下）
+      if (overlapping.length > 0) {
+        gl.uniform1f(loc.maskCards, 0.0);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+        for (const { card, touched } of overlapping) {
+          const bundle = getCardCanvas(card.el);
+          if (!bundle) continue;
+          const cw = Math.max(1, Math.round((card.right - card.left) * ratio));
+          const ch = Math.max(1, Math.round((card.bottom - card.top) * ratio));
+          if (bundle.canvas.width !== cw || bundle.canvas.height !== ch) {
+            bundle.canvas.width = cw;
+            bundle.canvas.height = ch;
+          }
+          bundle.ctx.globalCompositeOperation = 'source-over';
+          bundle.ctx.clearRect(0, 0, cw, ch);
+          if (touched) {
+            const sx = Math.max(0, card.left * ratio);
+            const sy = Math.max(0, card.top * ratio);
+            const dx = sx - card.left * ratio;
+            const dy = sy - card.top * ratio;
+            const copyW = Math.min(cw - dx, canvas.width - sx);
+            const copyH = Math.min(ch - dy, canvas.height - sy);
+            if (copyW > 0 && copyH > 0) {
+              // 1) 写入液态消除区域遮罩形状
+              bundle.ctx.drawImage(canvas, sx, sy, copyW, copyH, dx, dy, copyW, copyH);
+              // 2) 在被消除区域内精准显示高清真实风景摄影图（等比 cover 裁切）
+              const sceneryImg = getCardSceneryImage(card.el);
+              if (sceneryImg) {
+                bundle.ctx.globalCompositeOperation = 'source-in';
+                drawImageCover(bundle.ctx, sceneryImg, cw, ch);
+                bundle.ctx.globalCompositeOperation = 'source-over';
+              }
+            }
+            if (!card.el.hasAttribute('data-ink-active')) {
+              card.el.setAttribute('data-ink-active', 'true');
+            }
+          } else {
+            card.el.removeAttribute('data-ink-active');
+          }
+        }
+      }
+
+      dirtyCardsPrev.forEach((el) => {
+        if (!dirtyCardsNow.has(el)) {
+          const bundle = getCardCanvas(el);
+          if (bundle) {
+            bundle.ctx.clearRect(0, 0, bundle.canvas.width, bundle.canvas.height);
+          }
+          el.removeAttribute('data-ink-active');
+        }
+      });
+      dirtyCardsPrev.clear();
+      dirtyCardsNow.forEach((el) => dirtyCardsPrev.add(el));
+
+      // Pass 2：可见顶层画布仅保留卡片外部的跨卡液桥与弯月面
+      gl.uniform1f(loc.maskCards, 1.0);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      painted = { x0: x0 - pad, y0: y0 - pad, x1: x1 + pad, y1: y1 + pad };
+
+      painted = curBox;
     };
 
-    // 从卡片液面上长出一串液丝：根钉在 mouth，头追指针
     const emit = (at: Point) => {
       const radius = cardHeight() * DROP_RATIO;
       mouth = at;
       nodes = [];
       for (let i = 0; i < LINKS; i += 1) {
-        const weight = 0.34 + 0.66 * Math.pow(i / (LINKS - 1), 0.75);
+        const t = i / (LINKS - 1);
+        const weight = 0.42 + 0.58 * Math.pow(t, 0.72);
         nodes.push({
           x: at.x,
           y: at.y,
@@ -559,56 +1109,60 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
           rootR: ROOT_RADIUS,
           emerged: 0,
           absorbed: 0,
-          delay: (LINKS - 1 - i) * 0.02,
+          delay: (LINKS - 1 - i) * 0.014,
         });
       }
     };
 
     const receive = (box: CardBox, at: Point) => {
-      const el = box.el as HTMLElement;
+      const el = box.el;
       el.classList.remove('liquid-agent--receive');
       el.style.setProperty('--liquid-receive-x', (at.x - box.left).toFixed(1) + 'px');
       el.style.setProperty('--liquid-receive-y', (at.y - box.top).toFixed(1) + 'px');
-      // 强制回流，让连续两次落液也能重新播动画
       void el.getBoundingClientRect();
       el.classList.add('liquid-agent--receive');
       window.setTimeout(() => {
         el.classList.remove('liquid-agent--receive');
-      }, 820);
-    };
+      }, 780);
 
-    // 飞溅：融合时从入口、溢出时从出口，沿“离开卡片”的方向甩出几颗小液滴。
-    // 传了 toward 就朝指针那边甩（被抽出来的液体是跟着手走的）。
-    const spawnSplash = (at: Point, card: CardBox, toward?: Point) => {
-      const cx = (card.left + card.right) / 2;
-      const cy = (card.top + card.bottom) / 2;
-      let nx = at.x - cx;
-      let ny = at.y - cy;
-      if (toward) {
-        nx = toward.x - at.x;
-        ny = toward.y - at.y;
-      }
-      const length = Math.hypot(nx, ny) || 1;
-      nx /= length;
-      ny /= length;
-      const base = Math.atan2(ny, nx);
-      const count = 7 + Math.floor(rand() * 3);
-      splash = [];
-      for (let i = 0; i < count; i += 1) {
-        const angle = base + (rand() - 0.5) * (toward ? 1.5 : 2.1);
-        const speed = (toward ? 120 : 95) + rand() * (toward ? 210 : 175);
-        const r0 = 3.4 + rand() * 4.4;
-        splash.push({
-          x: at.x + nx * 3 + (rand() - 0.5) * 8,
-          y: at.y + ny * 3 + (rand() - 0.5) * 8,
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed,
-          r0,
-          r: r0,
-          life: 0.42 + rand() * 0.28,
-          age: 0,
-        });
-      }
+      // 落液冲击：在目标卡内绽放纯色墨液浪花 + 触发强烈文字扭曲冲击波
+      strokeSeq += 1;
+      activeStrokeId = strokeSeq;
+      lastBrushPos = null;
+      lastBrushCard = null;
+      const cx = (box.left + box.right) / 2;
+      const cy = (box.top + box.bottom) / 2;
+      const dx = cx - at.x;
+      const dy = cy - at.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len;
+      const uy = dy / len;
+
+      pushBrushBlob(
+        { x: at.x + ux * 16, y: at.y + uy * 16 },
+        el,
+        48,
+        1.1,
+        ux * 58,
+        uy * 58 + 14,
+      );
+      pushBrushBlob(
+        { x: at.x + ux * 38, y: at.y + uy * 38 },
+        el,
+        34,
+        0.98,
+        ux * 92,
+        uy * 92 + 18,
+      );
+      spawnSplash(at, ux, uy, 8, {
+        speedMin: 110,
+        speedRange: 210,
+        spread: 1.9,
+        rMin: 2.2,
+        rRange: 4.6,
+        insideCard: true,
+      });
+      triggerWarp(el, 1.25, ux, uy);
     };
 
     const advance = (now: number) => {
@@ -616,18 +1170,44 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
       const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
       last = now;
       clock += dt;
-      if (now - cardsAt > 500) readCards();
+      if (now - cardsAt > 450) readCards();
 
       const steps = Math.max(1, Math.ceil(dt / (1 / 240)));
       const h = dt / steps;
       const radius = cardHeight() * DROP_RATIO;
 
+      // 1. 更新卡内流动笔触
+      for (const b of brushes) {
+        b.age += dt;
+        const p = b.age / b.life;
+        if (p >= 1) {
+          b.r = 0;
+          continue;
+        }
+        b.vy += 28 * dt;
+        b.vx *= Math.exp(-dt * 4.2);
+        b.vy *= Math.exp(-dt * 3.6);
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        const grow = p < 0.14 ? 0.52 + 0.56 * (p / 0.14) : 1.08;
+        const shrink = p > 0.32 ? 1 - Math.pow((p - 0.32) / 0.68, 1.45) : 1;
+        b.r = Math.max(0, b.r0 * grow * shrink);
+        b.prevR = Math.max(0, b.prevR * Math.exp(-dt * 1.15));
+      }
+      brushes = brushes.filter((b) => b.r > 0.4);
+
+      const puddleTarget = hoveredCard ? 26 + Math.sin(clock * 3.6) * 5.0 : 0;
+      hoverPuddleR += (puddleTarget - hoverPuddleR) * (1 - Math.exp(-dt * 10));
+      hoverPuddlePos.x += (pointer.x - hoverPuddlePos.x) * (1 - Math.exp(-dt * 16));
+      hoverPuddlePos.y += (pointer.y - hoverPuddlePos.y) * (1 - Math.exp(-dt * 16));
+
+      // 2. 更新跨卡 9 节弹簧液丝（含沿丝行波振颤 + 重力下垂）
+      let headNode: Node | null = null;
       for (let i = 0; i < nodes.length; i += 1) {
         const node = nodes[i];
         if (node.delay > 0) {
           node.delay = Math.max(0, node.delay - dt);
           if (!sink) {
-            // 还没出场时贴着卡片表面
             node.x = node.root.x;
             node.y = node.root.y;
             continue;
@@ -635,7 +1215,6 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
         }
         node.emerged = Math.min(1, node.emerged + dt / EMERGE_TIME);
 
-        // 前面一节的位置就是这个节点的根：液丝因此永远不断
         if (i > 0) {
           const prev = nodes[i - 1];
           node.root = { x: prev.x, y: prev.y };
@@ -644,34 +1223,41 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
         }
 
         if (sink) {
-          // 整根液丝沿各自相对入口的方向被吞进去：形状一路缩到入口，
-          // 不会先在最粗的那一节缩成一个悬空的球。
           if (node.delay <= 0) {
             node.absorbed = Math.min(1, node.absorbed + dt / ABSORB_TIME);
           }
-          const eat = 1 - Math.pow(1 - node.absorbed, 2.2);
+          const eat = 1 - Math.pow(1 - node.absorbed, 2.1);
           const center = mouth ?? node.root;
           node.x = center.x + node.offset.x * (1 - eat);
           node.y = center.y + node.offset.y * (1 - eat);
           node.vx = 0;
           node.vy = 0;
-          // 收液时先保持粗细被吸进去，最后才收细：整体变细会读成“被拉成针”
           node.r = radius * node.weight * Math.pow(1 - node.absorbed, 0.55);
           node.rootR =
             i === 0
               ? Math.max(1.2, ROOT_RADIUS * (1 - node.absorbed))
-              : Math.max(1.2, nodes[i - 1].r * 0.86);
+              : Math.max(1.2, nodes[i - 1].r * 0.88);
           continue;
         }
 
-        // 目标：指针身后第 i 个位置
         const back = (LINKS - 1 - i) * TRAIL_GAP;
         const dx = pointer.x - node.x;
         const dy = pointer.y - node.y;
         const far = Math.hypot(dx, dy) || 1;
-        const tx = pointer.x - (dx / far) * back;
-        const ty = pointer.y - (dy / far) * back;
-        const omega = 12 + 26 * (i / Math.max(1, LINKS - 1));
+        const frac = i / Math.max(1, LINKS - 1);
+        const midFactor = Math.sin(frac * Math.PI);
+        const sag = midFactor * clamp(far * 0.13, 0, 26);
+        // 沿液丝传播的横向波动（像拨动的粘稠液绳）
+        const nx = -dy / far;
+        const ny = dx / far;
+        const whip =
+          midFactor *
+          Math.sin(clock * 11.5 - i * 1.15) *
+          (2.8 + clamp(flowSpeed, 0, 1) * 9.5);
+
+        const tx = pointer.x - (dx / far) * back + nx * whip;
+        const ty = pointer.y - (dy / far) * back + sag + ny * whip;
+        const omega = 14 + 28 * frac;
         for (let n = 0; n < steps; n += 1) {
           node.vx += (omega * omega * (tx - node.x) - 2 * ZETA * omega * node.vx) * h;
           node.vy += (omega * omega * (ty - node.y) - 2 * ZETA * omega * node.vy) * h;
@@ -679,23 +1265,80 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
           node.y += node.vy * h;
         }
 
-        // 拉得越长越细：液丝被拽出来的那种紧绷感
         const stretched = Math.hypot(node.x - node.root.x, node.y - node.root.y);
         const thin = clamp(
           1 - (stretched - THIN_NEAR) / (THIN_FAR - THIN_NEAR),
           THIN_FLOOR,
           1,
         );
-        // 头端那颗是液滴本体，不完全跟着拉细，不然只剩一根线
-        const soften = i === nodes.length - 1 ? 0.82 + 0.18 * thin : thin;
-        node.r = radius * node.weight * node.emerged * soften;
+        const soften = i === nodes.length - 1 ? 0.88 + 0.12 * thin : thin;
+        const rootFlare = i <= 1 ? 1.28 - i * 0.14 : 1.0;
+        node.r = radius * node.weight * node.emerged * soften * rootFlare;
         node.rootR =
           i === 0
-            ? Math.max(2.2, ROOT_RADIUS * thin)
-            : Math.max(2.2, nodes[i - 1].r * 0.86);
+            ? Math.max(3.6, ROOT_RADIUS * (0.65 + 0.35 * thin))
+            : Math.max(2.2, nodes[i - 1].r * 0.88);
+        headNode = node;
       }
 
-      // 飞溅的液滴：甩出去、受重力下坠、边飞边被吸干
+      if (headNode && !sink) {
+        dripCooldown -= dt;
+        if (pointerSpeed > 620 && dripCooldown <= 0) {
+          dripCooldown = 0.055;
+          spawnSplash(
+            { x: headNode.x, y: headNode.y },
+            -headNode.vx,
+            -headNode.vy + 160,
+            3,
+            { speedMin: 70, speedRange: 170, spread: 1.5, rMin: 1.8, rRange: 4.0 },
+          );
+        }
+      }
+
+      // 3. 邻近卡片磁吸伸舌
+      kissActive = false;
+      if (headNode && !sink) {
+        let bestDist = KISS_DISTANCE;
+        let bestCard: CardBox | null = null;
+        let bestEdge: Point | null = null;
+        for (const card of liquids) {
+          if (source && card.el === source.el) continue;
+          const np = nearestPointOnBox(card, headNode);
+          const dist = Math.hypot(headNode.x - np.x, headNode.y - np.y);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestCard = card;
+            bestEdge = np;
+          }
+        }
+        if (bestCard && bestEdge) {
+          const pull = clamp(1 - bestDist / KISS_DISTANCE, 0, 1);
+          const reach = Math.pow(pull, 0.76) * 0.66;
+          kissAnchor = intoCard(
+            bestEdge,
+            {
+              x: (bestCard.left + bestCard.right) / 2,
+              y: (bestCard.top + bestCard.bottom) / 2,
+            },
+            6,
+          );
+          kissPos = {
+            x: bestEdge.x + (headNode.x - bestEdge.x) * reach,
+            y: bestEdge.y + (headNode.y - bestEdge.y) * reach,
+          };
+          kissR = 6 + pull * 16;
+          kissActive = true;
+          // 液舌接近时给邻卡文字一点轻微拉扯波纹
+          triggerWarp(
+            bestCard.el,
+            pull * 0.35,
+            headNode.x - bestEdge.x,
+            headNode.y - bestEdge.y,
+          );
+        }
+      }
+
+      // 4. 飞溅墨滴更新
       if (splash.length) {
         for (const drop of splash) {
           drop.age += dt;
@@ -705,13 +1348,12 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
             continue;
           }
           drop.vy += SPLASH_GRAVITY * dt;
-          drop.vx *= 1 - 2.2 * dt;
-          drop.vy *= 1 - 0.8 * dt;
+          drop.vx *= 1 - 1.8 * dt;
+          drop.vy *= 1 - 0.65 * dt;
           drop.x += drop.vx * dt;
           drop.y += drop.vy * dt;
           drop.r = drop.r0 * Math.pow(left, 0.55);
-          // 落回任何一张卡片上就被那张卡的液面吞掉
-          if (blockers.some((box) => insideBox(box, drop.x, drop.y))) {
+          if (!drop.insideCard && blockers.some((box) => insideBox(box, drop.x, drop.y))) {
             drop.r = 0;
             drop.age = drop.life;
           }
@@ -719,55 +1361,123 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
         splash = splash.filter((drop) => drop.r > 0.3);
       }
 
-      // 落液鼓包：冲击后过冲、回缩、再小一点地弹一下
+      // 5. 弯月面弹性鼓包
       if (entry) {
         entryAge += dt;
-        const decay = Math.exp(-entryAge * 4.6);
-        entryR = Math.max(0, 23 * decay * Math.cos(entryAge * 19));
-        if (entryAge > 0.95) entryR = 0;
+        const decay = Math.exp(-entryAge * 4.0);
+        entryR = Math.max(0, 32 * decay * Math.cos(entryAge * 18));
+        if (entryAge > 0.98) entryR = 0;
       }
-
-      // 溢出的那一口：液面先被顶起来一团，再弹回去
       if (sourceAt) {
         sourceAge += dt;
-        const decay = Math.exp(-sourceAge * 5.4);
-        sourceR = Math.max(0, 19 * decay * Math.cos(sourceAge * 22));
-        if (sourceAge > 0.8) sourceR = 0;
+        const decay = Math.exp(-sourceAge * 4.6);
+        sourceR = Math.max(0, 28 * decay * Math.cos(sourceAge * 20));
+        if (sourceAge > 0.85) sourceR = 0;
       }
 
-      // 水流声：跟手的快慢走，收液时自然减弱
+      // 6. 驱动各卡片 SVG 液态扭曲滤镜：文字与消除区多彩背景图同步扭曲变形
+      if (hoveredCard) {
+        triggerWarp(hoveredCard.el, 0.28, flowX, flowY);
+      }
+      let anyWarp = false;
+      warpStates.forEach((st, el) => {
+        const isHoverTarget = hoveredCard !== null && hoveredCard.el === el;
+        st.energy *= Math.exp(-dt * 4.6);
+        if (isHoverTarget && st.energy < 0.24) {
+          st.energy = 0.24;
+        }
+        st.phase += dt * (9.5 + st.energy * 12);
+        const dom = getWarpDom(el);
+        if (st.energy > 0.02) {
+          anyWarp = true;
+          const scale = st.energy * 22;
+          // 沿流动方向拉长噪波频率，形成横向液态拉扯裂纹
+          const absY = Math.abs(st.dirY);
+          const bx = 0.016 + absY * 0.055 + Math.sin(st.phase) * 0.004;
+          const by = 0.088 - absY * 0.045 + Math.cos(st.phase * 1.3) * 0.009;
+          if (dom.turb) {
+            dom.turb.setAttribute('baseFrequency', `${bx.toFixed(4)} ${by.toFixed(4)}`);
+          }
+          if (dom.disp) {
+            dom.disp.setAttribute('scale', scale.toFixed(1));
+          }
+          const skew = clamp(st.dirX * st.energy * 7.5, -10, 10);
+          const shiftY = Math.sin(st.phase * 0.8) * st.energy * 2.2;
+          const tf = `skewX(${skew.toFixed(2)}deg) translateY(${shiftY.toFixed(1)}px)`;
+          if (dom.warpEl) {
+            if (!st.active && dom.filterId) {
+              dom.warpEl.style.filter = `url(#${dom.filterId})`;
+            }
+            dom.warpEl.style.transform = tf;
+          }
+          if (dom.inkCanvas) {
+            if (!st.active && dom.filterId) {
+              dom.inkCanvas.style.filter = `url(#${dom.filterId})`;
+            }
+            dom.inkCanvas.style.transform = tf;
+          }
+          if (!st.active && dom.filterId) {
+            st.active = true;
+          }
+        } else {
+          if (dom.disp) dom.disp.setAttribute('scale', '0');
+          if (dom.warpEl) {
+            dom.warpEl.style.filter = '';
+            dom.warpEl.style.transform = '';
+          }
+          if (dom.inkCanvas) {
+            dom.inkCanvas.style.filter = '';
+            dom.inkCanvas.style.transform = '';
+          }
+          warpStates.delete(el);
+        }
+      });
+
       pointerSpeed *= Math.exp(-dt * 5);
+      flowSpeed += (clamp(pointerSpeed / 1200, 0, 1) - flowSpeed) * (1 - Math.exp(-dt * 10));
       if (!sink && nodes.length) {
-        const level = clamp(pointerSpeed / 1500, 0.14, 1);
-        liquidAudio.flow(level);
+        liquidAudio.flow(clamp(pointerSpeed / 1500, 0.14, 1));
       } else if (sink) {
         liquidAudio.flow(0);
       }
 
       render();
 
-      const done =
-        nodes.length > 0 &&
-        nodes.every((node) => node.absorbed >= 1) &&
+      const bridgeDone =
+        nodes.length === 0 || nodes.every((node) => node.absorbed >= 1);
+      if (sink && bridgeDone) {
+        nodes = [];
+        sink = null;
+        mouth = null;
+        source = null;
+      }
+
+      const idle =
+        bridgeDone &&
+        brushes.length === 0 &&
+        hoverPuddleR < 0.6 &&
+        !hoveredCard &&
         (!entry || entryR < 0.5) &&
         (!sourceAt || sourceR < 0.5) &&
-        !splash.length;
-      if (done) {
+        !kissActive &&
+        splash.length === 0 &&
+        !anyWarp;
+
+      if (idle) {
         stop();
-      } else if (nodes.length || splash.length) {
+      } else {
         raf = requestAnimationFrame(frame);
       }
     };
 
-    const frame = (now: number) => {
+    function frame(now: number) {
       raf = 0;
       try {
         advance(now);
       } catch {
-        // 单帧算错不该把整条动画链弄死
         stop();
       }
-    };
+    }
 
     const wake = () => {
       if (raf) return;
@@ -782,16 +1492,21 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
       const edge = edgeMouth(card, from, toward);
       const at = intoCard(edge, from, 10);
       emit(at);
-      // 溢出处：液面被顶起来一团，同时甩出几颗液体
       sourceAt = edge;
       sourceAge = 0;
       sourceR = 0;
-      spawnSplash(edge, card, toward);
+      spawnSplash(edge, toward.x - edge.x, toward.y - edge.y, 10 + Math.floor(rand() * 3), {
+        speedMin: 130,
+        speedRange: 250,
+        spread: 1.55,
+        rMin: 2.0,
+        rRange: 4.8,
+      });
+      triggerWarp(card.el, 0.72, toward.x - edge.x, toward.y - edge.y);
       liquidAudio.pull(1);
       wake();
     };
 
-    // 指针进入一张卡片：液丝整串往入口里收，那张卡的液面鼓起一团再回弹
     const land = (card: CardBox, from: Point, toward: Point) => {
       if (!nodes.length) return;
       const edge = edgeMouth(card, from, toward);
@@ -802,12 +1517,20 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
       entryAge = 0;
       entryR = 0;
       for (let i = 0; i < nodes.length; i += 1) {
-        nodes[i].delay = (LINKS - 1 - i) * 0.045;
+        nodes[i].delay = (LINKS - 1 - i) * 0.032;
         nodes[i].offset = { x: nodes[i].x - at.x, y: nodes[i].y - at.y };
       }
-      if (card !== source && liquids.includes(card)) {
+      if (source && card.el !== source.el && liquids.some((c) => c.el === card.el)) {
         receive(card, at);
-        spawnSplash(edge, card);
+        const cx = (card.left + card.right) / 2;
+        const cy = (card.top + card.bottom) / 2;
+        spawnSplash(edge, edge.x - cx, edge.y - cy, 12 + Math.floor(rand() * 4), {
+          speedMin: 105,
+          speedRange: 220,
+          spread: 2.2,
+          rMin: 2.0,
+          rRange: 5.2,
+        });
         liquidAudio.splash(1);
       }
       wake();
@@ -818,58 +1541,133 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
       const x = event.clientX;
       const y = event.clientY;
       if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) {
-        if (nodes.length) stop();
+        hoveredCard = null;
+        if (nodes.length || brushes.length || hoverPuddleR > 0.6 || warpStates.size > 0) {
+          wake();
+        }
         return;
       }
-      if (performance.now() - cardsAt > 500) readCards();
-      const local: Point = { x: x - rect.left, y: y - rect.top };
       const now = performance.now();
+      if (now - cardsAt > 450) readCards();
+      const local: Point = { x: x - rect.left, y: y - rect.top };
+
+      let vx = 0;
+      let vy = 0;
       if (lastMoveAt && now > lastMoveAt) {
         const gap = Math.max(0.008, (now - lastMoveAt) / 1000);
-        const moved = Math.hypot(local.x - pointer.x, local.y - pointer.y);
-        pointerSpeed += (moved / gap - pointerSpeed) * 0.45;
+        const dx = local.x - pointer.x;
+        const dy = local.y - pointer.y;
+        vx = dx / gap;
+        vy = dy / gap;
+        const spd = Math.hypot(vx, vy);
+        if (spd > 20) {
+          flowX = flowX * 0.65 + (vx / spd) * 0.35;
+          flowY = flowY * 0.65 + (vy / spd) * 0.35;
+          const fl = Math.hypot(flowX, flowY) || 1;
+          flowX /= fl;
+          flowY /= fl;
+        }
+        pointerSpeed += (spd - pointerSpeed) * 0.45;
       }
       lastMoveAt = now;
       pointer = local;
 
       const overCard = blockers.find((card) => insideBox(card, local.x, local.y));
       if (overCard) {
-        const isLiquid = liquids.includes(overCard);
+        const isLiquid = liquids.some((c) => c.el === overCard.el);
+
         if (nodes.length && !sink) {
-          // 回到卡片里：液丝从这里被吸回去
           land(overCard, local, local);
         }
-        if (isLiquid) lastInside = { point: local, card: overCard };
+
+        if (isLiquid) {
+          const isNewEnter = !hoveredCard || hoveredCard.el !== overCard.el;
+          const speedBoost = clamp(pointerSpeed / 1100, 0, 1);
+
+          if (isNewEnter) {
+            strokeSeq += 1;
+            activeStrokeId = strokeSeq;
+            lastBrushPos = null;
+            lastBrushCard = null;
+            hoverPuddlePos = { x: local.x, y: local.y };
+            pushBrushBlob(local, overCard.el, 32, 1.0, vx * 0.045, vy * 0.045);
+            triggerWarp(overCard.el, 0.42 + speedBoost * 0.55, vx, vy);
+          } else {
+            const distFromLast = lastBrushPos
+              ? Math.hypot(local.x - lastBrushPos.x, local.y - lastBrushPos.y)
+              : 999;
+            if (distFromLast >= 13) {
+              const r0 = 24 + speedBoost * 24 + (rand() - 0.5) * 6;
+              pushBrushBlob(
+                local,
+                overCard.el,
+                r0,
+                0.9 + speedBoost * 0.35,
+                vx * 0.055,
+                vy * 0.055,
+              );
+              triggerWarp(overCard.el, 0.24 + speedBoost * 0.88, vx, vy);
+
+              // 卡内快划甩出纯色飞溅墨滴
+              if (pointerSpeed > 520 && now - swipeSplashCooldown > 48) {
+                swipeSplashCooldown = now;
+                spawnSplash(local, vx, vy, 2 + Math.floor(speedBoost * 3), {
+                  speedMin: 120,
+                  speedRange: 200,
+                  spread: 1.4,
+                  rMin: 1.8,
+                  rRange: 3.8,
+                  insideCard: true,
+                });
+              }
+            }
+          }
+          hoveredCard = overCard;
+          lastInside = { point: local, card: overCard };
+          wake();
+        } else {
+          hoveredCard = null;
+        }
         return;
       }
 
-      if (sink) return;
+      hoveredCard = null;
+      lastBrushPos = null;
+      lastBrushCard = null;
 
-      // 刚离开卡片：从卡片液面把液体抽出来
+      if (sink) return;
       if (!lastInside) return;
       if (!nodes.length) {
-        if (Math.hypot(local.x - lastInside.point.x, local.y - lastInside.point.y) > 120) return;
+        if (Math.hypot(local.x - lastInside.point.x, local.y - lastInside.point.y) > 135) {
+          return;
+        }
         beginDrag(lastInside.point, lastInside.card, local);
       }
     };
 
     const handleOut = (event: PointerEvent) => {
-      if (!event.relatedTarget && nodes.length) stop();
+      if (!event.relatedTarget) {
+        hoveredCard = null;
+        if (nodes.length || brushes.length || hoverPuddleR > 0.6 || warpStates.size > 0) {
+          wake();
+        }
+      }
     };
 
     const handleScroll = () => {
       readCards();
-      if (nodes.length) stop();
+      if (nodes.length || brushes.length) stop();
     };
 
     const handleTheme = () => {
-      ink = parseRgb(getComputedStyle(canvas).color);
+      ink = getInkRgb();
       painted = null;
+      if (nodes.length || brushes.length || hoverPuddleR > 0.6) wake();
     };
 
     const observer = new ResizeObserver(() => {
       measure();
-      if (!nodes.length) clearAll();
+      if (!nodes.length && !brushes.length) clearAll();
     });
     observer.observe(canvas);
     const themeObserver = new MutationObserver(handleTheme);
@@ -884,7 +1682,7 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
     window.addEventListener('pointermove', handleMove, { passive: true });
     window.addEventListener('pointerout', handleOut);
     window.addEventListener('pointercancel', handleOut);
-    const scrollHost = canvas.parentElement;
+    const scrollHost = canvas.parentElement?.firstElementChild ?? canvas.parentElement;
     scrollHost?.addEventListener('scroll', handleScroll, { passive: true });
 
     measure();
@@ -895,6 +1693,8 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
       observer.disconnect();
       themeObserver.disconnect();
       liquidAudio.suspend();
+      clearAllCardCanvases();
+      resetAllWarps();
       window.removeEventListener('pointerdown', unlockAudio);
       window.removeEventListener('pointermove', unlockAudio);
       window.removeEventListener('pointermove', handleMove);
@@ -903,11 +1703,20 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
       scrollHost?.removeEventListener('scroll', handleScroll);
       gl.deleteBuffer(buffer);
       gl.deleteProgram(program);
-      // 主动归还 WebGL 上下文：SPA 内反复进出页面时，浏览器约 16 个上下文的上限会耗尽，
-      // 顶栏装饰特效与其它 WebGL 组件都会拿不到上下文。
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      const loseExt = gl.getExtension('WEBGL_lose_context');
+      queueMicrotask(() => {
+        if (!canvas.isConnected && !gl.isContextLost()) {
+          loseExt?.loseContext();
+        }
+      });
     };
   }, []);
 
-  return <canvas ref={canvasRef} className={`liquid-trail ${className}`.trim()} aria-hidden />;
+  return (
+    <canvas
+      ref={canvasRef}
+      className={`liquid-trail ${className}`.trim()}
+      aria-hidden
+    />
+  );
 }

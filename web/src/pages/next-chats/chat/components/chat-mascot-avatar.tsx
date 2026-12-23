@@ -19,7 +19,7 @@ export type MascotCharacter =
   | 'cat'
   | 'circle';
 
-const CHARACTERS: readonly MascotCharacter[] = [
+export const MASCOT_CHARACTERS: readonly MascotCharacter[] = [
   'chatting',
   'ideation',
   'assistant',
@@ -32,6 +32,7 @@ const CHARACTERS: readonly MascotCharacter[] = [
   'ghost',
   'circle',
 ];
+const CHARACTERS = MASCOT_CHARACTERS;
 
 interface FaceSpec {
   /** Face center X in 0..100 viewBox */
@@ -235,6 +236,8 @@ export interface ChatMascotAvatarProps {
   showStatus?: boolean;
   /** Fires a festive celebration confetti burst at the bottom-left corner */
   celebrate?: boolean;
+  /** Enables spherical eye tracking & blinking rAF loop (set false for dense transition overlays) */
+  animateEyes?: boolean;
   className?: string;
 }
 
@@ -252,6 +255,7 @@ export const ChatMascotAvatar = memo(function ChatMascotAvatar({
   thinking = false,
   showStatus = false,
   celebrate = false,
+  animateEyes = true,
   className,
 }: ChatMascotAvatarProps) {
   const uid = useId().replace(/:/g, '');
@@ -268,7 +272,7 @@ export const ChatMascotAvatar = memo(function ChatMascotAvatar({
   specRef.current = spec;
 
   useEffect(() => {
-    if (customAvatar) return;
+    if (customAvatar || !animateEyes) return;
     const el = boxRef.current;
     if (!el) return;
 
@@ -500,7 +504,7 @@ export const ChatMascotAvatar = memo(function ChatMascotAvatar({
       frame.removeEventListener('pointermove', onPointerMove);
       frame.removeEventListener('pointerleave', onPointerLeave);
     };
-  }, [customAvatar, h]);
+  }, [customAvatar, animateEyes, h]);
 
   if (customAvatar) {
     return (

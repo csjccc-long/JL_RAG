@@ -466,11 +466,32 @@ export function GhostKeycapStage({
         entry.typingIdx = idx;
       });
 
-    // 根据当前相机投影实时计算最顶排可见键帽的 2D 屏幕坐标，精准生成容器上边沿的键帽拱形补充路径
-    const syncTopFramePath = () => {
+    // 根据当前相机投影实时计算最顶排可见键帽的 2D 屏幕坐标：
+    // indentFactor = 0 时保持普通圆角矩形；快加载完时从 0 平滑过渡至 1，使上沿下凹贴合最顶排键帽轮廓
+    let lastAppliedIndent = -1;
+    const syncTopFramePath = (indentFactor: number, force = false) => {
+      const clamped = Math.min(1, Math.max(0, indentFactor));
+      if (!force && Math.abs(clamped - lastAppliedIndent) < 0.003) return;
+      lastAppliedIndent = clamped;
+
       const clipPathEl = document.getElementById('search-keycap-frame-clip-path');
       const outlinePathEl = document.getElementById('search-frame-outline-path');
       if (!clipPathEl || !outlinePathEl) return;
+
+      const flatY = 0.006;
+      const targetBaseY = 0.048;
+      const baseY = flatY + (targetBaseY - flatY) * clamped;
+      const rCorner = 0.024;
+
+      if (clamped < 0.005) {
+        const buildRect = (scale: number) => {
+          const s = (n: number) => (n * scale).toFixed(scale === 1 ? 4 : 1);
+          return `M ${s(0)},${s(flatY + rCorner)} Q ${s(0)},${s(flatY)} ${s(rCorner)},${s(flatY)} L ${s(1 - rCorner)},${s(flatY)} Q ${s(1)},${s(flatY)} ${s(1)},${s(flatY + rCorner)} L ${s(1)},${s(1 - rCorner)} Q ${s(1)},${s(1)} ${s(1 - rCorner)},${s(1)} L ${s(rCorner)},${s(1)} Q ${s(0)},${s(1)} ${s(0)},${s(1 - rCorner)} Z`;
+        };
+        clipPathEl.setAttribute('d', buildRect(1));
+        outlinePathEl.setAttribute('d', buildRect(1000));
+        return;
+      }
 
       const topRowEntries = bgEntries
         .filter((e) => e.cell.row === midRow - 2)
@@ -494,17 +515,15 @@ export function GhostKeycapStage({
         }
       }
 
-      const baseY = 0.048;
       const buildPath = (scale: number) => {
         const s = (n: number) => (n * scale).toFixed(scale === 1 ? 4 : 1);
-        const rCorner = 0.024;
         let d = `M ${s(0)},${s(baseY + rCorner)} Q ${s(0)},${s(baseY)} ${s(rCorner)},${s(baseY)}`;
         for (const a of arches) {
           const w = a.r - a.l;
           const shoulder = Math.min(0.022, w * 0.24);
           const peakL = a.l + shoulder;
           const peakR = a.r - shoulder;
-          const peakY = Math.min(a.topY, 0.006);
+          const peakY = Math.min(a.topY, flatY);
           d += ` L ${s(Math.max(rCorner, a.l - 0.008))},${s(baseY)}`;
           d += ` C ${s(a.l + shoulder * 0.2)},${s(baseY)} ${s(a.l + shoulder * 0.35)},${s(peakY)} ${s(peakL)},${s(peakY)}`;
           d += ` L ${s(peakR)},${s(peakY)}`;
@@ -572,7 +591,7 @@ export function GhostKeycapStage({
       renderer.setSize(w, h, false);
       camera.aspect = w / Math.max(1, h);
       camera.updateProjectionMatrix();
-      syncTopFramePath();
+      syncTopFramePath(lastAppliedIndent < 0 ? 0 : lastAppliedIndent, true);
       assignRealKeyboardSlots(w, h);
     };
     resize();
@@ -681,6 +700,19 @@ export function GhostKeycapStage({
       }
 
       const kbElapsed = keyboardStartTime > 0 ? now - keyboardStartTime : 0;
+
+      // 大容器一开始保持普通圆角矩形，等键盘快加载完（keyboard 后半段进入 terrain）时再平滑上沿下凹成键帽起伏外框
+      const targetIndent =
+        s.stage === 'terrain'
+          ? 1
+          : s.stage === 'keyboard'
+            ? smootherstep((kbElapsed - 460) / 680)
+            : 0;
+      const nextIndent =
+        lastAppliedIndent < 0
+          ? targetIndent
+          : lastAppliedIndent + (targetIndent - lastAppliedIndent) * 0.14;
+      syncTopFramePath(nextIndent);
 
       for (const entry of bgEntries) {
         const shouldShow =

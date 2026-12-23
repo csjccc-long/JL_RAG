@@ -22,7 +22,6 @@ import { useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
 import { AgentCard } from './agent-card';
-import { AgentDragonfly } from './agent-dragonfly';
 import { AgentWaterIntro } from './agent-water-intro';
 import { CompilationTemplateCard } from './compilation-template-card';
 import { CreateAgentDialog } from './create-agent-dialog';
@@ -202,7 +201,7 @@ export default function Agents() {
               <LiquidTrail />
             </div>
 
-            <footer className="relative z-[26] mt-4 px-5 pb-5">
+            <footer className="relative z-[26] mt-4 flex justify-end px-5 pb-5">
               <div className="inline-flex items-center rounded-xl border border-border-default/60 bg-bg-base/88 px-4 py-2 shadow-sm backdrop-blur-md">
                 <RAGFlowPagination
                   {...pick(pagination, 'current', 'pageSize')}
@@ -274,7 +273,6 @@ export default function Agents() {
       </article>
 
       <AgentWaterIntro />
-      <AgentDragonfly />
 
       {agentRenameVisible && (
         <RenameDialog

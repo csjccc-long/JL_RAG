@@ -9,12 +9,14 @@ import { Spin } from '@/components/ui/spin';
 import { useGoToPreviousPageOnEmpty } from '@/hooks/logic-hooks';
 import { useFetchChatList } from '@/hooks/use-chat-request';
 import { buildOwnersFilter } from '@/utils/list-filter-util';
+import { cn } from '@/lib/utils';
 import { pick } from 'lodash';
 import { Plus } from 'lucide-react';
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { ChatCard } from './chat-card';
+import { ChatsIntroStage } from './chats-intro-stage';
 import { useCreateChatDialog } from './hooks/use-create-chat';
 import { useRenameChat } from './hooks/use-rename-chat';
 
@@ -103,6 +105,37 @@ export default function ChatList() {
     t,
   ]);
 
+  const [introPhase, setIntroPhase] = useState<'intro' | 'landing' | 'done'>(
+    () => {
+      if (typeof window === 'undefined') return 'done';
+      return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        ? 'done'
+        : 'intro';
+    },
+  );
+  const [landedIds, setLandedIds] = useState<Set<string>>(() => new Set());
+
+  const handleCardLanded = useCallback((chatId: string) => {
+    setLandedIds((prev) => {
+      if (prev.has(chatId)) return prev;
+      const next = new Set(prev);
+      next.add(chatId);
+      return next;
+    });
+  }, []);
+
+  const handleLandingStart = useCallback(() => {
+    setIntroPhase((prev) => (prev === 'done' ? 'done' : 'landing'));
+  }, []);
+
+  const handleIntroComplete = useCallback(() => {
+    setIntroPhase('done');
+  }, []);
+
+  const chatsList = data?.chats ?? [];
+  const showIntro =
+    introPhase !== 'done' && !loading && chatsList.length > 0 && !searchString;
+
   return (
     <>
       {loading && !data?.chats?.length ? (
@@ -114,10 +147,15 @@ export default function ChatList() {
         </article>
       ) : data?.chats?.length || searchString ? (
         <article
-          className="size-full min-w-0 flex flex-col"
+          className={cn(
+            'size-full min-w-0 flex flex-col',
+            showIntro
+              ? `chats-page-stage--${introPhase}`
+              : 'chats-page-stage--done',
+          )}
           data-testid="chats-list"
         >
-          <header className="mb-4 min-w-0 px-5 pt-8">
+          <header className="chats-page-header mb-4 min-w-0 px-6 pt-8">
             <ListFilterBar
               title={t('chat.chatApps')}
               icon="chats"
@@ -134,19 +172,32 @@ export default function ChatList() {
             </ListFilterBar>
           </header>
 
-          {data?.chats?.length ? (
+          {chatsList.length ? (
             <>
-              <CardContainer className="flex-1 overflow-auto px-5">
-                {(data?.chats ?? []).map((x) => (
-                  <ChatCard
-                    key={x.id}
-                    data={x}
-                    showChatRenameModal={showChatRenameModal}
-                  />
-                ))}
+              <CardContainer className="flex-1 overflow-auto px-6 py-2 !gap-x-8 !gap-y-7 xl:grid-cols-3 2xl:grid-cols-4">
+                {chatsList.map((x) => {
+                  const isRevealed = !showIntro || landedIds.has(x.id);
+                  return (
+                    <div
+                      key={x.id}
+                      data-chat-card-id={x.id}
+                      className={cn(
+                        'chats-card-slot',
+                        isRevealed
+                          ? 'chats-card-slot--revealed'
+                          : 'chats-card-slot--hidden',
+                      )}
+                    >
+                      <ChatCard
+                        data={x}
+                        showChatRenameModal={showChatRenameModal}
+                      />
+                    </div>
+                  );
+                })}
               </CardContainer>
 
-              <footer className="mt-4 px-5 pb-5">
+              <footer className="chats-page-footer mt-4 px-6 pb-5">
                 <RAGFlowPagination
                   {...pick(pagination, 'current', 'pageSize')}
                   total={pagination.total}
@@ -165,6 +216,15 @@ export default function ChatList() {
                 testId="chats-empty-create"
               />
             </div>
+          )}
+
+          {showIntro && (
+            <ChatsIntroStage
+              chats={chatsList}
+              onCardLanded={handleCardLanded}
+              onLandingStart={handleLandingStart}
+              onComplete={handleIntroComplete}
+            />
           )}
         </article>
       ) : (

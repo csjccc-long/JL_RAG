@@ -11,7 +11,7 @@ import {
 import { AgentCategory } from "@/constants/agent";
 import { useNavigatePage } from "@/hooks/logic-hooks/navigate-hooks";
 import { AgentListItemType, IFlow } from "@/interfaces/database/agent";
-import { requestAgentDragonflyTransition } from "@/layouts/components/agent-dragonfly-transition";
+import { requestAgentWaterTransition } from "@/layouts/components/agent-water-transition";
 import { cn } from "@/lib/utils";
 import { formatDate } from "@/utils/date";
 import { Tag } from "lucide-react";
@@ -127,17 +127,41 @@ const DROPS = [
   "liquid-agent__drop--5",
 ];
 
-function LiquidFilter({ filterId }: { filterId: string }) {
+function LiquidFilter({
+  filterId,
+  warpId,
+}: {
+  filterId: string;
+  warpId: string;
+}) {
   return (
     <svg aria-hidden className="absolute h-0 w-0">
-      <filter id={filterId} x="-30%" y="-30%" width="160%" height="160%">
-        <feGaussianBlur in="SourceGraphic" stdDeviation="7" result="blur" />
-        <feColorMatrix
-          in="blur"
-          type="matrix"
-          values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 24 -10"
-        />
-      </filter>
+      <defs>
+        <filter id={filterId} x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur in="SourceGraphic" stdDeviation="7" result="blur" />
+          <feColorMatrix
+            in="blur"
+            type="matrix"
+            values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 24 -10"
+          />
+        </filter>
+        <filter id={warpId} x="-15%" y="-28%" width="130%" height="156%">
+          <feTurbulence
+            type="fractalNoise"
+            baseFrequency="0.018 0.088"
+            numOctaves="2"
+            seed="3"
+            result="warpNoise"
+          />
+          <feDisplacementMap
+            in="SourceGraphic"
+            in2="warpNoise"
+            scale="0"
+            xChannelSelector="R"
+            yChannelSelector="G"
+          />
+        </filter>
+      </defs>
     </svg>
   );
 }
@@ -146,7 +170,9 @@ export function AgentCard({ data, showAgentRenameModal }: DatasetCardProps) {
   const { navigateToAgent } = useNavigatePage();
   const { t } = useTranslation();
   const cardRef = useRef<HTMLElement>(null);
-  const filterId = useId();
+  const rawId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const gooFilterId = `liquid-goo-${rawId}`;
+  const warpFilterId = `liquid-warp-${rawId}`;
   useLiquidPull(cardRef);
   const title = data.title || "";
   const hasDesc = Boolean(data.description);
@@ -158,28 +184,23 @@ export function AgentCard({ data, showAgentRenameModal }: DatasetCardProps) {
     !hasDesc && !hasTags && "liquid-agent--compact",
   );
 
-  const triggerOpen = (originX?: number, originY?: number) => {
+  const triggerOpen = () => {
     const commit = () =>
       navigateToAgent(data?.id, data.canvas_category as AgentCategory)();
-    const started = requestAgentDragonflyTransition({
-      commit,
-      originX,
-      originY,
-    });
+    const started = requestAgentWaterTransition({ commit });
     if (!started) {
       commit();
     }
   };
 
-  const handleClick = (event: React.MouseEvent<HTMLElement>) => {
-    triggerOpen(event.clientX, event.clientY);
+  const handleClick = () => {
+    triggerOpen();
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      const rect = event.currentTarget.getBoundingClientRect();
-      triggerOpen(rect.left + rect.width * 0.5, rect.top + rect.height * 0.5);
+      triggerOpen();
     }
   };
 
@@ -188,17 +209,18 @@ export function AgentCard({ data, showAgentRenameModal }: DatasetCardProps) {
       ref={cardRef}
       data-testid="agent-card"
       data-agent-name={title}
+      data-warp-id={warpFilterId}
       tabIndex={0}
       role="button"
       onClick={handleClick}
       onKeyDown={handleKeyDown}
       className={cardClassName}
     >
-      <LiquidFilter filterId={`liquid-goo-${filterId}`} />
+      <LiquidFilter filterId={gooFilterId} warpId={warpFilterId} />
 
       <div
         className="liquid-agent__goo"
-        style={{ filter: `url(#liquid-goo-${filterId})` }}
+        style={{ filter: `url(#${gooFilterId})` }}
       >
         <i className="liquid-agent__blob liquid-agent__blob--avatar" />
         <i className="liquid-agent__blob liquid-agent__blob--title" />
@@ -225,7 +247,26 @@ export function AgentCard({ data, showAgentRenameModal }: DatasetCardProps) {
       </div>
 
       <div className="liquid-agent__plate" />
+      <div className="liquid-agent__ink-clip" aria-hidden>
+        <canvas className="liquid-agent__ink-canvas" aria-hidden />
+      </div>
       <div className="liquid-agent__rim" />
+
+      <div className="liquid-agent__text-blend">
+        <div className="liquid-agent__text-warp">
+          <h3 className="liquid-agent__title truncate" title={title}>
+            <span data-testid="agent-name" className="truncate">
+              {title}
+            </span>
+          </h3>
+
+          <p className="liquid-agent__time">
+            {t("flow.lastSavedAt")}: {formatDate(data.update_time)}
+          </p>
+
+          <p className="liquid-agent__desc">{data.description}</p>
+        </div>
+      </div>
 
       <div className="liquid-agent__content">
         <div className="liquid-agent__avatar">
@@ -235,18 +276,6 @@ export function AgentCard({ data, showAgentRenameModal }: DatasetCardProps) {
             name={title}
           />
         </div>
-
-        <h3 className="liquid-agent__title truncate" title={title}>
-          <span data-testid="agent-name" className="truncate">
-            {title}
-          </span>
-        </h3>
-
-        <p className="liquid-agent__time">
-          {t("flow.lastSavedAt")}: {formatDate(data.update_time)}
-        </p>
-
-        <p className="liquid-agent__desc">{data.description}</p>
 
         <AgentTags tags={data.tags} />
 

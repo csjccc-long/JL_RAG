@@ -40,6 +40,7 @@ import { SingleChatBox } from './chat-box/single-chat-box';
 import { CollabPulseOverlay } from './collab/collab-pulse-overlay';
 import { CollabSwimlanePanel } from './collab/collab-swimlane-panel';
 import { useInChatCollabStore } from './collab/store';
+import { ChatMascotTransition } from './components/chat-mascot-transition';
 import { Sessions } from './sessions';
 import { useAddChatBox } from './use-add-box';
 import { useSwitchDebugMode } from './use-switch-debug-mode';
@@ -55,6 +56,15 @@ export default function Chat() {
     useHandleClickConversationCard();
 
   const { id } = useParams();
+  const [introDone, setIntroDone] = useState(false);
+
+  useEffect(() => {
+    setIntroDone(false);
+  }, [id]);
+
+  const handleIntroComplete = useCallback(() => {
+    setIntroDone(true);
+  }, []);
   const { showEmbedModal, hideEmbedModal, embedVisible, beta } =
     useShowEmbedModal();
   const { visible: sidebarOpen, switchVisible: switchSidebarVisible } =
@@ -317,6 +327,14 @@ export default function Chat() {
 
           <CollabPulseOverlay containerRef={workspaceRef} />
         </article>
+
+        {!introDone && (
+          <ChatMascotTransition
+            key={id || 'chat-entry'}
+            entryKey={id || 'chat-entry'}
+            onComplete={handleIntroComplete}
+          />
+        )}
       </section>
     </RootLayoutContainer>
   );

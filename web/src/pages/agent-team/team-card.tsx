@@ -8,13 +8,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import {
-  Check,
-  Copy,
-  ExternalLink,
-  MousePointerClick,
-  Users,
-} from 'lucide-react';
+import { Check, Copy, ExternalLink, MousePointerClick } from 'lucide-react';
 import { IFlow } from '@/interfaces/database/agent';
 import { cn } from '@/lib/utils';
 import { IAgentTeamSummary } from './utils/extract-teams';
@@ -524,32 +518,30 @@ const TeamCard = ({
     >
       <div className="nod-card">
         <div className="nod-top">
-          <span className="nod-mark" aria-hidden="true">
-            <Users size={18} strokeWidth={2} />
-          </span>
-          <span className="nod-name" title={team.agentTitle}>
-            {team.agentTitle}
-          </span>
+          {/* 左上角 3 头像三角形排布（复用对话模块 3D 萌宠头像），点击可直接增删成员 */}
+          <TeamPicker
+            team={team}
+            roster={roster}
+            onAssign={onAssign}
+            saving={assigning}
+            failure={assignFailure}
+            layout="triangle"
+          />
+          <div className="nod-meta">
+            <span className="nod-name" title={team.agentTitle}>
+              {team.agentTitle}
+            </span>
+            <p className="nod-say">
+              {t(`flow.agentTeam.process.${team.process}.label`)}
+              {' · '}
+              {t('flow.agentTeam.page.participants', {
+                count: team.workers.length,
+              })}
+              {' · '}
+              {t('flow.agentTeam.page.tasks', { count: team.tasks.length })}
+            </p>
+          </div>
         </div>
-
-        <p className="nod-say">
-          {t(`flow.agentTeam.process.${team.process}.label`)}
-          {' · '}
-          {t('flow.agentTeam.page.participants', {
-            count: team.workers.length,
-          })}
-          {' · '}
-          {t('flow.agentTeam.page.tasks', { count: team.tasks.length })}
-        </p>
-
-        {/* the crew, and the only place it is decided: existing agents, picked */}
-        <TeamPicker
-          team={team}
-          roster={roster}
-          onAssign={onAssign}
-          saving={assigning}
-          failure={assignFailure}
-        />
       </div>
       {fan}
     </div>
