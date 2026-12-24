@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { RAGFlowPagination } from '@/components/ui/ragflow-pagination';
 import { Spin } from '@/components/ui/spin';
 import { useGoToPreviousPageOnEmpty } from '@/hooks/logic-hooks';
+import { useNavigatePage } from '@/hooks/logic-hooks/navigate-hooks';
 import { useFetchNextKnowledgeListByPage } from '@/hooks/use-knowledge-request';
 import { IDataset } from '@/interfaces/database/dataset';
 import { useQueryClient } from '@tanstack/react-query';
@@ -19,12 +20,12 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { DatasetCreatingDialog } from './dataset-creating-dialog';
 import { useSaveKnowledge } from './hooks';
-import { countOf, formatRelativeTime, toTimestamp } from './knowledge-studio/format';
+import { countOf, toTimestamp } from './knowledge-studio/format';
 import { KnowledgeCard } from './knowledge-studio/kb-card';
 import { OverviewCard } from './knowledge-studio/overview-card';
 import {
@@ -33,6 +34,7 @@ import {
   CHESS_PIECE_LABELS,
   KnowledgeHall,
 } from './knowledge-studio/scene';
+import { StatusBoardCard } from './knowledge-studio/status-board-card';
 import { useRenameDataset } from './use-rename-dataset';
 import { useSelectOwners } from './use-select-owners';
 import './knowledge-studio/studio.css';
@@ -117,9 +119,24 @@ export default function Datasets() {
     refetch();
   }, [refetch]);
 
-  const handleCreate = useCallback(() => {
-    showModal();
-  }, [showModal]);
+  const { navigateToDataset } = useNavigatePage();
+  const [toppleActive, setToppleActive] = useState(false);
+  const toppleTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toppleTimerRef.current !== null) {
+        window.clearTimeout(toppleTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCreate = useCallback(
+    (_droppedFiles?: File[]) => {
+      showModal();
+    },
+    [showModal],
+  );
 
   const [searchUrl, setSearchUrl] = useSearchParams();
   const isCreate = searchUrl.get('isCreate') === 'true';
@@ -210,12 +227,50 @@ export default function Datasets() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [carouselActive, handleStepCarousel]);
 
-  const latestUpdate = useMemo(
+  const handleEnterDataset = useCallback(
+    (dataset: IDataset) => {
+      if (toppleActive) return;
+      setCarouselActive(false);
+      setToppleActive(true);
+      if (toppleTimerRef.current !== null) {
+        window.clearTimeout(toppleTimerRef.current);
+      }
+      if (isDemoMode) {
+        // 演示模式下完整展示 1.75s 从中心推倒全部棋子的物理动画后自动复位
+        toppleTimerRef.current = window.setTimeout(() => {
+          setToppleActive(false);
+          toppleTimerRef.current = null;
+        }, 1750);
+      } else {
+        // 真实知识库：中心推倒物理动画高潮处平滑进入知识库详情页
+        toppleTimerRef.current = window.setTimeout(() => {
+          navigateToDataset(dataset.id)();
+          toppleTimerRef.current = null;
+        }, 1050);
+      }
+    },
+    [isDemoMode, navigateToDataset, toppleActive],
+  );
+
+  const totals = useMemo(() => {
+    return displayDatasets.reduce(
+      (result, dataset) => ({
+        documents: result.documents + countOf(dataset.document_count),
+        chunks: result.chunks + countOf(dataset.chunk_count),
+      }),
+      { documents: 0, chunks: 0 },
+    );
+  }, [displayDatasets]);
+
+  const recentDatasets = useMemo(
     () =>
-      displayDatasets.reduce(
-        (latest, dataset) => Math.max(latest, toTimestamp(dataset.update_time) ?? 0),
-        0,
-      ),
+      [...displayDatasets]
+        .sort(
+          (left, right) =>
+            (toTimestamp(right.update_time) ?? 0) -
+            (toTimestamp(left.update_time) ?? 0),
+        )
+        .slice(0, 3),
     [displayDatasets],
   );
 
@@ -230,14 +285,7 @@ export default function Datasets() {
 
   const accentDatasetId = activeDataset?.id;
 
-  const subtitle = total_datasets
-    ? t('datasetStudio.subtitle', {
-        count: total_datasets,
-        time: formatRelativeTime(latestUpdate),
-      })
-    : t('datasetStudio.subtitleEmpty');
-
-  const hallLabel = datasets.length
+  const hallLabel = displayDatasets.length
     ? t('datasetStudio.hallLabel', { count: maxDocuments })
     : t('datasetStudio.hallLabelEmpty');
 
@@ -249,16 +297,6 @@ export default function Datasets() {
     <>
       <article className="ks-page" data-testid="datasets-list">
         <header className="ks-header">
-          <div className="ks-brand">
-            <span className="ks-brand__mark">
-              <Database />
-            </span>
-            <div className="ks-brand__text">
-              <h1 className="ks-brand__title">{t('header.dataset')}</h1>
-              <p className="ks-brand__subtitle">{subtitle}</p>
-            </div>
-          </div>
-
           <div className="ks-search">
             <Search className="ks-search__icon" />
             <input
@@ -311,11 +349,12 @@ export default function Datasets() {
             carouselActive={carouselActive}
             focusedPieceIndex={focusedPieceIndex}
             carouselSwapCount={carouselSwapCount}
+            toppleActive={toppleActive}
           />
         </div>
         <div className="ks-stage" />
 
-        {carouselActive && activeDataset && (
+        {carouselActive && !toppleActive && activeDataset && (
           <div className="ks-carousel-dock" role="region" aria-label="棋子知识库轮播控制">
             <button
               type="button"
@@ -362,30 +401,44 @@ export default function Datasets() {
           </div>
         ) : activeDataset ? (
           <div
-            className={`ks-cards ks-cards--dock${carouselActive ? ' ks-cards--carousel' : ''}`}
+            className={`ks-cards ks-cards--dock${carouselActive || toppleActive ? ' ks-cards--carousel' : ''}`}
           >
-            {/* 左下角：当前知识库连接状态、切块状态、磁盘空间看板 */}
-            <OverviewCard
-              activeDataset={activeDataset}
-              total={total_datasets || displayDatasets.length}
-              connected={!isDemoMode}
-              flattened={carouselActive}
-              staggerIndex={0}
-            />
+            {/* 左边两张卡片：左下角运行状态看板 + 当前唯一知识库实例卡片 */}
+            <div className="ks-cards__left">
+              <StatusBoardCard
+                activeDataset={activeDataset}
+                total={total_datasets || displayDatasets.length}
+                connected={!isDemoMode}
+                flattened={carouselActive || toppleActive}
+                staggerIndex={0}
+              />
 
-            {/* 右侧：仅展示当前选中的 1 个知识库实例卡片（含随机棋子侧45°照片与切换按钮） */}
-            <KnowledgeCard
-              key={activeDataset.id}
-              dataset={activeDataset}
-              accent={activeDataset.id === accentDatasetId}
-              isDemo={isDemoMode}
-              chessModelUrl={CHESS_MODEL_URLS[focusedPieceIndex]}
-              entityIndex={safeEntityIdx}
-              entityTotal={displayDatasets.length}
-              carouselActive={carouselActive}
-              onToggleCarousel={handleToggleCarousel}
-              showDatasetRenameModal={showDatasetRenameModal}
-              staggerIndex={1}
+              <KnowledgeCard
+                key={activeDataset.id}
+                dataset={activeDataset}
+                accent={activeDataset.id === accentDatasetId}
+                isDemo={isDemoMode}
+                chessModelUrl={CHESS_MODEL_URLS[focusedPieceIndex]}
+                entityIndex={safeEntityIdx}
+                entityTotal={displayDatasets.length}
+                carouselActive={carouselActive}
+                flattened={carouselActive || toppleActive}
+                onToggleCarousel={handleToggleCarousel}
+                onEnterDataset={handleEnterDataset}
+                showDatasetRenameModal={showDatasetRenameModal}
+                staggerIndex={1}
+              />
+            </div>
+
+            {/* 右边大看板卡片：直接拖拽文件新建知识库 + 各知识库切块进度 + 总览统计 */}
+            <OverviewCard
+              total={total_datasets || displayDatasets.length}
+              documents={totals.documents}
+              chunks={totals.chunks}
+              recent={recentDatasets}
+              onCreate={handleCreate}
+              flattened={carouselActive || toppleActive}
+              staggerIndex={2}
             />
           </div>
         ) : (

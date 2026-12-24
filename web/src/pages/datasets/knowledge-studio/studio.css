@@ -149,7 +149,7 @@
   position: relative;
   z-index: 3;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 22px;
   padding: calc(var(--ks-nav-offset) + 14px) 28px 0;
@@ -996,10 +996,20 @@
 .ks-cards--dock {
   justify-content: space-between;
   align-items: flex-end;
-  gap: 20px;
+  flex-wrap: nowrap;
+  gap: 16px;
   margin-top: -12px;
   padding: 0 28px 22px;
   perspective: 1200px;
+  transform-style: preserve-3d;
+}
+
+.ks-cards__left {
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  flex: 1 1 auto;
+  min-width: 0;
   transform-style: preserve-3d;
 }
 
@@ -1008,10 +1018,10 @@
 }
 
 .ks-status-board {
-  flex: 0 1 360px !important;
-  min-width: 280px !important;
-  max-width: 390px !important;
-  padding: 14px 16px !important;
+  flex: 0 1 300px !important;
+  min-width: 245px !important;
+  max-width: 320px !important;
+  padding: 13px 14px !important;
   backdrop-filter: blur(14px);
   transition:
     transform 0.68s cubic-bezier(0.22, 1, 0.36, 1),
@@ -1021,9 +1031,9 @@
 }
 
 .ks-kb--single {
-  flex: 0 1 320px !important;
-  min-width: 270px !important;
-  max-width: 340px !important;
+  flex: 0 1 285px !important;
+  min-width: 240px !important;
+  max-width: 310px !important;
   backdrop-filter: blur(14px);
   transition:
     transform 0.68s cubic-bezier(0.22, 1, 0.36, 1),
@@ -1032,9 +1042,22 @@
     border-color 0.3s ease;
 }
 
-/* 点击切换按钮后：下方看板卡片像地板一样 3D 平铺翻转到地面透视面并同步淡出消失 */
+.ks-overview--right {
+  flex: 1 1 460px !important;
+  min-width: 380px !important;
+  max-width: 540px !important;
+  backdrop-filter: blur(14px);
+  transition:
+    transform 0.68s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.55s ease,
+    opacity 0.45s ease,
+    border-color 0.3s ease;
+}
+
+/* 点击切换按钮或进入具体知识库后：下方三张看板卡片像地板一样 3D 平铺翻转并同步淡出消失 */
 .ks-status-board.is-flattened,
-.ks-kb--single.is-flattened {
+.ks-kb--single.is-flattened,
+.ks-overview--right.is-flattened {
   animation: none !important;
   transform-origin: 50% 100%;
   transform: perspective(1050px) rotateX(78deg) translateY(58px) scale(0.86);
@@ -1045,6 +1068,58 @@
     transform 0.56s cubic-bezier(0.32, 0, 0.24, 1),
     opacity 0.42s ease 0.1s,
     box-shadow 0.4s ease;
+}
+
+.ks-create.is-drag-over {
+  border-color: #38bdf8 !important;
+  background: rgba(56, 189, 248, 0.12) !important;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+}
+
+.ks-recent__item--progress {
+  align-items: flex-start;
+  padding: 5px 0;
+}
+
+.ks-recent__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ks-recent__pct {
+  font-size: 10px;
+  font-weight: 600;
+  color: rgb(var(--state-success));
+  font-variant-numeric: tabular-nums;
+}
+
+.ks-recent__bar {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin: 3px 0 2px;
+  border-radius: 999px;
+  background: rgba(128, 136, 148, 0.22);
+  overflow: hidden;
+}
+
+.ks-recent__bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #34d399);
+}
+
+@media (max-width: 1120px) {
+  .ks-cards--dock {
+    flex-wrap: wrap;
+  }
+  .ks-overview--right {
+    max-width: none !important;
+    flex-basis: 100% !important;
+  }
 }
 
 .ks-status-pill {

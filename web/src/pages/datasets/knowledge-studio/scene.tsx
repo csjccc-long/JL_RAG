@@ -7,9 +7,12 @@ import {
 } from './chess-fx';
 import {
   BakedDropTrajectory,
+  BakedToppleTrajectory,
   bakeChessDropTrajectory,
+  bakeChessToppleTrajectory,
   HandInspectPose,
   sampleChessDropPose,
+  sampleChessTopplePose,
   sampleHandPickupPose,
   sampleHandPutdownPose,
 } from './chess-physics';
@@ -212,6 +215,7 @@ interface ResolvedChessCell extends ChessPieceSpec {
   finalZ: number;
   finalSize: number;
   trajectory: BakedDropTrajectory;
+  toppleTrajectory: BakedToppleTrajectory;
 }
 
 const PILLAR_CELLS: ResolvedChessCell[] = RAW_CHESS_SPECS.map((spec) => {
@@ -227,12 +231,20 @@ const PILLAR_CELLS: ResolvedChessCell[] = RAW_CHESS_SPECS.map((spec) => {
     colIndex: spec.colIndex,
     seed: spec.seed,
   });
+  const toppleTrajectory = bakeChessToppleTrajectory({
+    finalX,
+    finalZ,
+    size: finalSize,
+    height: spec.targetHeight,
+    seed: spec.seed,
+  });
   return {
     ...spec,
     finalX,
     finalZ,
     finalSize,
     trajectory,
+    toppleTrajectory,
   };
 });
 
@@ -275,12 +287,15 @@ export interface KnowledgeHallProps {
   focusedPieceIndex?: number;
   /** 轮播切换计数（>0 表示轮播内部切换棋子，0 表示首次从地板拿起） */
   carouselSwapCount?: number;
+  /** 是否正在执行进入具体知识库的「从中心向外推倒全部棋子」刚体物理动画 */
+  toppleActive?: boolean;
 }
 
 export function KnowledgeHall({
   carouselActive = false,
   focusedPieceIndex = 0,
   carouselSwapCount = 0,
+  toppleActive = false,
 }: KnowledgeHallProps) {
   const uid = useId().replace(/:/g, '');
   const isDark = useIsDarkTheme();
@@ -296,6 +311,28 @@ export function KnowledgeHall({
   const [elapsedSec, setElapsedSec] = useState<number>(() =>
     reducedMotion ? TOTAL_INTRO_SEC : 0,
   );
+  const [toppleSec, setToppleSec] = useState<number>(0);
+
+  // 进入具体知识库时：驱动从中心开始向外推倒全部 9 枚棋子的 60fps 刚体物理动画
+  useEffect(() => {
+    if (!toppleActive) {
+      setToppleSec(0);
+      return;
+    }
+    const startedAt = performance.now();
+    let rafId = 0;
+    const step = (now: number) => {
+      const t = (now - startedAt) * 0.001;
+      setToppleSec(t);
+      if (t < 1.85) {
+        rafId = window.requestAnimationFrame(step);
+      }
+    };
+    rafId = window.requestAnimationFrame(step);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [toppleActive]);
 
   // 棋子轮播「人手拿起 → 靠近屏幕展示 → 人手放下」实时物理状态
   const [carouselFrame, setCarouselFrame] = useState<{
@@ -472,10 +509,32 @@ export function KnowledgeHall({
     };
   }, []);
 
-  // 按当前帧物理时间采样 9 枚棋子的 3D 位置、欧拉旋转、触地冲击与透明度（轮播聚焦态自动接管）
+  // 按当前帧物理时间采样 9 枚棋子的 3D 位置、欧拉旋转、触地冲击与透明度（推倒转场 / 轮播聚焦态自动接管）
   const pillarStates = useMemo<PillarFrameState[]>(
     () =>
       PILLAR_CELLS.map((cell, idx) => {
+        if (toppleActive) {
+          const tp = sampleChessTopplePose(
+            cell.toppleTrajectory,
+            toppleSec,
+            cell.finalX,
+            cell.finalZ,
+          );
+          return {
+            cx: tp.x,
+            cz: tp.z,
+            size: cell.finalSize,
+            baseY: tp.y,
+            height: cell.targetHeight,
+            opacity: tp.opacity,
+            carveProgress: 1,
+            rotX: tp.rotX,
+            rotY: tp.rotY,
+            rotZ: tp.rotZ,
+            impactFlash: tp.impactFlash,
+          };
+        }
+
         const dropPose = sampleChessDropPose(cell.trajectory, elapsedSec);
 
         if (carouselFrame.phase !== 'idle') {
@@ -526,7 +585,7 @@ export function KnowledgeHall({
           impactFlash: dropPose.impactFlash,
         };
       }),
-    [carouselFrame, elapsedSec],
+    [carouselFrame, elapsedSec, toppleActive, toppleSec],
   );
 
   // 轮播模式下自动点亮当前主角棋子的双色水晶晕染，退出轮播时恢复由鼠标悬停控制

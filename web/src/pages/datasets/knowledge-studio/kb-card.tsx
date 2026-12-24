@@ -1,9 +1,7 @@
 import { cn } from '@/lib/utils';
 import { MoreButton } from '@/components/more-button';
 import { SharedBadge } from '@/components/shared-badge';
-import { useNavigatePage } from '@/hooks/logic-hooks/navigate-hooks';
 import { IDataset } from '@/interfaces/database/dataset';
-import { requestDatasetBeeTransition } from '@/layouts/components/dataset-bee-transition';
 import { ArrowLeftRight, Crown } from 'lucide-react';
 import { CSSProperties, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -30,10 +28,14 @@ export type KnowledgeCardProps = {
   /** 当前序号与总数 */
   entityIndex?: number;
   entityTotal?: number;
-  /** 是否处于棋子轮播平铺态 */
+  /** 是否处于棋子轮播或进入推倒的平铺消失态 */
   carouselActive?: boolean;
+  /** 是否平铺消失（轮播或推倒转场） */
+  flattened?: boolean;
   /** 点击切换知识库实体按钮回调 */
   onToggleCarousel?: () => void;
+  /** 点击卡片进入具体知识库（触发从中心推倒全部棋子的物理动画后跳转） */
+  onEnterDataset?: (dataset: IDataset) => void;
 } & Pick<ReturnType<typeof useRenameDataset>, 'showDatasetRenameModal'>;
 
 export function KnowledgeCard({
@@ -45,42 +47,27 @@ export function KnowledgeCard({
   entityIndex = 0,
   entityTotal = 1,
   carouselActive = false,
+  flattened = false,
   onToggleCarousel,
+  onEnterDataset,
   showDatasetRenameModal,
 }: KnowledgeCardProps) {
   const { t, i18n } = useTranslation();
-  const { navigateToDataset } = useNavigatePage();
-  const openDataset = navigateToDataset(dataset.id);
   const ready = dataset.status === '1';
 
-  const triggerOpen = useCallback(
-    (originX?: number, originY?: number) => {
-      if (isDemo) return;
-      const started = requestDatasetBeeTransition({
-        commit: openDataset,
-        originX,
-        originY,
-      });
-      if (!started) {
-        openDataset();
-      }
-    },
-    [isDemo, openDataset],
-  );
+  const triggerOpen = useCallback(() => {
+    onEnterDataset?.(dataset);
+  }, [dataset, onEnterDataset]);
 
-  const handleOpen = useCallback(
-    (event: React.MouseEvent<HTMLElement>) => {
-      triggerOpen(event.clientX, event.clientY);
-    },
-    [triggerOpen],
-  );
+  const handleOpen = useCallback(() => {
+    triggerOpen();
+  }, [triggerOpen]);
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLElement>) => {
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
-        const rect = event.currentTarget.getBoundingClientRect();
-        triggerOpen(rect.left + rect.width * 0.5, rect.top + rect.height * 0.5);
+        triggerOpen();
       }
     },
     [triggerOpen],
@@ -109,7 +96,10 @@ export function KnowledgeCard({
 
   return (
     <article
-      className={cn('ks-kb ks-kb--single group', carouselActive && 'is-flattened')}
+      className={cn(
+        'ks-kb ks-kb--single group',
+        (carouselActive || flattened) && 'is-flattened',
+      )}
       style={
         { '--ks-card-idx': Math.min(staggerIndex, 12) } as CSSProperties
       }

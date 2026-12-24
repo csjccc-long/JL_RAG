@@ -486,3 +486,179 @@ export function sampleHandPutdownPose(
     done: false,
   };
 }
+
+/**
+ * 进入具体知识库时的「从中心开始推倒全部棋子」3D 刚体物理引擎（120Hz 固定步长求解）
+ *
+ * - 以棋盘阵型中心 (-2.4, 18.0) 为冲击源，按径向距离由内向外依次推倒全部 9 枚棋子；
+ * - 真实倒塌动力学：初推角冲量 + 重力倒塌力矩 alpha = (g/L)*sin(theta) 加速倾倒；
+ * - 倒地碰撞：当倾角达到 π/2 时触发真实弹性反弹（restitution ≈ 0.30）、
+ *   沿径向的地板滑动摩擦减速以及倒地后的柱体侧滚，同时按底座半径抬升 y 防止穿模。
+ */
+export interface BakedToppleTrajectory {
+  delaySec: number;
+  durationSec: number;
+  dt: number;
+  samples: SimSample[];
+}
+
+export function bakeChessToppleTrajectory(spec: {
+  finalX: number;
+  finalZ: number;
+  size: number;
+  height: number;
+  seed: number;
+}): BakedToppleTrajectory {
+  const dt = 1 / 120;
+  const totalSimSec = 1.45;
+  const steps = Math.ceil(totalSimSec / dt);
+
+  const centerX = -2.4;
+  const centerZ = 18.0;
+  const dx = spec.finalX - centerX;
+  const dz = spec.finalZ - centerZ;
+  const dist = Math.hypot(dx, dz);
+
+  // 推倒波前延迟：越靠近中心越先倒，随后向外连锁扩散
+  const r1 = seededUnit(spec.seed, 41.2);
+  const r2 = seededUnit(spec.seed, 53.7);
+  const delaySec = Math.max(0, dist * 0.042 + r1 * 0.03);
+
+  // 推倒径向单位方向（中心正中那枚沿斜前右方倒下，视觉冲击力最强）
+  let dirX = dist > 0.35 ? dx / dist : 0.42;
+  let dirZ = dist > 0.35 ? dz / dist : -0.91;
+  // 加入极轻微自然偏角避免绝对机械对称
+  const jitterAng = (r2 - 0.5) * 0.24;
+  const cj = Math.cos(jitterAng);
+  const sj = Math.sin(jitterAng);
+  const jx = dirX * cj - dirZ * sj;
+  const jz = dirX * sj + dirZ * cj;
+  dirX = jx;
+  dirZ = jz;
+
+  // 在 YXZ 欧拉角下：先绕 Y 轴转向推倒方向 yaw，再绕局部 X 轴前倾 theta 即可精确沿 (dirX, dirZ) 倒下
+  const fallYaw = Math.atan2(dirX, dirZ);
+
+  const baseRadius = spec.size * 0.34;
+  const leverL = Math.max(0.9, spec.height * 0.48);
+  const gravity = 32.0;
+
+  let theta = 0; // 倾倒角 [0 .. π/2]
+  let omega = 4.8 + r1 * 1.6; // 中心推力赋予的初角速度
+  let slide = 0; // 沿推倒方向的水平滑移距离
+  let vSlide = 1.6 + r2 * 1.1; // 推倒瞬间的水平初速度
+  let roll = 0; // 倒地后的轻微侧向滚转
+  let vRoll = 0;
+  let yBounce = 0;
+  let vyBounce = 0;
+  let impact = 0;
+  let hasHitFloor = false;
+
+  const samples: SimSample[] = new Array(steps + 1);
+
+  for (let i = 0; i <= steps; i += 1) {
+    // 倒卧时底座中心离地高度随倾角抬升，确保雕塑圆柱侧壁贴地不穿模
+    const restLiftY = baseRadius * Math.sin(Math.min(theta, Math.PI * 0.5));
+    const wx = spec.finalX + dirX * slide;
+    const wz = spec.finalZ + dirZ * slide;
+    const wy = Math.max(0, restLiftY + yBounce);
+
+    samples[i] = {
+      x: wx,
+      y: wy,
+      z: wz,
+      rx: theta,
+      ry: fallYaw,
+      rz: roll,
+      impact,
+    };
+
+    impact *= Math.exp(-dt * 12.0);
+
+    // 1) 重力倒塌角加速度（越倾越快）
+    const alpha = (gravity / leverL) * Math.sin(Math.max(0.08, theta));
+    omega += alpha * dt;
+    theta += omega * dt;
+
+    // 2) 倒地碰撞响应（theta >= π/2）
+    if (theta >= Math.PI * 0.5) {
+      theta = Math.PI * 0.5;
+      if (omega > 0.75) {
+        const hitW = omega;
+        omega = -hitW * 0.28; // 弹性回弹
+        vyBounce = Math.min(3.8, hitW * 0.22); // 倒地瞬间轻微弹跳离地
+        vSlide += hitW * 0.24; // 倒地冲击转化为地面滑移
+        if (!hasHitFloor) {
+          hasHitFloor = true;
+          vRoll = (r1 - 0.5) * 4.5;
+        }
+        impact = Math.max(impact, clamp(hitW / 10.0, 0.35, 1.0));
+      } else {
+        omega = 0;
+      }
+    }
+
+    // 3) 倒地后微小弹跳重力积分
+    if (yBounce > 0 || vyBounce > 0) {
+      vyBounce -= gravity * dt;
+      yBounce += vyBounce * dt;
+      if (yBounce < 0) {
+        yBounce = 0;
+        vyBounce = -vyBounce * 0.24;
+        if (Math.abs(vyBounce) < 0.25) vyBounce = 0;
+      }
+    }
+
+    // 4) 水平滑移与侧滚阻尼
+    slide += vSlide * dt;
+    vSlide *= Math.exp(-dt * (hasHitFloor ? 4.8 : 1.2));
+    roll += vRoll * dt;
+    vRoll *= Math.exp(-dt * 3.6);
+  }
+
+  return {
+    delaySec,
+    durationSec: totalSimSec,
+    dt,
+    samples,
+  };
+}
+
+export function sampleChessTopplePose(
+  traj: BakedToppleTrajectory,
+  elapsedSec: number,
+  homeX: number,
+  homeZ: number,
+): ChessPhysicsPose {
+  const localT = elapsedSec - traj.delaySec;
+  if (localT <= 0) {
+    return {
+      x: homeX,
+      y: 0,
+      z: homeZ,
+      rotX: 0,
+      rotY: 0,
+      rotZ: 0,
+      opacity: 1,
+      impactFlash: 0,
+      settled: false,
+    };
+  }
+  const fIdx = Math.min(traj.samples.length - 1, localT / traj.dt);
+  const i0 = Math.floor(fIdx);
+  const i1 = Math.min(traj.samples.length - 1, i0 + 1);
+  const frac = fIdx - i0;
+  const a = traj.samples[i0];
+  const b = traj.samples[i1];
+  return {
+    x: lerp(a.x, b.x, frac),
+    y: lerp(a.y, b.y, frac),
+    z: lerp(a.z, b.z, frac),
+    rotX: lerp(a.rx, b.rx, frac),
+    rotY: lerp(a.ry, b.ry, frac),
+    rotZ: lerp(a.rz, b.rz, frac),
+    opacity: 1,
+    impactFlash: lerp(a.impact, b.impact, frac),
+    settled: localT >= traj.durationSec,
+  };
+}
