@@ -65,6 +65,8 @@ interface ChessPieceSpec {
   fxYRatio: number;
   fxOffsetX?: number;
   fxOffsetZ?: number;
+  /** 棋子默认水平朝向偏航角 (rad)，如马反过来面向屏幕为 Math.PI */
+  baseYaw?: number;
   /** Hover 时王冠/铠甲双色水晶通透晕染主题 */
   crownTheme?: CrownCrystalTheme;
   crownStartY?: number;
@@ -119,6 +121,9 @@ const RAW_CHESS_SPECS: ChessPieceSpec[] = [
     pieceKind: 'knight',
     fxYRatio: 0.7,
     fxOffsetX: -0.14,
+    baseYaw: Math.PI,
+    crownTheme: 'starlightCosmos',
+    crownStartY: 0.24,
   },
 
   // 第 2 波：中排（向后递进）
@@ -134,7 +139,7 @@ const RAW_CHESS_SPECS: ChessPieceSpec[] = [
     pieceKind: 'pawn',
     fxYRatio: 0.43,
     crownTheme: 'sapphireCyan',
-    crownStartY: 0.545,
+    crownStartY: 0.215,
     crownEndY: 0.712,
   },
   {
@@ -165,6 +170,8 @@ const RAW_CHESS_SPECS: ChessPieceSpec[] = [
     pieceKind: 'bishop',
     fxYRatio: 0.86,
     fxOffsetX: 0.04,
+    crownTheme: 'citrineAmber',
+    crownStartY: 0.655,
   },
 
   // 第 3 波：最远后排（最后向后落定，横向错半格形成清晰层次）
@@ -181,6 +188,8 @@ const RAW_CHESS_SPECS: ChessPieceSpec[] = [
     pieceKind: 'bishop',
     fxYRatio: 0.86,
     fxOffsetX: 0.02,
+    crownTheme: 'peacockTeal',
+    crownStartY: 0.29,
   },
   {
     key: 'glacier-2-1',
@@ -194,6 +203,8 @@ const RAW_CHESS_SPECS: ChessPieceSpec[] = [
     modelUrl: '/pillars/pillar-8.glb',
     pieceKind: 'rook',
     fxYRatio: 0.88,
+    crownTheme: 'rubyCrimson',
+    crownStartY: 0.595,
   },
   {
     key: 'glacier-2-2',
@@ -207,6 +218,8 @@ const RAW_CHESS_SPECS: ChessPieceSpec[] = [
     modelUrl: '/pillars/pillar-9.glb',
     pieceKind: 'knight',
     fxYRatio: 0.78,
+    crownTheme: 'roseQuartzGold',
+    crownStartY: 0.635,
   },
 ];
 
@@ -513,6 +526,8 @@ export function KnowledgeHall({
   const pillarStates = useMemo<PillarFrameState[]>(
     () =>
       PILLAR_CELLS.map((cell, idx) => {
+        const baseYaw = cell.baseYaw ?? 0;
+
         if (toppleActive) {
           const tp = sampleChessTopplePose(
             cell.toppleTrajectory,
@@ -549,7 +564,7 @@ export function KnowledgeHall({
               opacity: 1,
               carveProgress: 1,
               rotX: hp.rotX,
-              rotY: hp.rotY,
+              rotY: hp.rotY + baseYaw,
               rotZ: hp.rotZ,
               impactFlash: hp.impactFlash,
             };
@@ -565,7 +580,7 @@ export function KnowledgeHall({
             opacity: dropPose.opacity * fade,
             carveProgress: 1,
             rotX: dropPose.rotX,
-            rotY: dropPose.rotY,
+            rotY: dropPose.rotY + baseYaw,
             rotZ: dropPose.rotZ,
             impactFlash: 0,
           };
@@ -580,7 +595,7 @@ export function KnowledgeHall({
           opacity: dropPose.opacity,
           carveProgress: 1,
           rotX: dropPose.rotX,
-          rotY: dropPose.rotY,
+          rotY: dropPose.rotY + baseYaw,
           rotZ: dropPose.rotZ,
           impactFlash: dropPose.impactFlash,
         };

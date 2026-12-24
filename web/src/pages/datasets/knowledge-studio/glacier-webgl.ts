@@ -708,7 +708,7 @@ const MODEL_FRAG = /* glsl */ `
   uniform float uMetallicFactor;
   uniform float uIsDark;
   uniform float uOpacity;
-  uniform float uCrownMode;   // 0=none, 1=Queen purple-gold, 2=King crimson-orange & gold, 3=Pawn sapphire-cyan armor, 4=Rook emerald-gold battlements & recesses
+  uniform float uCrownMode;   // 0=none, 1=Queen purple-gold, 2=King crimson-orange & gold, 3=Pawn sapphire-cyan, 4=Rook emerald-gold, 5=Pope ruby-crimson, 6=Amazon rose-quartz, 7=Knight starlight cosmos, 8=Bishop citrine-amber, 9=Citadel peacock-teal recesses
   uniform float uCrownHover;  // 0..1 smooth hover wash intensity
   uniform float uCrownStartY; // normalized Y where crown/armor wash begins
   uniform float uCrownEndY;   // normalized Y where crown/armor wash ends (1.0 = to top)
@@ -859,7 +859,33 @@ const MODEL_FRAG = /* glsl */ `
 
       // 车（Rook，mode 4）：双区域叠加 —— 最上面城垛 (ny >= 0.848) + 中间凹陷部分（颈部凹陷环带 0.682..0.782 与 塔身竖向内凹槽）
       float rookExtraBorder = 0.0;
-      if (uCrownMode > 3.5) {
+      if (uCrownMode > 0.5 && uCrownMode < 1.5) {
+        // 1) 女皇（Queen）：顶部王冠 + 中间柱身 8 道竖向凹下去的槽谷（外凸白玉棱柱保持纯白）
+        float hoverEase = smoothstep(0.0, 1.0, uCrownHover);
+        float radXZ = length(vLocalPos.xz);
+        float y = vLocalPos.y;
+        float shaftBand = smoothstep(0.15, 0.19, y) * (1.0 - smoothstep(0.54, 0.575, y));
+        // 拟合女皇中段外凸肋柱包络半径（0.16->0.38, 0.22->0.34, 0.30->0.255, 0.40->0.205, 0.50->0.202, 0.56->0.26）
+        float yNorm = clamp((y - 0.16) / 0.40, 0.0, 1.0);
+        float ridgeR = 0.365 - 0.62 * yNorm + 0.56 * yNorm * yNorm;
+        float grooveThresh = ridgeR - 0.022;
+        float grooveMask = smoothstep(grooveThresh + 0.012, grooveThresh - 0.014, radXZ);
+        float midMask = shaftBand * grooveMask * hoverEase;
+        crownMask = clamp(max(crownMask, midMask), 0.0, 1.0);
+        float grooveEdge = shaftBand * (1.0 - smoothstep(0.0, 0.012, abs(radXZ - grooveThresh)));
+        rookExtraBorder = clamp(grooveEdge * 0.72, 0.0, 1.0);
+      } else if (uCrownMode > 1.5 && uCrownMode < 2.5) {
+        // 2) 国王（King）：顶部锯齿王冠 + 中间柱身按 16 槽螺旋纹理间隔交错晕染（隔一条亮一条）
+        float hoverEase = smoothstep(0.0, 1.0, uCrownHover);
+        float y = vLocalPos.y;
+        float shaftBand = smoothstep(0.15, 0.19, y) * (1.0 - smoothstep(0.65, 0.685, y));
+        float spiralWave = sin(8.0 * ang + y * 18.0);
+        float stripeMask = smoothstep(0.08, 0.36, spiralWave);
+        float midMask = shaftBand * stripeMask * hoverEase;
+        crownMask = clamp(max(crownMask, midMask), 0.0, 1.0);
+        float stripeEdge = shaftBand * (1.0 - smoothstep(0.0, 0.14, abs(spiralWave - 0.22)));
+        rookExtraBorder = clamp(stripeEdge * 0.68, 0.0, 1.0);
+      } else if (uCrownMode > 3.5 && uCrownMode < 4.5) {
         float hoverEase = smoothstep(0.0, 1.0, uCrownHover);
         // 1) 最上面城垛冠部
         float topStart = mix(0.985, 0.848, hoverEase);
@@ -879,12 +905,42 @@ const MODEL_FRAG = /* glsl */ `
                        + (1.0 - smoothstep(0.0, 0.018, abs(vLocalPos.y - 0.778)));
         float grooveEdge = shaftBand * (1.0 - smoothstep(0.0, 0.012, abs(radXZ - 0.304)));
         rookExtraBorder = clamp(max(neckEdge * 0.78, grooveEdge * 0.72), 0.0, 1.0);
+      } else if (uCrownMode > 4.5 && uCrownMode < 5.5) {
+        // 5) 大教皇（Pope，pillar-8）：顶部十字教皇帽 + 中间八棱柱身除正前方两面 ([-115°, -25°]) 外的其余 6 面
+        float hoverEase = smoothstep(0.0, 1.0, uCrownHover);
+        float y = vLocalPos.y;
+        float shaftBand = smoothstep(0.145, 0.18, y) * (1.0 - smoothstep(0.535, 0.568, y));
+        // 正前方两面位于 ang ∈ [-2.007, -0.436] (-115°..-25°)，保持纯白；其余 6 个侧面与背面全部晕染
+        float frontTwoFaces = smoothstep(-2.04, -1.96, ang) * (1.0 - smoothstep(-0.48, -0.40, ang));
+        float sideBackMask = 1.0 - frontTwoFaces;
+        float midMask = shaftBand * sideBackMask * hoverEase;
+        crownMask = clamp(max(crownMask, midMask), 0.0, 1.0);
+        float faceBorder = shaftBand * (
+          (1.0 - smoothstep(0.0, 0.075, abs(ang + 2.007))) +
+          (1.0 - smoothstep(0.0, 0.075, abs(ang + 0.436)))
+        );
+        rookExtraBorder = clamp(faceBorder * 0.78, 0.0, 1.0);
+      } else if (uCrownMode > 8.5) {
+        // 最左侧罗马柱塔（mode 9）：仅染中间凹下去的部分 —— 柱身竖向内凹槽 (0.290..0.635, r < 0.304) + 颈部凹陷环槽 (0.680..0.772)
+        float hoverEase = smoothstep(0.0, 1.0, uCrownHover);
+        float radXZ = length(vLocalPos.xz);
+        float shaftBand = smoothstep(0.282, 0.306, vLocalPos.y) * (1.0 - smoothstep(0.625, 0.646, vLocalPos.y));
+        float grooveRecess = smoothstep(0.312, 0.288, radXZ);
+        float neckBand = smoothstep(0.674, 0.692, vLocalPos.y) * (1.0 - smoothstep(0.764, 0.782, vLocalPos.y));
+        float recessMask = max(shaftBand * grooveRecess, neckBand);
+        crownMask = clamp(recessMask * hoverEase, 0.0, 1.0);
+        float neckEdge = (1.0 - smoothstep(0.0, 0.018, abs(vLocalPos.y - 0.684)))
+                       + (1.0 - smoothstep(0.0, 0.018, abs(vLocalPos.y - 0.772)));
+        float grooveEdge = shaftBand * (1.0 - smoothstep(0.0, 0.013, abs(radXZ - 0.300)));
+        rookExtraBorder = clamp(max(neckEdge * 0.78, grooveEdge * 0.75), 0.0, 1.0);
       }
 
       if (crownMask > 0.005) {
-        float hFrac = uCrownMode > 3.5
+        float hFrac = (uCrownMode > 3.5 && uCrownMode < 4.5)
           ? clamp((vLocalPos.y - 0.35) / 0.635, 0.0, 1.0)
-          : clamp((vLocalPos.y - uCrownStartY) / spanY, 0.0, 1.0);
+          : (uCrownMode > 8.5
+            ? clamp((vLocalPos.y - 0.29) / 0.49, 0.0, 1.0)
+            : clamp((vLocalPos.y - uCrownStartY) / spanY, 0.0, 1.0));
         float ndv = clamp(dot(N, V), 0.0, 1.0);
         // 真实宝石水晶光学：深透体吸收 + 锐利菲涅尔折光边 + 极尖锐双层玻璃高光
         float fresnel = pow(1.0 - ndv, 3.0);
@@ -957,7 +1013,7 @@ const MODEL_FRAG = /* glsl */ `
                      + rimTint * fresnel * 1.42
                      + vec3(0.92, 1.22, 1.32) * (crystalSpecKey + crystalSpecFill * 0.65)
                      + mix(vec3(0.42, 0.86, 1.28), vec3(0.66, 1.26, 1.28), cyanVeins) * facetGlint * (0.55 + 0.35 * vein);
-        } else {
+        } else if (uCrownMode < 4.5) {
           // 4) 车（城堡塔楼）：祖母绿翡翠 + 璀璨琥珀金 流动纹理水晶晕染
           float goldVeins = smoothstep(0.34, 0.76, mixFlow * 0.72 + hFrac * 0.28);
           float fineGoldThread = pow(smoothstep(0.58, 0.92, vein), 1.7);
@@ -977,6 +1033,121 @@ const MODEL_FRAG = /* glsl */ `
                      + rimTint * fresnel * 1.42
                      + vec3(1.18, 1.26, 0.92) * (crystalSpecKey + crystalSpecFill * 0.65)
                      + mix(vec3(0.38, 1.18, 0.74), vec3(1.28, 0.96, 0.34), goldVeins) * facetGlint * (0.55 + 0.35 * vein);
+        } else if (uCrownMode < 5.5) {
+          // 5) 教皇/主教帽：纯正鸽血红宝石 + 绯红玫瑰晶 流动纹理通透水晶晕染（主色调为尊贵正红！）
+          float scarletVeins = smoothstep(0.32, 0.76, mixFlow * 0.72 + hFrac * 0.28);
+          float fineRubyThread = pow(smoothstep(0.56, 0.92, vein), 1.7);
+
+          vec3 deepRuby      = vec3(0.44, 0.01, 0.05); // 鸽血红宝石深邃内透
+          vec3 papalRed      = vec3(0.96, 0.05, 0.11); // 纯正饱满教皇绯红主晕染
+          vec3 roseCrimson   = vec3(1.14, 0.22, 0.30); // 晶透亮绯红流光丝缕
+
+          vec3 bodyTint = mix(papalRed, roseCrimson, scarletVeins);
+          bodyTint = mix(bodyTint, vec3(1.24, 0.44, 0.48), fineRubyThread * 0.52);
+          vec3 innerAbs = mix(deepRuby, vec3(0.76, 0.04, 0.12), 0.28 + 0.54 * scarletVeins);
+          vec3 rimTint  = mix(vec3(1.16, 0.18, 0.26), vec3(1.30, 0.46, 0.50), 0.42 + 0.46 * scarletVeins);
+
+          crystalCol = mix(innerAbs, bodyTint, relief * 0.76) * (0.24 + 0.62 * relief)
+                     + innerAbs * thickness * 0.28
+                     + mix(vec3(1.06, 0.10, 0.18), vec3(1.22, 0.30, 0.36), scarletVeins) * backTrans * 0.38
+                     + rimTint * fresnel * 1.44
+                     + vec3(1.32, 0.96, 0.98) * (crystalSpecKey + crystalSpecFill * 0.65)
+                     + mix(vec3(1.18, 0.26, 0.32), vec3(1.32, 0.54, 0.58), scarletVeins) * facetGlint * (0.55 + 0.35 * vein);
+        } else if (uCrownMode < 6.5) {
+          // 6) 亚马逊皇冠：玫瑰碧玺粉晶 + 鎏光香槟玫瑰金 流动纹理通透水晶晕染
+          float champagneVeins = smoothstep(0.32, 0.75, mixFlow * 0.72 + hFrac * 0.28);
+          float fineRoseThread = pow(smoothstep(0.56, 0.92, vein), 1.7);
+
+          vec3 deepTourmaline = vec3(0.54, 0.05, 0.34); // 深邃玫瑰碧玺内透
+          vec3 roseQuartz     = vec3(1.02, 0.26, 0.64); // 饱满星辰玫瑰粉主晕染
+          vec3 champagneGold  = vec3(1.18, 0.80, 0.58); // 温润香槟玫瑰金流沙
+
+          vec3 bodyTint = mix(roseQuartz, champagneGold, champagneVeins);
+          bodyTint = mix(bodyTint, vec3(1.26, 0.94, 0.78), fineRoseThread * 0.52);
+          vec3 innerAbs = mix(deepTourmaline, vec3(0.86, 0.44, 0.32), 0.28 + 0.54 * champagneVeins);
+          vec3 rimTint  = mix(vec3(1.22, 0.48, 0.84), vec3(1.32, 0.94, 0.72), 0.42 + 0.46 * champagneVeins);
+
+          crystalCol = mix(innerAbs, bodyTint, relief * 0.76) * (0.24 + 0.62 * relief)
+                     + innerAbs * thickness * 0.28
+                     + mix(vec3(1.12, 0.36, 0.72), vec3(1.24, 0.82, 0.62), champagneVeins) * backTrans * 0.38
+                     + rimTint * fresnel * 1.44
+                     + vec3(1.34, 1.12, 1.18) * (crystalSpecKey + crystalSpecFill * 0.65)
+                     + mix(vec3(1.24, 0.56, 0.88), vec3(1.34, 0.98, 0.78), champagneVeins) * facetGlint * (0.55 + 0.35 * vein);
+        } else if (uCrownMode < 7.5) {
+          // 7) 骏马：午夜银河星空渐变（深邃宇宙靛蓝 -> 星云暮紫 -> 极光星河青 + 闪烁银河微星尘！）
+          float cosmosGrad = smoothstep(0.12, 0.88, hFrac * 0.62 + mixFlow * 0.38);
+          float nebulaBand = smoothstep(0.36, 0.78, vein * 0.55 + warpB * 0.45);
+
+          vec3 midnightVoid  = vec3(0.02, 0.03, 0.18); // 宇宙深空午夜蓝内透
+          vec3 nebulaViolet  = vec3(0.24, 0.08, 0.64); // 银河星云深紫
+          vec3 astralBlue    = vec3(0.06, 0.46, 0.98); // 璀璨星河极光蓝
+
+          vec3 bodyTint = mix(midnightVoid * 2.4, nebulaViolet, smoothstep(0.0, 0.58, cosmosGrad));
+          bodyTint = mix(bodyTint, astralBlue, smoothstep(0.45, 1.0, cosmosGrad));
+          bodyTint = mix(bodyTint, vec3(0.42, 0.78, 1.22), nebulaBand * 0.34);
+
+          // 3D 银河闪烁星点（细碎璀璨星辰随时间呼吸闪烁）
+          vec3 starCell = floor(vLocalPos * vec3(28.0, 34.0, 28.0));
+          vec3 starLocal = fract(vLocalPos * vec3(28.0, 34.0, 28.0)) - 0.5;
+          float starSeed = hash31(starCell + vec3(7.1, 13.7, 3.3));
+          float starDot = 0.0;
+          if (starSeed > 0.84) {
+            float dStar = length(starLocal);
+            float twinkle = 0.45 + 0.55 * sin(uTime * (2.6 + starSeed * 4.0) + starSeed * 62.8);
+            starDot = smoothstep(0.28, 0.04, dStar) * twinkle * 2.2;
+          }
+          vec3 starCol = mix(vec3(0.85, 0.94, 1.35), vec3(1.30, 1.12, 0.78), fract(starSeed * 19.3));
+
+          vec3 innerAbs = mix(midnightVoid, vec3(0.08, 0.04, 0.34), cosmosGrad);
+          vec3 rimTint  = mix(vec3(0.36, 0.24, 1.18), vec3(0.38, 0.92, 1.32), cosmosGrad);
+
+          crystalCol = mix(innerAbs, bodyTint, relief * 0.78) * (0.28 + 0.64 * relief)
+                     + innerAbs * thickness * 0.26
+                     + mix(vec3(0.24, 0.14, 0.88), vec3(0.18, 0.66, 1.24), cosmosGrad) * backTrans * 0.38
+                     + rimTint * fresnel * 1.46
+                     + vec3(0.96, 1.08, 1.35) * (crystalSpecKey + crystalSpecFill * 0.65)
+                     + starCol * starDot
+                     + vec3(0.54, 0.82, 1.32) * facetGlint * (0.48 + 0.32 * vein);
+        } else if (uCrownMode < 8.5) {
+          // 8) 马后方主教帽：帝王太阳黄晶 + 晨曦月白金 流动纹理通透水晶晕染（独立明黄宝石系，零重复！）
+          float sunVeins = smoothstep(0.30, 0.74, mixFlow * 0.72 + hFrac * 0.28);
+          float fineSunThread = pow(smoothstep(0.56, 0.92, vein), 1.7);
+
+          vec3 deepHoney     = vec3(0.56, 0.34, 0.01); // 蜜蜡琥珀深邃内透
+          vec3 solarCitrine  = vec3(1.06, 0.84, 0.06); // 明亮通透帝王太阳黄晶主晕染
+          vec3 moonPlatinum  = vec3(1.22, 1.16, 0.76); // 晨曦月光白金流沙
+
+          vec3 bodyTint = mix(solarCitrine, moonPlatinum, sunVeins);
+          bodyTint = mix(bodyTint, vec3(1.32, 1.26, 0.96), fineSunThread * 0.52);
+          vec3 innerAbs = mix(deepHoney, vec3(0.88, 0.66, 0.06), 0.26 + 0.54 * sunVeins);
+          vec3 rimTint  = mix(vec3(1.24, 0.98, 0.18), vec3(1.36, 1.30, 0.92), 0.42 + 0.46 * sunVeins);
+
+          crystalCol = mix(innerAbs, bodyTint, relief * 0.76) * (0.24 + 0.62 * relief)
+                     + innerAbs * thickness * 0.28
+                     + mix(vec3(1.16, 0.90, 0.12), vec3(1.28, 1.22, 0.82), sunVeins) * backTrans * 0.38
+                     + rimTint * fresnel * 1.42
+                     + vec3(1.36, 1.30, 0.98) * (crystalSpecKey + crystalSpecFill * 0.65)
+                     + mix(vec3(1.28, 1.06, 0.28), vec3(1.36, 1.32, 0.96), sunVeins) * facetGlint * (0.55 + 0.35 * vein);
+        } else {
+          // 9) 最左侧罗马柱塔中间凹陷部分：深海孔雀松石青绿 + 霜白珍珠流光 流动纹理通透水晶晕染
+          float tealVeins = smoothstep(0.30, 0.74, mixFlow * 0.72 + hFrac * 0.28);
+          float finePearlThread = pow(smoothstep(0.56, 0.92, vein), 1.7);
+
+          vec3 deepTeal      = vec3(0.01, 0.26, 0.34); // 深海孔雀青深邃内透
+          vec3 seafoamTurq   = vec3(0.04, 0.74, 0.72); // 澄澈孔雀松石青绿主晕染
+          vec3 pearlMint     = vec3(0.62, 1.12, 1.06); // 霜白珍珠薄荷流沙
+
+          vec3 bodyTint = mix(seafoamTurq, pearlMint, tealVeins);
+          bodyTint = mix(bodyTint, vec3(0.92, 1.26, 1.22), finePearlThread * 0.52);
+          vec3 innerAbs = mix(deepTeal, vec3(0.06, 0.54, 0.58), 0.28 + 0.54 * tealVeins);
+          vec3 rimTint  = mix(vec3(0.18, 1.04, 1.02), vec3(0.76, 1.28, 1.22), 0.42 + 0.46 * tealVeins);
+
+          crystalCol = mix(innerAbs, bodyTint, relief * 0.76) * (0.24 + 0.62 * relief)
+                     + innerAbs * thickness * 0.28
+                     + mix(vec3(0.08, 0.88, 0.86), vec3(0.64, 1.18, 1.12), tealVeins) * backTrans * 0.38
+                     + rimTint * fresnel * 1.44
+                     + vec3(0.96, 1.30, 1.26) * (crystalSpecKey + crystalSpecFill * 0.65)
+                     + mix(vec3(0.28, 1.12, 1.08), vec3(0.84, 1.30, 1.26), tealVeins) * facetGlint * (0.55 + 0.35 * vein);
         }
 
         // 纯黄金金属边框与棱角镶边质感（通过法线曲率 fwidth + 冠沿/颈环镶边 + 掠射轮廓识别所有王冠边框）
@@ -1018,7 +1189,12 @@ export type CrownCrystalTheme =
   | 'platinum'
   | 'crimsonGold'
   | 'sapphireCyan'
-  | 'emeraldGold';
+  | 'emeraldGold'
+  | 'rubyCrimson'
+  | 'roseQuartzGold'
+  | 'starlightCosmos'
+  | 'citrineAmber'
+  | 'peacockTeal';
 
 export interface PillarInitConfig {
   seed: number;
@@ -1351,7 +1527,17 @@ export class GlacierWebGLEngine {
               ? 3
               : cfg.crownTheme === 'emeraldGold'
                 ? 4
-                : 0,
+                : cfg.crownTheme === 'rubyCrimson'
+                  ? 5
+                  : cfg.crownTheme === 'roseQuartzGold'
+                    ? 6
+                    : cfg.crownTheme === 'starlightCosmos'
+                      ? 7
+                      : cfg.crownTheme === 'citrineAmber'
+                        ? 8
+                        : cfg.crownTheme === 'peacockTeal'
+                          ? 9
+                          : 0,
       startY: cfg.crownStartY ?? 0.66,
       endY: cfg.crownEndY ?? 1.0,
     }));

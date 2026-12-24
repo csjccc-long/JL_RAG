@@ -994,10 +994,10 @@
 /* ---------- single entity dock + status board + floor-flat carousel ---------- */
 
 .ks-cards--dock {
-  justify-content: space-between;
-  align-items: flex-end;
+  justify-content: flex-start;
+  align-items: stretch;
   flex-wrap: nowrap;
-  gap: 16px;
+  gap: 14px;
   margin-top: -12px;
   padding: 0 28px 22px;
   perspective: 1200px;
@@ -1008,7 +1008,7 @@
   display: flex;
   align-items: stretch;
   gap: 14px;
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   min-width: 0;
   transform-style: preserve-3d;
 }
@@ -1018,9 +1018,9 @@
 }
 
 .ks-status-board {
-  flex: 0 1 300px !important;
-  min-width: 245px !important;
-  max-width: 320px !important;
+  flex: 0 0 296px !important;
+  min-width: 260px !important;
+  max-width: 310px !important;
   padding: 13px 14px !important;
   backdrop-filter: blur(14px);
   transition:
@@ -1031,9 +1031,9 @@
 }
 
 .ks-kb--single {
-  flex: 0 1 285px !important;
-  min-width: 240px !important;
-  max-width: 310px !important;
+  flex: 0 0 282px !important;
+  min-width: 250px !important;
+  max-width: 296px !important;
   backdrop-filter: blur(14px);
   transition:
     transform 0.68s cubic-bezier(0.22, 1, 0.36, 1),
@@ -1043,9 +1043,9 @@
 }
 
 .ks-overview--right {
-  flex: 1 1 460px !important;
-  min-width: 380px !important;
-  max-width: 540px !important;
+  flex: 1 1 auto !important;
+  min-width: 360px !important;
+  max-width: none !important;
   backdrop-filter: blur(14px);
   transition:
     transform 0.68s cubic-bezier(0.22, 1, 0.36, 1),
