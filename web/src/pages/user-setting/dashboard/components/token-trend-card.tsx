@@ -29,6 +29,7 @@ import { playScrubTick } from './dashboard-sound';
 import { curve, segments, trace } from './trend-geometry';
 import { TrendCloudLayer } from './trend-cloud-layer';
 import { CrestDelay, TrendTerrain } from './trend-terrain';
+import { RollingNumber } from './rolling-number';
 import {
   accumulateTokensByBucket,
   DashboardBucket,
@@ -308,7 +309,7 @@ export function TokenTrendCard({ knowledgeBases }: TokenTrendCardProps) {
   return (
     <Card
       as="article"
-      className="col-span-12 flex flex-col bg-bg-base shadow-none"
+      className="dash-glass-card col-span-12 flex flex-col border-0 bg-transparent shadow-none lg:col-span-7"
     >
       <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 p-4 pb-2">
         <div className="flex flex-col gap-1">
@@ -319,7 +320,14 @@ export function TokenTrendCard({ knowledgeBases }: TokenTrendCardProps) {
             className="text-2xl font-medium tabular-nums text-text-primary"
             title={formatExactNumber(Math.round(show.total))}
           >
-            {formatExactNumber(Math.round(show.total))}
+            {scrub === null && !morphing ? (
+              <RollingNumber
+                value={formatExactNumber(Math.round(show.total))}
+                delay={0.18}
+              />
+            ) : (
+              formatExactNumber(Math.round(show.total))
+            )}
           </span>
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
             <span className="tabular-nums text-text-primary">

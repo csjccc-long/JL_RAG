@@ -1,0 +1,461 @@
+/* ==========================================================================
+   文件存储占用堆叠柱状图卡片（文件平滑下凹造型 + 右上独立磁盘胶囊 + 参考图圆泡风格柱条）
+   ========================================================================== */
+
+.fsc-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 318px;
+}
+
+/* 右上角凹陷处的独立胶囊态磁盘占用卡片 */
+.fsc-disk-pill {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 42px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: var(--bg-base);
+  box-shadow:
+    0 2px 8px -2px rgba(15, 23, 42, 0.08),
+    0 10px 20px -12px rgba(0, 190, 180, 0.2);
+  transition:
+    transform 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.fsc-disk-pill:hover {
+  transform: translateY(-1px);
+  border-color: rgb(var(--accent-primary) / 48%);
+}
+
+.dark .fsc-disk-pill {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: #14171a;
+  box-shadow: 0 8px 20px -10px rgba(0, 0, 0, 0.6);
+}
+
+.fsc-disk-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: rgb(var(--accent-primary) / 14%);
+  color: rgb(var(--accent-primary));
+  flex-shrink: 0;
+}
+
+.fsc-disk-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.fsc-disk-text {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.fsc-disk-used {
+  font-weight: 700;
+  color: rgb(var(--text-primary));
+  font-variant-numeric: tabular-nums;
+}
+
+.fsc-disk-total {
+  color: rgb(var(--text-secondary));
+  font-variant-numeric: tabular-nums;
+}
+
+.fsc-disk-track {
+  width: 88px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+}
+
+.dark .fsc-disk-track {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.fsc-disk-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2563eb 0%, #00beb4 60%, #34d399 100%);
+}
+
+/* 文件形状 SVG 外壳 */
+.fsc-shape-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+  filter: drop-shadow(0 10px 26px rgba(15, 23, 42, 0.07));
+}
+
+.dark .fsc-shape-svg {
+  filter: drop-shadow(0 14px 32px rgba(0, 0, 0, 0.48));
+}
+
+.fsc-shape-path {
+  fill: var(--bg-base);
+  stroke: rgba(15, 23, 42, 0.07);
+  stroke-width: 1;
+}
+
+.dark .fsc-shape-path {
+  fill: #14171a;
+  stroke: rgba(255, 255, 255, 0.08);
+}
+
+/* ── StackedBars 内部布局与交互样式 ─────────────────────────────────────── */
+.stb {
+  --stb-c1: #2554f4; /* PDF: 钴蓝圆泡系 */
+  --stb-c2: #00beb4; /* Word: 极光青圆泡系 */
+  --stb-c3: #22d37a; /* 表格: 翠绿薄荷圆泡系 */
+  --stb-c4: #6366f1; /* Markdown: 靛紫圆泡系 */
+  --stb-esc: #38bdf8;
+  --stb-slab: var(--bg-base);
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  padding: 16px 18px 16px;
+  color: rgb(var(--text-primary));
+  user-select: none;
+}
+
+.dark .stb {
+  --stb-slab: #14171a;
+}
+
+.stb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  /* 为右上角凹槽胶囊留出空间 */
+  padding-right: 158px;
+  min-height: 36px;
+}
+
+.stb-titles {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.stb-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: rgb(var(--text-primary));
+  white-space: nowrap;
+}
+
+.stb-sub-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.stb-figure {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.stb-num {
+  display: inline-flex;
+  font-size: 26px;
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--text-primary));
+}
+
+.stb-unit {
+  font-size: 12px;
+  font-weight: 500;
+  color: rgb(var(--text-secondary));
+}
+
+@keyframes stb-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+    filter: blur(2px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+.stb-digit[data-pop='true'] {
+  display: inline-block;
+  animation: stb-pop 340ms cubic-bezier(0.22, 1.2, 0.36, 1) both;
+  animation-delay: calc(var(--i, 0) * 26ms);
+}
+
+/* Day / Week 分段切换 */
+.stb-seg-ctl {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.05);
+  border: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+.dark .stb-seg-ctl {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.stb-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc(50% - 3px);
+  border-radius: 999px;
+  background: rgb(var(--accent-primary));
+  box-shadow: 0 3px 10px -3px rgb(var(--accent-primary) / 55%);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.stb-seg-ctl[data-mode='Week'] .stb-thumb {
+  transform: translateX(100%);
+}
+
+.stb-tab {
+  position: relative;
+  z-index: 1;
+  border: 0;
+  background: transparent;
+  padding: 3px 11px;
+  font-size: 11px;
+  font-weight: 500;
+  color: rgb(var(--text-secondary));
+  cursor: pointer;
+  transition: color 180ms ease;
+}
+
+.stb-tab[data-on='true'] {
+  color: #ffffff;
+}
+
+/* 柱状图绘图区 */
+.stb-plot {
+  position: relative;
+  width: 100%;
+  margin-top: 14px;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.stb-base {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: rgba(15, 23, 42, 0.1);
+}
+
+.dark .stb-base {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.stb-col {
+  position: absolute;
+  inset-block: 0;
+}
+
+/* 参考图风格：蓝/青/薄荷绿/靛紫/亮白 错落重叠圆泡纹理柱状条 */
+.stb-bar,
+.stb-esc {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-radius: var(--stb-r, 3px);
+  background-color: var(--c);
+  background-image:
+    radial-gradient(circle at 22% 24%, rgba(255, 255, 255, 0.82) 0 18%, transparent 19%),
+    radial-gradient(circle at 76% 32%, rgba(56, 236, 255, 0.78) 0 26%, transparent 27%),
+    radial-gradient(circle at 38% 72%, rgba(52, 232, 158, 0.72) 0 28%, transparent 29%),
+    radial-gradient(circle at 82% 84%, rgba(30, 58, 196, 0.68) 0 24%, transparent 25%),
+    radial-gradient(circle at 16% 86%, rgba(165, 180, 252, 0.75) 0 20%, transparent 21%);
+  background-size: 22px 22px;
+  background-position: var(--stb-bg-pos, 0px 0px);
+  transition:
+    height 520ms cubic-bezier(0.22, 1.12, 0.36, 1),
+    bottom 520ms cubic-bezier(0.22, 1.12, 0.36, 1),
+    filter 180ms ease,
+    opacity 180ms ease;
+  transition-delay: calc(var(--i, 0) * 16ms);
+}
+
+.stb-esc {
+  --c: var(--stb-esc);
+  opacity: 0.78;
+}
+
+/* 指针划过时，非选中列柔和退后（混色降饱和），当前列保持鲜亮 */
+.stb[data-scrub] .stb-col:not([data-on]) .stb-bar,
+.stb[data-scrub] .stb-col:not([data-on]) .stb-esc {
+  filter: saturate(0.22) brightness(1.12);
+  opacity: 0.38;
+}
+
+.dark .stb[data-scrub] .stb-col:not([data-on]) .stb-bar,
+.dark .stb[data-scrub] .stb-col:not([data-on]) .stb-esc {
+  filter: saturate(0.25) brightness(0.62);
+  opacity: 0.36;
+}
+
+/* 整列高亮外环 */
+.stb-ring {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: var(--stb-rr, 6px);
+  border: 1.5px solid rgb(var(--accent-primary));
+  box-shadow: 0 0 12px -2px rgb(var(--accent-primary) / 42%);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.stb[data-scrub] .stb-ring {
+  opacity: 1;
+}
+
+/* 弹簧跟随提示卡片 */
+.stb-tip {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  z-index: 10;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 10px 26px -8px rgba(15, 23, 42, 0.22);
+  font-size: 11px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+.dark .stb-tip {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(20, 23, 26, 0.96);
+  box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.72);
+}
+
+.stb[data-scrub] .stb-tip {
+  opacity: 1;
+}
+
+.stb-tip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 5px;
+  margin-bottom: 5px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+  color: rgb(var(--text-secondary));
+}
+
+.dark .stb-tip-head {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.stb-tip-head b {
+  color: rgb(var(--text-primary));
+  font-variant-numeric: tabular-nums;
+}
+
+.stb-tip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 1.55;
+  color: rgb(var(--text-secondary));
+}
+
+.stb-tip-row i {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--c);
+  flex-shrink: 0;
+}
+
+.stb-tip-row[data-esc] i {
+  background: var(--stb-esc);
+}
+
+.stb-tip-row b {
+  margin-left: auto;
+  color: rgb(var(--text-primary));
+  font-variant-numeric: tabular-nums;
+}
+
+.stb-axis {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+  font-size: 11px;
+  color: rgb(var(--text-secondary));
+  font-variant-numeric: tabular-nums;
+}
+
+.stb-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: 11px;
+  color: rgb(var(--text-secondary));
+}
+
+.stb-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.stb-legend-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+}

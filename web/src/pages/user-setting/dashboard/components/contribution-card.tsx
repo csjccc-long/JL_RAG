@@ -1,19 +1,20 @@
 import dayjs from 'dayjs';
+import { Activity } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import { CardContent, CardHeader } from '@/components/ui/card';
 import { IDataset } from '@/interfaces/database/dataset';
 
 import type { DashboardTotals } from '../utils';
 import {
-  formatCompactNumber,
   formatDeltaPercent,
   formatExactNumber,
   getDeltaPercent,
 } from '../utils';
 import { ActivityHeatmap } from './activity-heatmap';
 import { DeltaBadge } from './delta-badge';
+import { RollingNumber } from './rolling-number';
 
 type ContributionCardProps = {
   knowledgeBases: IDataset[];
@@ -22,9 +23,9 @@ type ContributionCardProps = {
 
 export function ContributionCard({
   knowledgeBases,
-  totals,
 }: ContributionCardProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isZh = i18n.language?.toLowerCase().startsWith('zh');
 
   const createdThisYear = useMemo(
     () =>
@@ -47,89 +48,62 @@ export function ContributionCard({
   const deltaPercent = getDeltaPercent(createdThisYear, createdLastYear);
   const deltaLabel = formatDeltaPercent(deltaPercent);
 
-  const metrics = useMemo(
+  const legends = useMemo(
     () => [
-      {
-        key: 'documents',
-        label: t('setting.dashboard.metrics.documents'),
-        value: formatCompactNumber(totals.documents),
-        title: formatExactNumber(totals.documents),
-      },
-      {
-        key: 'chunks',
-        label: t('setting.dashboard.metrics.chunks'),
-        value: formatCompactNumber(totals.chunks),
-        title: formatExactNumber(totals.chunks),
-      },
-      {
-        key: 'tokens',
-        label: t('setting.dashboard.metrics.tokens'),
-        value: formatCompactNumber(totals.tokens),
-        title: formatExactNumber(totals.tokens),
-      },
-      {
-        key: 'knowledgeBases',
-        label: t('setting.dashboard.metrics.knowledgeBases'),
-        value: formatCompactNumber(totals.knowledgeBases),
-        title: formatExactNumber(totals.knowledgeBases),
-      },
+      { label: isZh ? '低' : 'Low', color: 'rgb(var(--accent-primary) / 22%)' },
+      { label: isZh ? '中' : 'Medium', color: 'rgb(var(--accent-primary) / 52%)' },
+      { label: isZh ? '高' : 'High', color: 'rgb(var(--accent-primary) / 84%)' },
+      { label: isZh ? '满载' : 'Peak', color: '#008c85' },
     ],
-    [t, totals],
+    [isZh],
   );
 
   return (
-    <Card
-      as="article"
-      className="col-span-12 flex flex-col bg-bg-base shadow-none lg:col-span-5"
-    >
-      <CardHeader className="flex flex-row items-start justify-between gap-2 p-4 pb-2">
-        <div className="flex flex-col gap-1">
-          <span className="text-sm text-text-secondary">
-            {t('setting.dashboard.contribution.title')}
+    <article className="dash-glass-card col-span-12 flex flex-col lg:col-span-6 xl:col-span-7">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 p-5 pb-2">
+        <div className="flex items-center gap-2.5">
+          <span className="dash-icon-pill">
+            <Activity className="size-4" />
           </span>
-          <div className="flex items-center gap-2">
-            <span className="text-2xl font-medium text-text-primary">
-              {formatExactNumber(createdThisYear)}
+          <div className="flex flex-col">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold text-text-primary">
+                {t('setting.dashboard.contribution.title')}
+              </span>
+              <span className="text-sm font-semibold tabular-nums text-[rgb(var(--accent-primary))]">
+                <RollingNumber value={formatExactNumber(createdThisYear)} delay={0.16} />
+              </span>
+              {deltaLabel && (
+                <DeltaBadge
+                  value={deltaLabel}
+                  isPositive={(deltaPercent ?? 0) >= 0}
+                />
+              )}
+            </div>
+            <span className="text-[11px] text-text-secondary">
+              {t('setting.dashboard.contribution.newThisYear', {
+                value: createdThisYear,
+              })}
             </span>
-            {deltaLabel && (
-              <DeltaBadge
-                value={deltaLabel}
-                isPositive={(deltaPercent ?? 0) >= 0}
-              />
-            )}
           </div>
         </div>
-        <span className="text-xs text-text-secondary">
-          {t('setting.dashboard.contribution.newThisYear', {
-            value: createdThisYear,
-          })}
-        </span>
-      </CardHeader>
 
-      <CardContent className="flex flex-1 flex-col gap-4 p-4 pt-2">
-        <div className="grid grid-cols-2 gap-x-4 gap-y-2">
-          {metrics.map((metric) => (
-            <div key={metric.key} className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-xs text-text-secondary">
-                {metric.label}
-              </span>
+        <div className="flex flex-wrap items-center gap-3 text-[11px] text-text-secondary">
+          {legends.map((item) => (
+            <span key={item.label} className="inline-flex items-center gap-1.5">
               <span
-                title={metric.title}
-                className="truncate text-lg font-medium text-text-primary"
-              >
-                {metric.value}
-              </span>
-            </div>
+                className="inline-block size-2 rounded-full"
+                style={{ backgroundColor: item.color }}
+              />
+              {item.label}
+            </span>
           ))}
         </div>
+      </CardHeader>
 
-        <div className="flex flex-1 flex-col gap-2">
-          <span className="text-xs text-text-secondary">
-            {t('setting.dashboard.contribution.activity')}
-          </span>
-          <ActivityHeatmap knowledgeBases={knowledgeBases} />
-        </div>
+      <CardContent className="flex flex-1 flex-col justify-center p-5 pt-2">
+        <ActivityHeatmap knowledgeBases={knowledgeBases} />
       </CardContent>
-    </Card>
+    </article>
   );
 }

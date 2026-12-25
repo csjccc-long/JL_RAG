@@ -32,9 +32,10 @@ export function DashboardHeader({
   total,
   onViewChange,
 }: DashboardHeaderProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { data: userInfo } = useFetchUserInfo();
+  const isZh = i18n.language?.toLowerCase().startsWith('zh');
 
   const tabHandlers = useMemo(
     () => ({
@@ -63,35 +64,37 @@ export function DashboardHeader({
     : t('setting.dashboard.welcomeGuest');
 
   return (
-    <header className="flex flex-wrap items-start justify-between gap-4">
-      <div className="flex flex-col gap-2">
-        <h2 className="text-xl font-medium text-text-primary">{greeting}</h2>
+    <header className="flex flex-wrap items-end justify-between gap-4 pb-1">
+      <div className="flex flex-col gap-1">
+        <span className="text-sm font-medium text-text-secondary">
+          {greeting}
+        </span>
+        <h2 className="text-2xl font-semibold tracking-tight text-text-primary">
+          {isZh ? '打造你的智能知识工作台' : "Let's customize your knowledge workspace!"}
+        </h2>
+      </div>
 
-        <nav className="flex items-center gap-5">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <nav className="inline-flex items-center rounded-full border border-border-button bg-bg-base/70 p-1 backdrop-blur-md">
           {DashboardTabs.map((tab) => (
             <button
               key={tab.value}
               type="button"
               className={cn(
-                'relative pb-1 text-sm transition-colors',
+                'rounded-full px-3 py-1 text-xs font-medium transition-all',
                 view === tab.value
-                  ? 'text-text-primary'
+                  ? 'bg-[rgb(var(--accent-primary))] text-white shadow-sm'
                   : 'text-text-secondary hover:text-text-primary',
               )}
               onClick={tabHandlers[tab.value]}
             >
               {t(tab.labelKey)}
-              {view === tab.value && (
-                <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-text-primary" />
-              )}
             </button>
           ))}
         </nav>
-      </div>
 
-      <div className="flex items-center gap-2.5">
         {avatars.length > 0 && (
-          <div className="flex items-center -space-x-2">
+          <div className="hidden items-center -space-x-2 sm:flex">
             {avatars.map((knowledgeBase) => (
               <RAGFlowAvatar
                 key={knowledgeBase.id}
@@ -103,11 +106,14 @@ export function DashboardHeader({
           </div>
         )}
 
-        <span className="whitespace-nowrap rounded-full bg-bg-card px-2.5 py-1 text-xs text-text-secondary">
+        <span className="whitespace-nowrap rounded-full border border-border-button bg-bg-base/70 px-3 py-1 text-xs text-text-secondary backdrop-blur-md">
           {t('setting.dashboard.bar.total', { value: total })}
         </span>
 
-        <Button className="gap-1.5" onClick={handleCreateClick}>
+        <Button
+          className="gap-1.5 rounded-full bg-[rgb(var(--accent-primary))] text-white shadow-sm hover:bg-[rgb(var(--accent-primary))]/90"
+          onClick={handleCreateClick}
+        >
           <LucidePlus className="size-4" />
           {t('setting.dashboard.actions.create')}
         </Button>

@@ -628,9 +628,12 @@ const EffortSlider: React.FC<EffortSliderProps> = ({
           setOpen((prev) => !prev);
         }}
         className={cn(
-          'flex h-8 shrink-0 items-center gap-1 rounded-full border border-transparent px-1.5 text-xs text-text-secondary',
-          'transition-colors duration-200 hover:bg-bg-card hover:text-text-primary',
-          open && 'bg-bg-card text-text-primary',
+          'flex h-8 shrink-0 items-center gap-1 rounded-full border border-transparent px-2 text-xs',
+          'transition-all duration-300 hover:bg-bg-card hover:text-text-primary',
+          isMax
+            ? 'border-accent-primary/35 bg-accent-primary/12 font-medium text-accent-primary shadow-[0_0_12px_-2px_rgb(var(--accent-primary)/0.38)]'
+            : 'text-text-secondary',
+          open && !isMax && 'bg-bg-card text-text-primary',
           disabled && 'cursor-not-allowed opacity-50',
         )}
       >

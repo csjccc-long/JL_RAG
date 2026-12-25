@@ -1,0 +1,633 @@
+/* ==========================================================================
+   RAG 个人中心看板 —— 透明液态玻璃（Clear Liquid Glass）& 3D 几何排线饼图
+   特点：零雾化模糊，强调清澈透射、边缘液态折射高光与焦散色散
+   ========================================================================== */
+
+.dash-canvas {
+  position: relative;
+  background:
+    radial-gradient(
+      900px 460px at 8% -6%,
+      rgb(var(--accent-primary) / 11%),
+      transparent 60%
+    ),
+    radial-gradient(
+      760px 420px at 92% 4%,
+      rgb(var(--accent-primary) / 8%),
+      transparent 58%
+    ),
+    radial-gradient(
+      680px 380px at 50% 102%,
+      rgb(var(--accent-primary) / 6%),
+      transparent 64%
+    ),
+    rgb(var(--bg-canvas));
+}
+
+.dark .dash-canvas {
+  background:
+    radial-gradient(
+      820px 460px at 10% -8%,
+      rgb(var(--accent-primary) / 14%),
+      transparent 60%
+    ),
+    radial-gradient(
+      720px 400px at 92% 6%,
+      rgb(var(--accent-primary) / 10%),
+      transparent 58%
+    ),
+    radial-gradient(
+      640px 360px at 52% 102%,
+      rgb(var(--accent-primary) / 8%),
+      transparent 64%
+    ),
+    #070a0d;
+}
+
+/* ── 外围常规看板卡片（干净利落的现代 Bento 实体卡片，无液态玻璃特效） ── */
+.dash-glass-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 22px;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  background: var(--bg-base);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 10px 28px -18px rgba(15, 23, 42, 0.1);
+  transition:
+    border-color 220ms ease,
+    box-shadow 220ms ease;
+}
+
+.dash-glass-card:hover {
+  border-color: rgba(0, 190, 180, 0.28);
+  box-shadow:
+    0 2px 6px rgba(15, 23, 42, 0.05),
+    0 14px 32px -18px rgba(15, 23, 42, 0.14);
+}
+
+.dark .dash-glass-card {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #14171a;
+  box-shadow: 0 12px 32px -18px rgba(0, 0, 0, 0.55);
+}
+
+.dark .dash-glass-card:hover {
+  border-color: rgba(0, 190, 180, 0.28);
+  box-shadow: 0 16px 36px -18px rgba(0, 0, 0, 0.7);
+}
+
+/* ── 中心主视觉海报卡片 + 透明液体折射铭牌（零模糊，透射流光） ──────── */
+.dash-hero-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: radial-gradient(
+    120% 100% at 50% 18%,
+    #0a2125 0%,
+    #061319 48%,
+    #04090e 100%
+  );
+  box-shadow:
+    0 1.5px 0 0 rgba(190, 252, 246, 0.34) inset,
+    0 -2px 16px -4px rgba(0, 190, 180, 0.24) inset,
+    0 24px 54px -22px rgba(4, 18, 24, 0.62);
+  min-height: 332px;
+}
+
+.dash-liquid-panel {
+  position: relative;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  /* 清澈透明液体透镜：保留纯净白光与液体折光，不含彩虹色散 */
+  background:
+    radial-gradient(
+      110% 80% at 14% 0%,
+      rgba(255, 255, 255, 0.22) 0%,
+      rgba(255, 255, 255, 0.06) 36%,
+      transparent 64%
+    ),
+    linear-gradient(
+      152deg,
+      rgba(255, 255, 255, 0.09) 0%,
+      rgba(6, 16, 22, 0.14) 50%,
+      rgba(255, 255, 255, 0.04) 100%
+    );
+  /* 真实圆角液滴光学位移贴图强折射（零模糊！背景光丝在玻璃边缘与液面明显弯曲折射） */
+  backdrop-filter: url(#dash-liquid-lens-refract) saturate(145%) contrast(1.08)
+    brightness(1.06);
+  -webkit-backdrop-filter: saturate(145%) contrast(1.08) brightness(1.06);
+  box-shadow:
+    /* 顶部纯净白光镜面高光 */
+    0 2px 1px 0 rgba(255, 255, 255, 0.8) inset,
+    /* 左上柔和白光液面厚边 */
+    3px 3px 16px -5px rgba(255, 255, 255, 0.38) inset,
+    /* 底部微弱白光回光 */
+    0 -2px 12px -4px rgba(255, 255, 255, 0.24) inset,
+    0 20px 44px -14px rgba(0, 0, 0, 0.54);
+  overflow: hidden;
+}
+
+/* 纯净白光玻璃倒角高光边 */
+.dash-liquid-panel::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.4px;
+  background: linear-gradient(
+    132deg,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(255, 255, 255, 0.42) 28%,
+    rgba(255, 255, 255, 0.08) 56%,
+    rgba(255, 255, 255, 0.48) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.dash-liquid-panel::after {
+  content: '';
+  position: absolute;
+  top: -48%;
+  left: -12%;
+  width: 124%;
+  height: 74%;
+  border-radius: 50%;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(255, 255, 255, 0.05) 58%,
+    transparent 100%
+  );
+  transform: rotate(-5deg);
+  pointer-events: none;
+}
+
+/* ── 左侧胶囊斜纹柱状图（主题青斜纹） ────────────────────────────────── */
+.dash-capsule-striped {
+  background-color: rgba(0, 190, 180, 0.05);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(0, 190, 180, 0.34) 0px,
+    rgba(0, 190, 180, 0.34) 2px,
+    transparent 2px,
+    transparent 7px
+  );
+  border: 1px solid rgba(0, 190, 180, 0.32);
+}
+
+.dark .dash-capsule-striped {
+  background-color: rgba(0, 190, 180, 0.06);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(0, 190, 180, 0.42) 0px,
+    rgba(0, 190, 180, 0.42) 2px,
+    transparent 2px,
+    transparent 7px
+  );
+  border: 1px solid rgba(0, 190, 180, 0.36);
+}
+
+/* ── 指标小卡图标徽章 ─────────────────────────────────────────────────── */
+.dash-icon-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: linear-gradient(
+    145deg,
+    rgba(0, 190, 180, 0.14),
+    rgba(13, 138, 114, 0.04)
+  );
+  border: 1px solid rgba(0, 190, 180, 0.28);
+  color: rgb(var(--accent-primary));
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.52) inset;
+}
+
+.dark .dash-icon-pill {
+  background: linear-gradient(
+    145deg,
+    rgba(0, 190, 180, 0.18),
+    rgba(13, 138, 114, 0.06)
+  );
+  border-color: rgba(94, 242, 230, 0.3);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.2) inset;
+}
+
+/* ==========================================================================
+   3D / Flat 全几何排线环形饼状图卡片（BudgetDonut 主题化 + 立体排线结构）
+   ========================================================================== */
+.bdg {
+  --on: rgb(var(--text-primary));
+  --muted: rgb(var(--text-secondary));
+  --sl: rgba(255, 255, 255, 0.85);
+  --seg-bg: rgba(15, 45, 42, 0.06);
+  --seg-thumb: rgba(255, 255, 255, 0.9);
+  --seg-shadow:
+    0 2px 8px rgba(10, 38, 36, 0.12), 0 1px 0 rgba(255, 255, 255, 0.9) inset;
+  --key-hover: rgba(0, 190, 180, 0.1);
+  --key-active: rgba(0, 190, 180, 0.16);
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 18px 18px 16px;
+  gap: 8px;
+  color: var(--on);
+  user-select: none;
+}
+
+.dark .bdg {
+  --sl: rgba(18, 24, 28, 0.9);
+  --seg-bg: rgba(255, 255, 255, 0.07);
+  --seg-thumb: rgba(0, 190, 180, 0.24);
+  --seg-shadow:
+    0 2px 10px rgba(0, 0, 0, 0.36), 0 1px 0 rgba(255, 255, 255, 0.22) inset;
+  --key-hover: rgba(0, 190, 180, 0.14);
+  --key-active: rgba(0, 190, 180, 0.22);
+}
+
+.bdg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bdg-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bdg-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--on);
+}
+
+.bdg-sub {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.bdg-seg {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--seg-bg);
+  border: 1px solid rgba(0, 190, 180, 0.18);
+}
+
+.bdg-seg-opt {
+  position: relative;
+  border: 0;
+  background: transparent;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 180ms ease;
+}
+
+.bdg-seg-opt[aria-checked='true'] {
+  color: var(--on);
+}
+
+.bdg-seg-thumb {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--seg-thumb);
+  box-shadow: var(--seg-shadow);
+  z-index: 0;
+}
+
+.bdg-seg-text {
+  position: relative;
+  z-index: 1;
+}
+
+.bdg-plot {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.bdg-plot svg {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  height: auto;
+  overflow: visible;
+  filter: drop-shadow(0 10px 18px rgba(0, 72, 64, 0.16));
+}
+
+.dark .bdg-plot svg {
+  filter: drop-shadow(0 12px 22px rgba(0, 0, 0, 0.56));
+}
+
+/* 实色 3D 立体切片（顶面 + 深色 3D 侧壁） */
+.bdg-top {
+  fill: var(--c);
+  stroke: rgba(255, 255, 255, 0.38);
+  stroke-width: 0.75;
+  cursor: pointer;
+  transition: opacity 220ms ease;
+}
+
+.dark .bdg-top {
+  stroke: rgba(255, 255, 255, 0.22);
+}
+
+.bdg-wall {
+  fill: color-mix(in srgb, var(--c) 64%, #051e19);
+  cursor: pointer;
+  transition: opacity 220ms ease;
+}
+
+/* 排线切片透明液态体壳（提供体积遮挡与点击命中，排线直接构筑 3D 模型实体） */
+.bdg-top-shell {
+  fill: color-mix(in srgb, var(--c) 14%, transparent);
+  stroke: var(--c);
+  stroke-width: 1.25;
+  stroke-linejoin: round;
+  cursor: pointer;
+  transition:
+    opacity 220ms ease,
+    fill 220ms ease;
+}
+
+.dark .bdg-top-shell {
+  fill: color-mix(in srgb, var(--c) 12%, transparent);
+}
+
+.bdg-wall-shell {
+  fill: color-mix(in srgb, var(--c) 10%, #031512);
+  fill-opacity: 0.38;
+  stroke: color-mix(in srgb, var(--c) 76%, #041d18);
+  stroke-width: 1.05;
+  stroke-linejoin: round;
+  cursor: pointer;
+  transition: opacity 220ms ease;
+}
+
+/* 3D 顶面几何排线（随旋转、倾倒、抬升实时 3D 投影） */
+.bdg-top-hatch {
+  fill: none;
+  stroke: var(--c);
+  stroke-width: 1.55;
+  stroke-linecap: round;
+  pointer-events: none;
+  transition: opacity 220ms ease;
+}
+
+/* 3D 侧壁立体排线（从顶沿垂落至底沿的真实几何线束 + 水平肋线） */
+.bdg-wall-hatch {
+  fill: none;
+  stroke: color-mix(in srgb, var(--c) 74%, #062822);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  pointer-events: none;
+  transition: opacity 220ms ease;
+}
+
+.dark .bdg-wall-hatch {
+  stroke: color-mix(in srgb, var(--c) 72%, #071e1a);
+}
+
+.bdg-slice-group {
+  transition: opacity 220ms ease;
+}
+
+.bdg-slice-group[data-dim='true'] {
+  opacity: 0.24 !important;
+}
+
+.bdg-mid {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -54%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  text-align: center;
+}
+
+.bdg-fig {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--on);
+}
+
+.bdg-mid-label {
+  margin-top: 2px;
+  max-width: 108px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.bdg-roll {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+}
+
+.bdg-wheel {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+}
+
+.bdg-digit {
+  display: inline-block;
+  will-change: transform, opacity, filter;
+}
+
+.bdg-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.bdg-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 190, 180, 0.16);
+  background: rgba(255, 255, 255, 0.24);
+  color: var(--on);
+  font-size: 11px;
+  line-height: 1.2;
+  cursor: pointer;
+  transition:
+    opacity 180ms ease,
+    background-color 180ms ease,
+    border-color 180ms ease,
+    transform 180ms ease;
+}
+
+.dark .bdg-key {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.bdg-key:hover {
+  background: var(--key-hover);
+  border-color: rgba(0, 190, 180, 0.42);
+  transform: translateY(-1px);
+}
+
+.bdg-key[aria-checked='true'] {
+  background: var(--key-active);
+  border-color: var(--c);
+}
+
+.bdg-key[data-dim='true'] {
+  opacity: 0.4;
+}
+
+.bdg-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--c);
+  flex-shrink: 0;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--c) 60%, transparent);
+}
+
+.bdg-key-name {
+  max-width: 78px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.bdg-key-pct {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   聊天卡片专属：纯色向上收缩 + 第二张参考图蓝青紫绿圆泡风格 + 小幽灵动画
+   ========================================================================== */
+.chat-bubble-art {
+  background-color: #2554f4;
+  background-image:
+    radial-gradient(circle at 14% 22%, rgba(255, 255, 255, 0.9) 0 12%, transparent 13%),
+    radial-gradient(circle at 28% 58%, rgba(52, 232, 158, 0.92) 0 18%, transparent 19%),
+    radial-gradient(circle at 46% 34%, rgba(34, 211, 238, 0.88) 0 22%, transparent 23%),
+    radial-gradient(circle at 68% 24%, rgba(30, 58, 196, 0.88) 0 19%, transparent 20%),
+    radial-gradient(circle at 82% 52%, rgba(129, 140, 248, 0.86) 0 20%, transparent 21%),
+    radial-gradient(circle at 90% 18%, rgba(255, 255, 255, 0.88) 0 14%, transparent 15%),
+    radial-gradient(circle at 60% 78%, rgba(56, 189, 248, 0.9) 0 18%, transparent 19%),
+    radial-gradient(circle at 18% 84%, rgba(99, 102, 241, 0.88) 0 16%, transparent 17%),
+    radial-gradient(circle at 88% 84%, rgba(52, 211, 153, 0.9) 0 16%, transparent 17%);
+  background-size: 100% 100%;
+}
+
+@keyframes ghost-float {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(-1.5deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(1.5deg);
+  }
+}
+
+@keyframes ghost-look {
+  0%,
+  18% {
+    transform: translate(0px, 0px);
+  }
+  28%,
+  44% {
+    transform: translate(-4.5px, -0.5px);
+  }
+  54%,
+  64% {
+    transform: translate(0px, 0px);
+  }
+  74%,
+  90% {
+    transform: translate(4.5px, -0.5px);
+  }
+  100% {
+    transform: translate(0px, 0px);
+  }
+}
+
+@keyframes ghost-blink {
+  0%,
+  46%,
+  52%,
+  100% {
+    transform: scaleY(1);
+  }
+  49% {
+    transform: scaleY(0.12);
+  }
+}
+
+.chat-ghost-cutout {
+  fill: var(--bg-base);
+}
+
+.dark .chat-ghost-cutout {
+  fill: #14171a;
+}
+
+.chat-ghost-eye-solid {
+  fill: rgb(var(--accent-primary));
+}
+
+.chat-ghost-float {
+  animation: ghost-float 2.2s ease-in-out infinite;
+}
+
+.chat-ghost-eyes {
+  animation: ghost-look 3.2s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.chat-ghost-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ghost-blink 4.2s ease-in-out infinite;
+}
+

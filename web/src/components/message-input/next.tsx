@@ -40,6 +40,7 @@ import storage from '@/utils/authorization-util';
 import { AudioButton } from '../ui/audio-button';
 import { EffortSlider } from '../effort-slider';
 import { MemoryModeChip } from './memory-mode-chip';
+import { PromptSparkLight } from './prompt-spark-light';
 
 const ComposerDivider = () => (
   <div
@@ -109,6 +110,19 @@ export function NextMessageInput({
     storage.getThinkingLevel(),
   );
   const [enableInternet, setEnableInternet] = useState(false);
+
+  const isThinkingMax = showReasoning && Number(enableThinking) >= 4;
+  const sparkChargeRef = useRef(0);
+
+  const handleTextareaChange = useCallback(
+    (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+      if (isThinkingMax) {
+        sparkChargeRef.current = Math.min(1, sparkChargeRef.current + 0.38);
+      }
+      onInputChange(e);
+    },
+    [isThinkingMax, onInputChange],
+  );
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [isManualMode, setIsManualMode] = useState(false);
@@ -262,14 +276,19 @@ export function NextMessageInput({
 
       <form
         onSubmit={onSubmit}
-        className="
-          group/composer relative flex w-full flex-col gap-2 rounded-2xl
-          border border-border-default/70 bg-bg-component/95 px-3.5 py-2.5
-          shadow-[0_2px_12px_rgba(0,0,0,0.04)] backdrop-blur-md
-          transition-all duration-200 outline-none
-          focus-within:border-text-secondary/40 focus-within:shadow-[0_4px_24px_rgba(0,0,0,0.08)]
-        "
+        className={cn(
+          'group/composer relative isolate flex w-full flex-col gap-2 overflow-hidden rounded-2xl',
+          'border bg-bg-component/95 px-3.5 py-2.5',
+          'backdrop-blur-md transition-all duration-300 outline-none',
+          isThinkingMax
+            ? 'border-accent-primary/45 shadow-[0_6px_28px_-6px_rgb(var(--accent-primary)/0.28)]'
+            : 'border-border-default/70 shadow-[0_2px_12px_rgba(0,0,0,0.04)] focus-within:border-text-secondary/40 focus-within:shadow-[0_4px_24px_rgba(0,0,0,0.08)]',
+        )}
       >
+        <PromptSparkLight
+          active={isThinkingMax}
+          chargeRef={sparkChargeRef}
+        />
         {resize === 'vertical' && (
           <button
             type="button"
@@ -311,10 +330,10 @@ export function NextMessageInput({
           ref={textareaRef}
           data-testid="chat-textarea"
           value={value}
-          onChange={onInputChange}
+          onChange={handleTextareaChange}
           placeholder={t('chat.messagePlaceholder')}
           className="
-            !min-h-[42px] max-h-[360px] w-full resize-none overflow-auto
+            relative z-10 !min-h-[42px] max-h-[360px] w-full resize-none overflow-auto
             border-0 bg-transparent px-1 py-1 text-[15px] leading-relaxed md:text-[15px]
             !outline-none !shadow-none !ring-0 !ring-offset-0
             placeholder:text-text-disabled
@@ -325,7 +344,7 @@ export function NextMessageInput({
           autoSize={isManualMode ? undefined : { minRows: 1, maxRows: 8 }}
         />
 
-        <div className="flex items-center justify-between gap-2">
+        <div className="relative z-10 flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1">
             {showUploadIcon && (
               <FileUploadTrigger asChild>

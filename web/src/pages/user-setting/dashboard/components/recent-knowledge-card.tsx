@@ -15,6 +15,7 @@ import {
   getRelativeTime,
   sortKnowledgeBases,
 } from '../utils';
+import { RollingNumber } from './rolling-number';
 
 type RecentKnowledgeCardProps = {
   knowledgeBases: IDataset[];
@@ -84,7 +85,7 @@ export function RecentKnowledgeCard({
   return (
     <Card
       as="article"
-      className="col-span-12 flex flex-col bg-bg-base shadow-none lg:col-span-3"
+      className="dash-glass-card col-span-12 flex flex-col border-0 bg-transparent shadow-none lg:col-span-4"
     >
       <CardHeader className="flex flex-row items-center justify-between gap-2 p-4 pb-2">
         <div className="flex min-w-0 items-baseline gap-2">
@@ -92,7 +93,7 @@ export function RecentKnowledgeCard({
             {t('setting.dashboard.recent.title')}
           </span>
           <span className="shrink-0 text-lg font-medium text-text-primary">
-            {sortedKnowledgeBases.length}
+            <RollingNumber value={sortedKnowledgeBases.length} delay={0.2} />
           </span>
         </div>
         <span className="shrink-0 whitespace-nowrap text-xs text-text-secondary">

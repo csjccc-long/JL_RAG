@@ -14,6 +14,7 @@
  *  limitations under the License.
  */
 
+import { motion } from 'framer-motion';
 import {
   LucideActivity,
   LucideBarChart3,
@@ -47,7 +48,7 @@ export function useDataHubBasePath() {
 /**
  * 数据中台页面外壳。
  *
- * 统一提供卡片化页头、五页胶囊导航与画布级内容容器；
+ * 统一提供卡片化页头、五页丝滑胶囊导航与极光画布级内容容器；
  * 兼容个人中心内嵌路由（/user-setting/datahub/*）与独立路由（/datahub/*）。
  */
 export function DataHubShell({
@@ -60,15 +61,25 @@ export function DataHubShell({
   children: ReactNode;
 }) {
   const basePath = useDataHubBasePath();
+  const { pathname } = useLocation();
+
+  const currentPage =
+    DATAHUB_PAGES.find((page) =>
+      page.sub === ''
+        ? pathname === basePath || pathname === `${basePath}/`
+        : pathname.startsWith(`${basePath}${page.sub}`),
+    ) ?? DATAHUB_PAGES[0];
+  const HeaderIcon = currentPage.icon;
 
   return (
     <div className="dh-shell">
       <header className="dh-header-card">
         <div className="dh-header-left">
           <div className="dh-header-icon" aria-hidden="true">
-            <LucideDatabase className="size-5" />
+            <HeaderIcon className="size-5" />
           </div>
           <div className="min-w-0">
+            <div className="dh-header-eyebrow">DATAHUB GOVERNANCE</div>
             <h1 className="dh-header-title">数据中台 · {title}</h1>
             {description ? (
               <p className="dh-header-desc">{description}</p>
@@ -89,8 +100,25 @@ export function DataHubShell({
                   cn('dh-nav-link', isActive && 'dh-nav-link--active')
                 }
               >
-                <Icon className="size-3.5" />
-                <span>{page.label}</span>
+                {({ isActive }) => (
+                  <>
+                    {isActive && (
+                      <motion.span
+                        layoutId="datahub-nav-pill"
+                        className="dh-nav-pill"
+                        transition={{
+                          type: 'spring',
+                          stiffness: 420,
+                          damping: 36,
+                        }}
+                      />
+                    )}
+                    <span className="dh-nav-link__content">
+                      <Icon className="size-3.5" />
+                      <span>{page.label}</span>
+                    </span>
+                  </>
+                )}
               </NavLink>
             );
           })}

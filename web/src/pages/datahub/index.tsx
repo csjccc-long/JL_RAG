@@ -14,8 +14,16 @@
  *  limitations under the License.
  */
 
-import { ChangeEvent, useCallback, useMemo, useState } from 'react';
 import { useDebounce } from 'ahooks';
+import { motion } from 'framer-motion';
+import {
+  BookOpen,
+  Database,
+  Layers,
+  ShieldCheck,
+  Table2,
+} from 'lucide-react';
+import { ChangeEvent, useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 
 import { Badge } from '@/components/ui/badge';
@@ -39,6 +47,7 @@ import {
   useUpsertDataHubSpace,
 } from '@/hooks/use-datahub-request';
 import { IDataHubAsset, IDataHubSpace } from '@/interfaces/database/datahub';
+import { RollingNumber } from '@/pages/user-setting/dashboard/components/rolling-number';
 
 import { DataHubShell, useDataHubBasePath } from './components/datahub-shell';
 
@@ -130,32 +139,81 @@ export default function DataHubAssetsPage() {
   ).length;
   const spaceCount = (allSpaces ?? []).length;
 
+  const statCards = [
+    {
+      key: 'total',
+      label: '资产总数',
+      value: total,
+      hint: '当前筛选条件下的可问数对象',
+      icon: Database,
+      accent: true,
+    },
+    {
+      key: 'table',
+      label: '物理表',
+      value: tableCount,
+      hint: '当前页 ERP / 业务库结构化表',
+      icon: Table2,
+      accent: false,
+    },
+    {
+      key: 'docset',
+      label: '知识库',
+      value: docsetCount,
+      hint: '当前页 RAG 非结构化知识集',
+      icon: BookOpen,
+      accent: false,
+    },
+    {
+      key: 'space',
+      label: '空间部门映射',
+      value: spaceCount,
+      hint: '行级数据权限翻译规则数',
+      icon: ShieldCheck,
+      accent: false,
+    },
+  ];
+
   return (
     <DataHubShell
       title="资产目录"
       description="ERP 业务库与知识库里的可问数对象；每条资产带空间标签，决定谁能看到。"
     >
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="dh-stat-card">
-          <span className="dh-stat-card__label">资产总数</span>
-          <span className="dh-stat-card__value">{total}</span>
-          <span className="dh-stat-card__hint">当前筛选条件下的可问数对象</span>
-        </div>
-        <div className="dh-stat-card">
-          <span className="dh-stat-card__label">物理表</span>
-          <span className="dh-stat-card__value">{tableCount}</span>
-          <span className="dh-stat-card__hint">当前页 ERP / 业务库结构化表</span>
-        </div>
-        <div className="dh-stat-card">
-          <span className="dh-stat-card__label">知识库</span>
-          <span className="dh-stat-card__value">{docsetCount}</span>
-          <span className="dh-stat-card__hint">当前页 RAG 非结构化知识集</span>
-        </div>
-        <div className="dh-stat-card">
-          <span className="dh-stat-card__label">空间部门映射</span>
-          <span className="dh-stat-card__value">{spaceCount}</span>
-          <span className="dh-stat-card__hint">行级数据权限翻译规则数</span>
-        </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {statCards.map((card, idx) => {
+          const Icon = card.icon;
+          return (
+            <motion.div
+              key={card.key}
+              initial={{ opacity: 0, y: 24, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{
+                type: 'spring',
+                stiffness: 260,
+                damping: 24,
+                delay: 0.06 + idx * 0.08,
+              }}
+              className={
+                card.accent
+                  ? 'dh-stat-card dh-stat-card--accent'
+                  : 'dh-stat-card'
+              }
+            >
+              <div className="dh-stat-card__top">
+                <span className="dh-stat-card__label">{card.label}</span>
+                <span className="dh-stat-card__icon">
+                  <Icon className="size-4" />
+                </span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="dh-stat-card__value">
+                  <RollingNumber value={card.value} delay={0.12 + idx * 0.08} />
+                </span>
+                <span className="dh-stat-card__hint">{card.hint}</span>
+              </div>
+            </motion.div>
+          );
+        })}
       </div>
 
       <div className="dh-toolbar">
@@ -187,7 +245,7 @@ export default function DataHubAssetsPage() {
         </span>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[1.8fr_1fr]">
+      <div className="grid gap-4 xl:grid-cols-[1.65fr_1fr]">
         <div className="dh-card">
           <div className="dh-card__head">
             <div>
@@ -266,6 +324,9 @@ export default function DataHubAssetsPage() {
               <AssetDetail asset={asset} onClose={handleCloseDetail} />
             ) : (
               <div className="dh-empty-box">
+                <span className="dh-empty-icon">
+                  <Layers className="size-5" />
+                </span>
                 <p>点击左侧任意一行查看列结构、敏感列标记，以及该资产的上下游血缘。</p>
               </div>
             )}

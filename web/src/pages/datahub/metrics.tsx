@@ -14,6 +14,10 @@
  *  limitations under the License.
  */
 
+import { useDebounce } from 'ahooks';
+import dayjs from 'dayjs';
+import { motion } from 'framer-motion';
+import { BarChart3, CheckCircle2, Layers } from 'lucide-react';
 import {
   ChangeEvent,
   ReactNode,
@@ -21,8 +25,6 @@ import {
   useMemo,
   useState,
 } from 'react';
-import { useDebounce } from 'ahooks';
-import dayjs from 'dayjs';
 import { Link } from 'react-router';
 
 import { Badge } from '@/components/ui/badge';
@@ -50,6 +52,7 @@ import {
   IDataHubMetricRun,
 } from '@/interfaces/database/datahub';
 import { cn } from '@/lib/utils';
+import { RollingNumber } from '@/pages/user-setting/dashboard/components/rolling-number';
 
 import { DataHubShell, useDataHubBasePath } from './components/datahub-shell';
 
@@ -91,12 +94,79 @@ export default function DataHubMetricsPage() {
   }, []);
 
   const items = list?.items ?? [];
+  const activeCount = items.filter((item) => item.status === 'ACTIVE').length;
+  const domainCount = new Set(items.map((item) => item.domain).filter(Boolean))
+    .size;
+
+  const metricStats = [
+    {
+      key: 'total',
+      label: '指标总数',
+      value: items.length,
+      hint: '当前已登记的可复用口径指标',
+      icon: BarChart3,
+      accent: true,
+    },
+    {
+      key: 'active',
+      label: '已激活指标',
+      value: activeCount,
+      hint: '对账闸门通过并对外生效的口径',
+      icon: CheckCircle2,
+      accent: false,
+    },
+    {
+      key: 'domains',
+      label: '覆盖业务域',
+      value: domainCount,
+      hint: '跨业务域统一语义指标治理',
+      icon: Layers,
+      accent: false,
+    },
+  ];
 
   return (
     <DataHubShell
       title="指标卡"
       description="每个指标是一份版本化的口径定义；运行结果受调用方的空间与行级规则约束。"
     >
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        {metricStats.map((card, idx) => {
+          const Icon = card.icon;
+          return (
+            <motion.div
+              key={card.key}
+              initial={{ opacity: 0, y: 20, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{
+                type: 'spring',
+                stiffness: 260,
+                damping: 24,
+                delay: 0.06 + idx * 0.08,
+              }}
+              className={
+                card.accent
+                  ? 'dh-stat-card dh-stat-card--accent'
+                  : 'dh-stat-card'
+              }
+            >
+              <div className="dh-stat-card__top">
+                <span className="dh-stat-card__label">{card.label}</span>
+                <span className="dh-stat-card__icon">
+                  <Icon className="size-4" />
+                </span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="dh-stat-card__value">
+                  <RollingNumber value={card.value} delay={0.12 + idx * 0.08} />
+                </span>
+                <span className="dh-stat-card__hint">{card.hint}</span>
+              </div>
+            </motion.div>
+          );
+        })}
+      </div>
+
       <div className="grid gap-4 xl:grid-cols-[340px_1fr]">
         <div className="dh-card">
           <div className="dh-card__head">
@@ -500,9 +570,11 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section className="rounded-md border border-border-button p-4">
-      <h3 className="mb-2 text-sm font-medium text-text-secondary">{title}</h3>
-      {children}
+    <section className="dh-card">
+      <div className="dh-card__head">
+        <h3 className="dh-card__title">{title}</h3>
+      </div>
+      <div className="dh-card__pad">{children}</div>
     </section>
   );
 }
