@@ -62,7 +62,7 @@ const MAX_FOAM = 10;
 
 const START_FILL = 0.62;
 const PEAK_FILL = 0.88;
-const REST_FILL = 0.23;
+const REST_FILL = 0.14;
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 

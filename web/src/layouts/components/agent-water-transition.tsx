@@ -345,7 +345,7 @@ export function AgentWaterTransition() {
     resize();
     window.addEventListener('resize', resize);
 
-    const startFill = 0.22;
+    const startFill = 0.14;
     const peakFill = 1.24;
     const endFill = -0.22;
     const startMs = performance.now();
