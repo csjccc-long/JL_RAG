@@ -70,8 +70,8 @@ export default function SearchHome({
   };
 
   return (
-    <section className="search-home-stage relative w-full min-h-full flex flex-col justify-center items-center px-6 py-8">
-      <div className="relative z-10 w-full max-w-[900px] flex flex-col items-center">
+    <section className="search-home-stage relative w-full min-h-full flex flex-col justify-center items-center px-6 py-8 overflow-visible">
+      <div className="relative z-10 w-full max-w-[1020px] flex flex-col items-center overflow-visible">
         <div className="mb-5">
           <RAGFlowLogo showEmbedIcon={showEmbedLogo} />
         </div>

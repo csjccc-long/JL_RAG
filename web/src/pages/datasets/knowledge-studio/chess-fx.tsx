@@ -12,10 +12,12 @@ import {
 export type ChessPieceKind =
   | 'pawn' // 0,0 后排左：士兵（中间镂空双拱门）-> 视频右下角：高保真手绘多色火焰
   | 'rook' // 0,1 后排中：车（城垛塔楼）-> 视频左下角风格：星轨飘带烟花
-  | 'bishop' // 0,2 后排右：象（尖顶斜切口）-> 同风格：斜切口光棱星芒与脉冲圆环
+  | 'bishop' // 0,2 后排右：象/教皇（中部）-> 与皇后同风格：从中间迸发 3D 立体赛璐璐小十字架簇爆
   | 'queen' // 1,0 前排左：王后（王冠顶部）-> 视频左上角：王冠星芒簇爆
-  | 'king' // 1,1 前排中：国王（底部基座 360° 环绕）-> 视频右上角：胶囊流星与泡泡星光环
-  | 'knight'; // 1,2 前排右：马（立体马首）-> 同风格：鬃毛跃动弧光与星尘
+  | 'king' // 1,1 前排中：国王（底部基座 360° 环绕）-> 同风格：细长纯色圣剑环绕棋子一圈疾刺插地与冲击波余震
+  | 'knight' // 1,2 前排右：马（立体马首）-> 同风格：周围迸发星座星图与星轨连线
+  | 'crown' // 2,2 后排右（马后方左侧）：皇庭权冠
+  | 'none'; // 不挂载 2D 悬停特效（保留 3D 水晶晕染交互）
 
 export interface ChessFxAnchor {
   key: string;
@@ -193,41 +195,6 @@ function drawCrispRing(
   ctx.restore();
 }
 
-/** 绘制斜向圆角胶囊流星（右上角 King 核心元素） */
-function drawCapsule(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  len: number,
-  thick: number,
-  angle: number,
-  fill: string,
-  stroke?: string,
-  strokeWidth = 0,
-) {
-  if (len <= 0.6 || thick <= 0.6) return;
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(angle);
-  const r = thick * 0.5;
-  const halfL = Math.max(r, len * 0.5);
-  ctx.beginPath();
-  ctx.moveTo(-halfL + r, -r);
-  ctx.lineTo(halfL - r, -r);
-  ctx.arc(halfL - r, 0, r, -Math.PI * 0.5, Math.PI * 0.5);
-  ctx.lineTo(-halfL + r, r);
-  ctx.arc(-halfL + r, 0, r, Math.PI * 0.5, Math.PI * 1.5);
-  ctx.closePath();
-  if (stroke && strokeWidth > 0) {
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = strokeWidth;
-    ctx.stroke();
-  }
-  ctx.fillStyle = fill;
-  ctx.fill();
-  ctx.restore();
-}
-
 /** 绘制带套色外圈的实心圆球 */
 function drawCelOrb(
   ctx: CanvasRenderingContext2D,
@@ -281,20 +248,20 @@ function drawQueenSparkleCluster(
 }
 
 /**
- * 2) 国王 King（沿双曲面沙漏螺旋轨迹从下到上逐渐消失）—— 纯正复刻视频【右上角】NopiA 赛璐璐饱满元素
- * 保留已验证的双曲面沙漏轨迹（下宽汇聚 -> 中腰紧束 -> 顶部外甩渐隐），彻底移除杂乱细条：
- * 仅用视频右上角标志性的饱满分段撞色圆角胶囊流星、厚紫边泡泡圆球、锐利四角星芒与精致空心细圆环，
- * 沿着沙漏螺旋切线优雅攀升、拉伸收缩，并在顶部外甩展开时从下到上逐渐缩小渐隐消失（背面精确反裁剪遮挡，零穿模）。
+ * 2) 国王 King —— NopiA 赛璐璐风格「圣剑环阵」：
+ * 12 把同调色盘撞色手绘圣剑错峰从上方高空甩出、在空中自然旋转并带弧形风痕，
+ * 随后剑尖精准向下、微倾角度围绕国王棋子 360° 一圈深深插入地面，
+ * 触发高频剑身余震、赛璐璐椭圆冲击波与四角星芒火花（背面经国王实体精确反裁剪，零穿模）。
  */
 function drawKingCapsuleOrbits(
   ctx: CanvasRenderingContext2D,
   t: number,
   s: number,
 ) {
-  const totalH = 154 * s;
   const kingBodyH = 124 * s;
+  const ringCenterY = 8 * s;
 
-  // 国王实体真实收腰半径（仅用于背面精确反裁剪遮罩，确保零穿模）
+  // 国王实体真实收腰半径（用于背面精确反裁剪遮罩，确保插在国王身后的剑 100% 被遮挡、零穿模）
   const kingSolidRadiusAt = (h: number): number => {
     const u = clamp(h, 0, 1);
     const flareBot = Math.pow(1 - u, 2.35) * 23;
@@ -302,32 +269,10 @@ function drawKingCapsuleOrbits(
     return (22.5 + flareBot + flareTop) * s;
   };
 
-  /** 双曲面沙漏螺旋半径曲线（底部宽阔 -> 中腰紧束 -> 顶部外甩张开） */
-  const hourglassRadiusAt = (h: number, layerSpread = 0): number => {
-    const waistH = 0.45;
-    const norm = (h - waistH) / (h < waistH ? waistH : 1 - waistH);
-    const flare = Math.pow(Math.abs(norm), 1.78);
-    const botOrTopSpan = h < waistH ? 46 : 52;
-    return (26.5 + botOrTopSpan * flare + layerSpread * (0.45 + 0.85 * flare)) * s;
-  };
-
-  /** 3D 双曲面沙漏螺旋线坐标（正面左下 -> 右上盘旋攀升） */
-  const helixPoint = (h: number, baseAngle: number, layerSpread = 0) => {
-    const twist = 2.95;
-    const ang = baseAngle - h * twist;
-    const r = hourglassRadiusAt(h, layerSpread);
-    const ca = Math.cos(ang);
-    const sa = Math.sin(ang);
-    const x = ca * r;
-    const perspY = lerp(0.24, 0.2, clamp(h, 0, 1));
-    const y = 8 * s - h * totalH + sa * r * perspY;
-    return { x, y, ang, isFront: sa >= 0, front: clamp(sa * 0.5 + 0.5, 0, 1) };
-  };
-
-  /** 精确贴合国王柱身、圆底座与王冠的反裁剪遮罩：背面元素 100% 被棋子实体自然遮挡，零穿模 */
+  /** 精确贴合国王柱身、圆底座与王冠的反裁剪遮罩 */
   const applyBehindKingClip = () => {
     ctx.beginPath();
-    ctx.rect(-220 * s, -220 * s, 440 * s, 280 * s);
+    ctx.rect(-240 * s, -300 * s, 480 * s, 380 * s);
     const steps = 16;
     ctx.moveTo(-kingSolidRadiusAt(0), 6 * s);
     for (let i = 1; i <= steps; i += 1) {
@@ -354,246 +299,256 @@ function drawKingCapsuleOrbits(
     ctx.clip('evenodd');
   };
 
-  /** 绘制视频右上角招牌“分段撞色赛璐璐圆角大胶囊”（带紫边厚感 + 内部撞色斑点/微星高光） */
-  const drawNopiaCapsule = (
-    x: number,
-    y: number,
+  /** 绘制 NopiA 赛璐璐风格细长纯色圣剑（局部坐标：原点 (0,0) 在剑身质心，+Y 指向剑尖，-Y 指向剑柄） */
+  const drawNopiaSword = (
     len: number,
-    thick: number,
-    angle: number,
-    primary: string,
-    tail: string,
-    accent: string,
-    sparkle: boolean,
+    color: string,
+    embedRatio: number, // 0 = 空中完整剑身，>0 = 剑尖已没入地面比例
   ) => {
-    // 1) 后段电光紫/桃粉主拖尾胶囊
-    drawCapsule(
-      ctx,
-      x - Math.cos(angle) * len * 0.16,
-      y - Math.sin(angle) * len * 0.16,
-      len * 0.84,
-      thick,
-      angle,
-      tail,
-      PAL.purpleDeep,
-      1.1 * s,
-    );
-    // 2) 前段薄荷绿/奶黄饱满主体胶囊
-    drawCapsule(
-      ctx,
-      x + Math.cos(angle) * len * 0.14,
-      y + Math.sin(angle) * len * 0.14,
-      len * 0.68,
-      thick * 0.96,
-      angle,
-      primary,
-    );
-    // 3) 胶囊中段撞色圆斑（视频右上角 00:00.000 & 00:02.000 灵魂细节）
-    drawCapsule(
-      ctx,
-      x - Math.cos(angle) * len * 0.04,
-      y - Math.sin(angle) * len * 0.04,
-      len * 0.26,
-      thick * 0.56,
-      angle,
-      accent,
-    );
-    // 4) 可选：胶囊表面一颗精致小星点高光
-    if (sparkle && len > thick * 1.6) {
-      drawFourPointStar(
-        ctx,
-        x + Math.cos(angle) * len * 0.16,
-        y + Math.sin(angle) * len * 0.16,
-        thick * 0.42,
-        thick * 0.42,
-        angle,
-        PAL.pink,
-        undefined,
-        0,
-        0.22,
-      );
+    const halfL = len * 0.5;
+    const tipY = halfL;
+    const guardY = -halfL * 0.52;
+    const pommelY = -halfL;
+    const bladeW = len * 0.048;
+    const guardW = len * 0.155;
+    const guardH = len * 0.026;
+    const hiltW = len * 0.022;
+    const pommelR = len * 0.036;
+
+    ctx.save();
+    // 若已插入地面，沿剑轴将剑尖末端裁剪隐藏，营造真实“没入石板”的插地感
+    if (embedRatio > 0) {
+      const cutY = tipY - len * embedRatio;
+      ctx.beginPath();
+      ctx.rect(-len, -len, len * 2, len + cutY);
+      ctx.clip();
     }
+
+    ctx.fillStyle = color;
+
+    // 1) 细长双刃剑身（纯色利落菱刃）
+    ctx.beginPath();
+    ctx.moveTo(0, tipY);
+    ctx.lineTo(-bladeW, tipY - len * 0.13);
+    ctx.lineTo(-bladeW * 0.82, guardY);
+    ctx.lineTo(bladeW * 0.82, guardY);
+    ctx.lineTo(bladeW, tipY - len * 0.13);
+    ctx.closePath();
+    ctx.fill();
+
+    // 2) 纤细利落十字护手（微尖翼造型）
+    ctx.beginPath();
+    ctx.moveTo(-guardW, guardY);
+    ctx.lineTo(-guardW * 0.36, guardY - guardH);
+    ctx.lineTo(guardW * 0.36, guardY - guardH);
+    ctx.lineTo(guardW, guardY);
+    ctx.lineTo(guardW * 0.36, guardY + guardH);
+    ctx.lineTo(-guardW * 0.36, guardY + guardH);
+    ctx.closePath();
+    ctx.fill();
+
+    // 3) 细长剑柄
+    ctx.beginPath();
+    ctx.roundRect(
+      -hiltW,
+      pommelY + pommelR * 1.1,
+      hiltW * 2,
+      guardY - (pommelY + pommelR * 1.1),
+      hiltW,
+    );
+    ctx.fill();
+
+    // 4) 精致菱形剑首
+    ctx.beginPath();
+    ctx.moveTo(0, pommelY);
+    ctx.lineTo(pommelR, pommelY + pommelR * 1.15);
+    ctx.lineTo(0, pommelY + pommelR * 2.2);
+    ctx.lineTo(-pommelR, pommelY + pommelR * 1.15);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
   };
 
-  const spin = t * 0.48;
-
-  // 1) 主角：10 颗饱满分段撞色圆角胶囊流星，沿双曲面沙漏螺旋切线盘旋攀升，从下到上逐渐收缩并渐隐消失
-  const capsules = [
-    { period: 2.35, ph: 0.0, baseA: 0.2, spread: 4, maxLen: 44, thick: 10.6, primary: PAL.mint, tail: PAL.purple, accent: PAL.pink, spk: true },
-    { period: 2.35, ph: 0.12, baseA: 1.45, spread: -1, maxLen: 34, thick: 8.8, primary: PAL.purple, tail: PAL.pink, accent: PAL.yellowSoft, spk: false },
-    { period: 2.35, ph: 0.24, baseA: 2.7, spread: 6, maxLen: 40, thick: 9.8, primary: PAL.mintSoft, tail: PAL.purple, accent: PAL.pink, spk: true },
-    { period: 2.35, ph: 0.36, baseA: 3.95, spread: 1, maxLen: 32, thick: 8.4, primary: PAL.pink, tail: PAL.purple, accent: PAL.yellow, spk: false },
-    { period: 2.35, ph: 0.48, baseA: 5.2, spread: 5, maxLen: 42, thick: 10.2, primary: PAL.mint, tail: PAL.purple, accent: PAL.pinkSoft, spk: true },
-    { period: 2.05, ph: 0.58, baseA: 0.85, spread: 8, maxLen: 30, thick: 8.0, primary: PAL.yellowSoft, tail: PAL.purple, accent: PAL.pink, spk: false },
-    { period: 2.05, ph: 0.69, baseA: 2.1, spread: 2, maxLen: 36, thick: 9.2, primary: PAL.purple, tail: PAL.pink, accent: PAL.mint, spk: false },
-    { period: 2.05, ph: 0.8, baseA: 3.35, spread: 7, maxLen: 38, thick: 9.6, primary: PAL.mint, tail: PAL.purple, accent: PAL.pink, spk: true },
-    { period: 2.05, ph: 0.91, baseA: 4.6, spread: 0, maxLen: 28, thick: 7.8, primary: PAL.pinkSoft, tail: PAL.purple, accent: PAL.yellowSoft, spk: false },
-    { period: 2.05, ph: 0.42, baseA: 5.85, spread: 4, maxLen: 34, thick: 8.6, primary: PAL.mintSoft, tail: PAL.purple, accent: PAL.pink, spk: false },
+  // 12 把围绕国王棋子 360° 一圈的细长纯色圣剑配置（去掉高空甩落前半段，直接短距疾刺插地 + 冲击波余震微光）
+  const swords = [
+    { theta: 0.22, rx: 74, delay: 0.0, stabDur: 0.11, len: 80, tilt: 0.22, col: PAL.mint, spk: PAL.pink },
+    { theta: 1.05, rx: 68, delay: 0.05, stabDur: 0.11, len: 84, tilt: 0.12, col: PAL.pink, spk: PAL.yellowSoft },
+    { theta: 1.98, rx: 70, delay: 0.03, stabDur: 0.11, len: 86, tilt: -0.1, col: PAL.yellow, spk: PAL.purple },
+    { theta: 2.86, rx: 76, delay: 0.09, stabDur: 0.11, len: 78, tilt: -0.24, col: PAL.purple, spk: PAL.mint },
+    { theta: 3.55, rx: 74, delay: 0.13, stabDur: 0.11, len: 72, tilt: -0.2, col: PAL.pinkSoft, spk: PAL.white },
+    { theta: 4.22, rx: 66, delay: 0.17, stabDur: 0.11, len: 70, tilt: -0.08, col: PAL.mint, spk: PAL.purple },
+    { theta: 4.88, rx: 66, delay: 0.11, stabDur: 0.11, len: 70, tilt: 0.06, col: PAL.violet, spk: PAL.yellowSoft },
+    { theta: 5.56, rx: 74, delay: 0.21, stabDur: 0.11, len: 74, tilt: 0.2, col: PAL.pink, spk: PAL.mintSoft },
+    // 第二波外圈补位 4 把
+    { theta: 0.62, rx: 88, delay: 0.24, stabDur: 0.11, len: 76, tilt: 0.26, col: PAL.purple, spk: PAL.yellow },
+    { theta: 2.42, rx: 88, delay: 0.28, stabDur: 0.11, len: 76, tilt: -0.26, col: PAL.mintSoft, spk: PAL.pink },
+    { theta: 3.88, rx: 84, delay: 0.32, stabDur: 0.11, len: 68, tilt: -0.16, col: PAL.yellowSoft, spk: PAL.purple },
+    { theta: 5.22, rx: 84, delay: 0.36, stabDur: 0.11, len: 68, tilt: 0.16, col: PAL.violet, spk: PAL.mint },
   ];
 
-  // 2) 14 颗大小错落的饱满撞色泡泡圆球（奶黄大球、紫边粉芯球、薄荷绿圆球）沿沙漏螺旋攀升并渐隐
-  const orbs = [
-    { period: 2.2, ph: 0.04, baseA: 0.55, spread: 10, r: 7.2, fill: PAL.yellow, stroke: undefined },
-    { period: 2.2, ph: 0.11, baseA: 1.2, spread: 3, r: 5.8, fill: PAL.pink, stroke: PAL.purple },
-    { period: 2.2, ph: 0.19, baseA: 1.9, spread: 11, r: 6.8, fill: PAL.mint, stroke: undefined },
-    { period: 2.2, ph: 0.27, baseA: 2.55, spread: 2, r: 5.4, fill: PAL.pinkSoft, stroke: PAL.purple },
-    { period: 2.2, ph: 0.35, baseA: 3.2, spread: 9, r: 6.4, fill: PAL.yellowSoft, stroke: PAL.purple },
-    { period: 2.2, ph: 0.43, baseA: 3.85, spread: 5, r: 5.6, fill: PAL.mint, stroke: PAL.purple },
-    { period: 2.2, ph: 0.51, baseA: 4.5, spread: 12, r: 7.0, fill: PAL.yellow, stroke: undefined },
-    { period: 2.2, ph: 0.59, baseA: 5.15, spread: 3, r: 5.2, fill: PAL.pink, stroke: PAL.purple },
-    { period: 2.2, ph: 0.67, baseA: 5.8, spread: 8, r: 6.2, fill: PAL.mintSoft, stroke: undefined },
-    { period: 2.2, ph: 0.75, baseA: 0.9, spread: 6, r: 4.8, fill: PAL.violet, stroke: PAL.purpleDeep },
-    { period: 2.2, ph: 0.83, baseA: 2.25, spread: 9, r: 5.8, fill: PAL.pink, stroke: PAL.purple },
-    { period: 2.2, ph: 0.91, baseA: 3.6, spread: 4, r: 5.0, fill: PAL.yellow, stroke: undefined },
-    { period: 1.9, ph: 0.3, baseA: 4.95, spread: 7, r: 4.6, fill: PAL.mint, stroke: PAL.purple },
-    { period: 1.9, ph: 0.72, baseA: 6.1, spread: 5, r: 5.4, fill: PAL.pinkSoft, stroke: PAL.purple },
-  ];
-
-  // 3) 8 颗厚紫边锐利四角星芒 + 6 个精致空心细圆环（视频右上角经典点缀）
-  const stars = [
-    { period: 2.3, ph: 0.08, baseA: 0.4, spread: 7, r: 12.2, fill: PAL.purple, edge: PAL.pink },
-    { period: 2.3, ph: 0.21, baseA: 1.5, spread: 4, r: 10.6, fill: PAL.mint, edge: PAL.purple },
-    { period: 2.3, ph: 0.34, baseA: 2.6, spread: 9, r: 11.4, fill: PAL.yellowSoft, edge: PAL.purple },
-    { period: 2.3, ph: 0.47, baseA: 3.7, spread: 3, r: 10.2, fill: PAL.pink, edge: PAL.purple },
-    { period: 2.3, ph: 0.6, baseA: 4.8, spread: 8, r: 11.8, fill: PAL.purple, edge: PAL.mint },
-    { period: 2.3, ph: 0.73, baseA: 5.9, spread: 5, r: 9.8, fill: PAL.mintSoft, edge: PAL.purple },
-    { period: 2.0, ph: 0.16, baseA: 2.05, spread: 6, r: 9.4, fill: PAL.yellow, edge: PAL.purple },
-    { period: 2.0, ph: 0.66, baseA: 4.25, spread: 6, r: 10.8, fill: PAL.pinkSoft, edge: PAL.purple },
-  ];
-
-  const rings = [
-    { period: 2.1, ph: 0.05, baseA: 0.7, spread: 10, col: PAL.white },
-    { period: 2.1, ph: 0.22, baseA: 1.85, spread: 6, col: PAL.mintSoft },
-    { period: 2.1, ph: 0.39, baseA: 3.0, spread: 11, col: PAL.white },
-    { period: 2.1, ph: 0.56, baseA: 4.15, spread: 5, col: PAL.pinkSoft },
-    { period: 2.1, ph: 0.73, baseA: 5.3, spread: 9, col: PAL.white },
-    { period: 2.1, ph: 0.9, baseA: 1.2, spread: 8, col: PAL.yellowSoft },
-  ];
-
-  /** 按前后两遍绘制（背面经国王实体剪影反裁剪遮挡，正面直接叠在棋子前），确保 100% 立体零穿模 */
+  // 透视排序：先画背面半圈（经过国王实体反裁剪遮挡），再画正面半圈
   const renderPass = (wantFront: boolean) => {
     ctx.save();
     if (!wantFront) applyBehindKingClip();
 
-    // 胶囊流星
-    for (const cp of capsules) {
-      const u = ((t / cp.period + cp.ph) % 1 + 1) % 1;
-      const h = lerp(0.0, 1.02, u);
-      const ang0 = cp.baseA + spin;
-      const pos = helixPoint(h, ang0, cp.spread);
-      if (pos.isFront !== wantFront) continue;
+    // 同半圈内按深度从远到近排序（sin(theta) 从小到大）
+    const ordered = swords
+      .filter((sw) => (Math.sin(sw.theta) >= 0) === wantFront)
+      .sort((a, b) => Math.sin(a.theta) - Math.sin(b.theta));
 
-      const heightFade = smoothstep(0.0, 0.12, h) * (1 - smoothstep(0.52, 1.0, h));
-      if (heightFade <= 0.03) continue;
+    for (const sw of ordered) {
+      const localT = t - sw.delay;
+      if (localT < 0) continue;
 
-      const p0 = helixPoint(Math.max(0, h - 0.03), ang0, cp.spread);
-      const p1 = helixPoint(Math.min(1.04, h + 0.03), ang0, cp.spread);
-      const tangent = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+      const sinA = Math.sin(sw.theta);
+      const cosA = Math.cos(sw.theta);
+      // 3D 透视深度缩放（前排剑略大、后排剑略小）
+      const depthScale = lerp(0.84, 1.08, sinA * 0.5 + 0.5);
+      const swordLen = sw.len * depthScale * s;
 
-      // 底部饱满拉伸 -> 顶部逐渐收缩成圆润短胶囊后消散
-      const stretch = Math.sin(clamp(u / 0.92, 0, 1) * Math.PI);
-      const shrink = 0.45 + 0.55 * heightFade;
-      const len = lerp(cp.thick * 1.1, cp.maxLen, stretch) * shrink * s;
-      const thick = cp.thick * (0.68 + 0.32 * shrink) * s;
+      // 最终插地落点坐标（剑尖插入点）
+      const groundX = cosA * sw.rx * s;
+      const groundY = ringCenterY + sinA * sw.rx * 0.31 * s;
+      // 插稳时剑身质心位于落点沿插入倾角反方向偏移处
+      const embedRatio = 0.16;
+      const halfOffset = swordLen * (0.5 - embedRatio);
 
-      ctx.save();
-      ctx.globalAlpha *= heightFade * (wantFront ? 1.0 : 0.78);
-      drawNopiaCapsule(
-        pos.x,
-        pos.y,
-        len,
-        thick,
-        tangent,
-        cp.primary,
-        cp.tail,
-        cp.accent,
-        cp.spk,
-      );
-      ctx.restore();
-    }
+      if (localT < sw.stabDur) {
+        // 仅保留干脆利落的最后瞬刺入地段（无高空甩落与空中翻滚）
+        const u = clamp(localT / sw.stabDur, 0, 1);
+        const stabEase = 1 - Math.pow(1 - u, 3);
+        const lift = (1 - stabEase) * 26 * depthScale * s;
+        const curCx = groundX + Math.sin(sw.tilt) * (halfOffset + lift);
+        const curCy = groundY - Math.cos(sw.tilt) * (halfOffset + lift);
 
-    // 饱满撞色泡泡球
-    for (const ob of orbs) {
-      const u = ((t / ob.period + ob.ph) % 1 + 1) % 1;
-      const h = lerp(0.0, 1.02, u);
-      const pos = helixPoint(h, ob.baseA + spin, ob.spread);
-      if (pos.isFront !== wantFront) continue;
+        ctx.save();
+        ctx.globalAlpha *= smoothstep(0, 0.35, u) * (wantFront ? 1.0 : 0.82);
+        ctx.translate(curCx, curCy);
+        ctx.rotate(sw.tilt);
+        drawNopiaSword(swordLen, sw.col, embedRatio * stabEase);
+        ctx.restore();
+      } else {
+        // ── 后半段主体：插地冲击波 + 高频阻尼震颤 + 环绕稳固剑阵微光 ──
+        const afterT = localT - sw.stabDur;
 
-      const heightFade = smoothstep(0.0, 0.12, h) * (1 - smoothstep(0.5, 1.0, h));
-      if (heightFade <= 0.03) continue;
+        // 1) 地面插点微阴影椭圆（让每把剑扎实“钉”在棋子周围）
+        ctx.save();
+        ctx.globalAlpha *= wantFront ? 0.5 : 0.34;
+        ctx.beginPath();
+        ctx.ellipse(
+          groundX,
+          groundY + 1.2 * s,
+          swordLen * 0.1,
+          swordLen * 0.036,
+          0,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fillStyle = PAL.purpleDeep;
+        ctx.fill();
+        ctx.restore();
 
-      const shrink = 0.42 + 0.58 * heightFade;
-      const pulse = 0.85 + 0.15 * Math.sin(t * 5.2 + ob.ph * 18);
-      ctx.save();
-      ctx.globalAlpha *= heightFade * (wantFront ? 1.0 : 0.74);
-      drawCelOrb(
-        ctx,
-        pos.x,
-        pos.y,
-        ob.r * shrink * pulse * s,
-        ob.fill,
-        ob.stroke,
-        2.0 * shrink * s,
-      );
-      ctx.restore();
-    }
+        // 2) 插地瞬间 NopiA 冲击波椭圆环 + 飞溅星点（0 ~ 0.48s）
+        if (afterT < 0.48) {
+          const iu = clamp(afterT / 0.48, 0, 1);
+          const ringFade = 1 - smoothstep(0.32, 1, iu);
+          const rx = lerp(4, 22, easeOutCubic(iu)) * depthScale * s;
+          const ry = rx * 0.34;
 
-    // 精致空心细圆环
-    for (const rg of rings) {
-      const u = ((t / rg.period + rg.ph) % 1 + 1) % 1;
-      const h = lerp(0.04, 0.98, u);
-      const pos = helixPoint(h, rg.baseA + spin, rg.spread);
-      if (pos.isFront !== wantFront) continue;
+          ctx.save();
+          ctx.globalAlpha *= ringFade * (wantFront ? 0.95 : 0.65);
+          ctx.beginPath();
+          ctx.ellipse(groundX, groundY, rx, ry, 0, 0, Math.PI * 2);
+          ctx.strokeStyle = sw.col;
+          ctx.lineWidth = lerp(2.2, 0.8, iu) * s;
+          ctx.stroke();
 
-      const heightFade = smoothstep(0.04, 0.15, h) * (1 - smoothstep(0.54, 0.98, h));
-      if (heightFade <= 0.03) continue;
+          // 插点核心四角星芒闪光
+          const starR = Math.sin(iu * Math.PI) * 10 * depthScale * s;
+          if (starR > 0.8) {
+            drawFourPointStar(
+              ctx,
+              groundX,
+              groundY - 2 * s,
+              starR,
+              starR * 0.72,
+              0,
+              PAL.white,
+              sw.col,
+              1.0 * s,
+              0.24,
+            );
+          }
 
-      ctx.save();
-      ctx.globalAlpha *= heightFade * (wantFront ? 0.95 : 0.65);
-      drawCrispRing(
-        ctx,
-        pos.x,
-        pos.y,
-        lerp(4.0, 12.5, u) * (0.55 + 0.45 * heightFade) * s,
-        rg.col,
-        1.35 * s,
-        false,
-      );
-      ctx.restore();
-    }
+          // 3 颗弹跳飞溅的撞色小泡泡星点
+          for (let k = 0; k < 3; k += 1) {
+            const spAngle = -Math.PI * (0.2 + k * 0.3) + (sw.theta % 0.4);
+            const dist = easeOutCubic(iu) * (15 + k * 5) * depthScale * s;
+            const px = groundX + Math.cos(spAngle) * dist;
+            const py =
+              groundY +
+              Math.sin(spAngle) * dist * 0.65 -
+              Math.sin(iu * Math.PI) * 8 * s;
+            const pr = (3.0 - k * 0.55) * ringFade * depthScale * s;
+            drawCelOrb(
+              ctx,
+              px,
+              py,
+              pr,
+              k === 0 ? sw.spk : k === 1 ? PAL.yellowSoft : PAL.white,
+              undefined,
+              0,
+            );
+          }
+          ctx.restore();
+        }
 
-    // 厚紫边锐利四角星芒
-    for (const st of stars) {
-      const u = ((t / st.period + st.ph) % 1 + 1) % 1;
-      const h = lerp(0.02, 1.0, u);
-      const pos = helixPoint(h, st.baseA + spin, st.spread);
-      if (pos.isFront !== wantFront) continue;
+        // 3) 剑身插地高频弹性余震（沿插入倾角轻微摆动后迅速归零稳固）
+        const quiver =
+          afterT < 0.75
+            ? Math.sin(afterT * 44) * Math.exp(-afterT * 8.5) * 0.085
+            : 0;
+        const settleAngle = sw.tilt + quiver;
+        const curCx = groundX + Math.sin(settleAngle) * halfOffset;
+        const curCy = groundY - Math.cos(settleAngle) * halfOffset;
 
-      const heightFade = smoothstep(0.02, 0.14, h) * (1 - smoothstep(0.5, 0.98, h));
-      const twinkle = 0.55 + 0.45 * Math.sin(t * 6.2 + st.ph * 15);
-      const sc = heightFade * twinkle;
-      if (sc <= 0.05) continue;
+        ctx.save();
+        ctx.globalAlpha *= wantFront ? 1.0 : 0.82;
+        ctx.translate(curCx, curCy);
+        ctx.rotate(settleAngle);
+        drawNopiaSword(swordLen, sw.col, embedRatio);
+        ctx.restore();
 
-      ctx.save();
-      ctx.globalAlpha *= heightFade * (wantFront ? 1.0 : 0.76);
-      drawFourPointStar(
-        ctx,
-        pos.x,
-        pos.y,
-        st.r * sc * s,
-        st.r * 1.15 * sc * s,
-        0,
-        st.fill,
-        st.edge,
-        1.8 * s,
-        0.22,
-      );
-      ctx.restore();
+        // 4) 插稳后周期性掠过剑身的精致四角星微光（让剑阵保持鲜活灵动）
+        const glintCycle = ((t * 0.65 + sw.theta * 0.37) % 1 + 1) % 1;
+        if (afterT > 0.35 && glintCycle < 0.24) {
+          const gp = Math.sin((glintCycle / 0.24) * Math.PI);
+          const glintX = curCx - Math.sin(settleAngle) * swordLen * 0.14;
+          const glintY = curCy + Math.cos(settleAngle) * swordLen * 0.14;
+          ctx.save();
+          ctx.globalAlpha *= gp * (wantFront ? 0.95 : 0.6);
+          drawFourPointStar(
+            ctx,
+            glintX,
+            glintY,
+            7.0 * gp * depthScale * s,
+            7.0 * gp * depthScale * s,
+            glintCycle * 2.2,
+            PAL.white,
+            sw.spk,
+            0.9 * s,
+            0.22,
+          );
+          ctx.restore();
+        }
+      }
     }
 
     ctx.restore();
   };
 
+  // 先绘背面半圈（被国王实体自然遮挡），再绘正面半圈
   renderPass(false);
   renderPass(true);
 }
@@ -711,137 +666,515 @@ function drawRookRibbonStarburst(
 }
 
 /**
- * 5) 象 Bishop（尖顶斜切口）—— 同 NopiA 手绘风：斜切口光棱星芒与双脉冲细圆环
+ * 5) 教皇 / 象 Bishop —— 与皇后一致的 NopiA 赛璐璐风格：
+ * 纯粹的 2D 呈现 3D 立体挤出质感小十字架（无闪光、无杂乱圆环），
+ * 围绕教皇棋子中间腰身 360° 向外散开并沿 3D 轴自然翻滚，背面经棋子实体精确反裁剪遮挡，立体零穿模。
  */
 function drawBishopPrismGlow(
   ctx: CanvasRenderingContext2D,
   t: number,
   s: number,
 ) {
-  const u = (t * 0.45) % 1;
-  // 倾斜的双层手绘细环（呼应象冠斜切口角度）
-  ctx.save();
-  ctx.rotate(-0.42);
-  ctx.scale(1.25, 0.52);
-  const r1 = lerp(8, 24, easeOutCubic(u)) * s;
-  ctx.globalAlpha *= 1 - smoothstep(0.55, 0.96, u);
-  drawCrispRing(ctx, 0, 0, r1, PAL.mint, 1.8 * s, false);
-  ctx.restore();
+  /** 教皇棋子实体反裁剪遮罩（锚点位于棋子正中间 y=0，向上约 64*s，向下约 62*s） */
+  const applyBehindBishopClip = () => {
+    ctx.beginPath();
+    ctx.rect(-200 * s, -160 * s, 400 * s, 320 * s);
+    // 贴合教皇棋子中段柱身与冠/底座轮廓，确保背后散出的十字架被棋子自然遮挡
+    ctx.moveTo(-22 * s, 58 * s);
+    ctx.lineTo(-17 * s, 18 * s);
+    ctx.lineTo(-16 * s, -22 * s);
+    ctx.lineTo(-20 * s, -54 * s);
+    ctx.lineTo(20 * s, -54 * s);
+    ctx.lineTo(16 * s, -22 * s);
+    ctx.lineTo(17 * s, 18 * s);
+    ctx.lineTo(22 * s, 58 * s);
+    ctx.closePath();
+    ctx.clip('evenodd');
+  };
 
-  const u2 = (u + 0.5) % 1;
-  ctx.save();
-  ctx.rotate(-0.42);
-  ctx.scale(1.25, 0.52);
-  const r2 = lerp(7, 22, easeOutCubic(u2)) * s;
-  ctx.globalAlpha *= 1 - smoothstep(0.55, 0.96, u2);
-  drawCrispRing(ctx, 0, 0, r2, PAL.pinkSoft, 1.5 * s, true, t * 1.4);
-  ctx.restore();
+  /** 绘制 2D 呈现 3D 挤出立体感的小十字架（实时 3D 旋转 + 侧壁体积着色 + NopiA 赛璐璐硬描边） */
+  const drawCross3D = (
+    cx: number,
+    cy: number,
+    size: number,
+    rx: number,
+    ry: number,
+    rz: number,
+    faceColor: string,
+    sideColor: string,
+  ) => {
+    if (size < 1.2) return;
+    const armW = size * 0.28;
+    const topH = size * 0.72;
+    const botH = size * 1.05;
+    const sideW = size * 0.76;
+    const thick = size * 0.34;
 
-  // 斜切口处呼吸的薄荷绿/靛紫细长菱星
-  const breath = 0.72 + 0.28 * Math.sin(t * 3.8);
-  drawFourPointStar(
-    ctx,
-    0,
-    -2 * s,
-    11 * breath * s,
-    18 * breath * s,
-    -0.25,
-    PAL.mint,
-    PAL.purple,
-    2.4 * s,
-    0.18,
-  );
-  drawFourPointStar(
-    ctx,
-    0,
-    -2 * s,
-    4.5 * breath * s,
-    7.5 * breath * s,
-    -0.25,
-    PAL.yellowSoft,
-    undefined,
-    0,
-    0.2,
-  );
+    const poly2D: Array<[number, number]> = [
+      [-armW, -topH],
+      [armW, -topH],
+      [armW, -armW],
+      [sideW, -armW],
+      [sideW, armW],
+      [armW, armW],
+      [armW, botH],
+      [-armW, botH],
+      [-armW, armW],
+      [-sideW, armW],
+      [-sideW, -armW],
+      [-armW, -armW],
+    ];
 
-  // 飘浮的 3 颗撞色小星点
-  const dots = [
-    { a: 0.4, r: 19, col: PAL.pink, edge: PAL.purple, sz: 5.5 },
-    { a: 2.6, r: 17, col: PAL.yellow, edge: PAL.purple, sz: 4.8 },
-    { a: 4.5, r: 21, col: PAL.mintSoft, edge: PAL.pink, sz: 4.2 },
+    const cxR = Math.cos(rx),
+      sxR = Math.sin(rx);
+    const cyR = Math.cos(ry),
+      syR = Math.sin(ry);
+    const czR = Math.cos(rz),
+      szR = Math.sin(rz);
+
+    const projectPt = (x: number, y: number, z: number): [number, number, number] => {
+      const y1 = y * cxR - z * sxR;
+      const z1 = y * sxR + z * cxR;
+      const x2 = x * cyR + z1 * syR;
+      const z2 = -x * syR + z1 * cyR;
+      const x3 = x2 * czR - y1 * szR;
+      const y3 = x2 * szR + y1 * czR;
+      const persp = 1 / (1 - z2 / (size * 7.2));
+      return [cx + x3 * persp, cy + y3 * persp, z2];
+    };
+
+    const frontPts = poly2D.map(([x, y]) => projectPt(x, y, thick * 0.5));
+    const backPts = poly2D.map(([x, y]) => projectPt(x, y, -thick * 0.5));
+
+    let signedArea = 0;
+    for (let i = 0; i < frontPts.length; i += 1) {
+      const a = frontPts[i];
+      const b = frontPts[(i + 1) % frontPts.length];
+      signedArea += a[0] * b[1] - b[0] * a[1];
+    }
+    const frontFacesCamera = signedArea >= 0;
+    const capFront = frontFacesCamera ? frontPts : backPts;
+    const capBack = frontFacesCamera ? backPts : frontPts;
+
+    const strokeW = Math.max(0.95, size * 0.11);
+
+    // 1) 3D 挤出侧壁（按深度从远到近绘制）
+    const n = poly2D.length;
+    const quads: Array<{ pts: Array<[number, number]>; z: number; shade: boolean }> = [];
+    for (let i = 0; i < n; i += 1) {
+      const j = (i + 1) % n;
+      const f0 = capFront[i];
+      const f1 = capFront[j];
+      const b1 = capBack[j];
+      const b0 = capBack[i];
+      const avgZ = (f0[2] + f1[2] + b0[2] + b1[2]) * 0.25;
+      quads.push({
+        pts: [
+          [f0[0], f0[1]],
+          [f1[0], f1[1]],
+          [b1[0], b1[1]],
+          [b0[0], b0[1]],
+        ],
+        z: avgZ,
+        shade: i % 2 === 1,
+      });
+    }
+    quads.sort((a, b) => a.z - b.z);
+
+    ctx.save();
+    ctx.lineJoin = 'round';
+    for (const q of quads) {
+      ctx.beginPath();
+      ctx.moveTo(q.pts[0][0], q.pts[0][1]);
+      ctx.lineTo(q.pts[1][0], q.pts[1][1]);
+      ctx.lineTo(q.pts[2][0], q.pts[2][1]);
+      ctx.lineTo(q.pts[3][0], q.pts[3][1]);
+      ctx.closePath();
+      ctx.fillStyle = q.shade ? PAL.purpleDeep : sideColor;
+      ctx.fill();
+      ctx.strokeStyle = PAL.purpleDeep;
+      ctx.lineWidth = strokeW * 0.75;
+      ctx.stroke();
+    }
+
+    // 2) 朝向镜头的高饱和正面
+    ctx.beginPath();
+    ctx.moveTo(capFront[0][0], capFront[0][1]);
+    for (let i = 1; i < n; i += 1) {
+      ctx.lineTo(capFront[i][0], capFront[i][1]);
+    }
+    ctx.closePath();
+    ctx.fillStyle = faceColor;
+    ctx.fill();
+    ctx.strokeStyle = PAL.purpleDeep;
+    ctx.lineWidth = strokeW;
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  // 12 枚 3D 小十字架：围绕教皇棋子中间腰身 360° 水平环绕向外散开（带轻微上下层次与持续 3D 自转）
+  const period = 2.2;
+  const crosses = [
+    { ph: 0.0, theta: 0.25, r0: 18, r1: 58, y0: -4, y1: -18, sz: 8.6, rx: 0.4, ry: 0.2, rz: 0.1, vx: 2.6, vy: 4.0, vz: 1.4, face: PAL.mint, side: PAL.purple },
+    { ph: 0.08, theta: 0.85, r0: 17, r1: 54, y0: 4, y1: 12, sz: 8.2, rx: -0.3, ry: 0.6, rz: -0.2, vx: -3.0, vy: 3.6, vz: -1.6, face: PAL.yellowSoft, side: PAL.pink },
+    { ph: 0.16, theta: 1.55, r0: 18, r1: 52, y0: -2, y1: -12, sz: 8.8, rx: 0.5, ry: -0.4, rz: 0.3, vx: 2.8, vy: -3.8, vz: 1.5, face: PAL.pink, side: PAL.purple },
+    { ph: 0.24, theta: 2.2, r0: 17, r1: 56, y0: 5, y1: 16, sz: 8.0, rx: -0.5, ry: 0.3, rz: 0.2, vx: 2.4, vy: 4.2, vz: -1.4, face: PAL.white, side: PAL.violet },
+    { ph: 0.32, theta: 2.88, r0: 18, r1: 60, y0: -5, y1: -16, sz: 8.4, rx: 0.2, ry: -0.6, rz: -0.3, vx: -2.6, vy: -3.7, vz: 1.8, face: PAL.mintSoft, side: PAL.purple },
+    { ph: 0.4, theta: 3.55, r0: 18, r1: 56, y0: 2, y1: -14, sz: 7.4, rx: 0.6, ry: 0.5, rz: 0.1, vx: 3.2, vy: 3.4, vz: -1.5, face: PAL.yellow, side: PAL.purple },
+    { ph: 0.48, theta: 4.18, r0: 17, r1: 52, y0: -6, y1: -22, sz: 7.2, rx: -0.4, ry: -0.5, rz: 0.4, vx: -2.9, vy: 3.9, vz: 1.6, face: PAL.pinkSoft, side: PAL.purple },
+    { ph: 0.56, theta: 4.78, r0: 17, r1: 50, y0: 3, y1: -10, sz: 7.0, rx: 0.3, ry: 0.7, rz: -0.2, vx: 2.7, vy: -4.2, vz: -1.4, face: PAL.mint, side: PAL.purple },
+    { ph: 0.64, theta: 5.38, r0: 18, r1: 54, y0: -3, y1: -18, sz: 7.4, rx: -0.6, ry: 0.2, rz: 0.3, vx: -2.5, vy: 3.5, vz: 1.7, face: PAL.white, side: PAL.pink },
+    { ph: 0.72, theta: 5.95, r0: 18, r1: 58, y0: 4, y1: 14, sz: 8.0, rx: 0.4, ry: -0.3, rz: 0.1, vx: 3.0, vy: 4.4, vz: 1.3, face: PAL.yellowSoft, side: PAL.purple },
+    { ph: 0.82, theta: 1.18, r0: 16, r1: 62, y0: -7, y1: -24, sz: 7.8, rx: 0.5, ry: 0.4, rz: -0.2, vx: -2.8, vy: 4.1, vz: 1.5, face: PAL.violet, side: PAL.purpleDeep },
+    { ph: 0.91, theta: 2.55, r0: 16, r1: 60, y0: -6, y1: -20, sz: 7.6, rx: -0.4, ry: 0.5, rz: 0.2, vx: 2.9, vy: -3.6, vz: -1.6, face: PAL.pink, side: PAL.purple },
   ];
-  for (const d of dots) {
-    const ang = d.a + t * 0.85;
-    const x = Math.cos(ang) * d.r * s;
-    const y = Math.sin(ang) * d.r * 0.62 * s - 4 * s;
-    drawFourPointStar(ctx, x, y, d.sz * s, d.sz * s, ang, d.col, d.edge, 1.2 * s, 0.22);
-  }
+
+  // 前后双遍渲染：背面半圈经教皇棋子实体反裁剪遮挡，正面半圈叠于棋子前方
+  const renderPass = (wantFront: boolean) => {
+    ctx.save();
+    if (!wantFront) applyBehindBishopClip();
+
+    const ordered = crosses
+      .filter((cr) => (Math.sin(cr.theta) >= 0) === wantFront)
+      .sort((a, b) => Math.sin(a.theta) - Math.sin(b.theta));
+
+    for (const cr of ordered) {
+      const cu = ((t / period + cr.ph) % 1 + 1) % 1;
+      const spread = easeOutCubic(clamp(cu / 0.82, 0, 1));
+      const popScale =
+        cu < 0.16
+          ? smoothstep(0, 0.16, cu) * 1.08
+          : cu < 0.74
+            ? lerp(1.08, 0.92, (cu - 0.16) / 0.58)
+            : lerp(0.92, 0, (cu - 0.74) / 0.26);
+      const alpha = smoothstep(0, 0.1, cu) * (1 - smoothstep(0.7, 0.96, cu));
+      if (alpha <= 0.02 || popScale <= 0.05) continue;
+
+      const sinA = Math.sin(cr.theta);
+      const cosA = Math.cos(cr.theta);
+      const depthScale = lerp(0.82, 1.1, sinA * 0.5 + 0.5);
+      // 从棋子中段腰身半径 r0 水平环绕向外扩散至 r1
+      const radius = lerp(cr.r0, cr.r1, spread) * s;
+      const x = cosA * radius;
+      const y =
+        lerp(cr.y0, cr.y1, spread) * s + sinA * radius * 0.34;
+
+      ctx.save();
+      ctx.globalAlpha *= alpha * (wantFront ? 1.0 : 0.84);
+      drawCross3D(
+        x,
+        y,
+        cr.sz * popScale * depthScale * s,
+        cr.rx + cu * cr.vx,
+        cr.ry + cu * cr.vy,
+        cr.rz + cu * cr.vz,
+        cr.face,
+        cr.side,
+      );
+      ctx.restore();
+    }
+
+    ctx.restore();
+  };
+
+  renderPass(false);
+  renderPass(true);
 }
 
 /**
- * 6) 马 Knight（立体马首鬃毛侧）—— 同 NopiA 手绘风：跃动鬃毛弧光与星尘
+ * 6) 马 Knight（前排右）—— 同 NopiA 手绘风：周围迸发出分组独立、留白清晰的星座星图
+ * 分为 3 组互不相连的独立星座折线（左上天马折线、右上星弓、右下星角）+ 散落孤星点缀，避免连成一整张网。
  */
-function drawKnightManeArcs(
+function drawKnightConstellation(
   ctx: CanvasRenderingContext2D,
   t: number,
   s: number,
 ) {
-  // 两条沿马首鬃毛斜向跃动的彩色短弧光轨
-  const arcs = [
-    { ph: 0.0, r: 22, a0: -2.2, a1: -0.6, col: PAL.purple, inner: PAL.mint, w: 3.4 },
-    { ph: 0.5, r: 27, a0: -1.9, a1: -0.3, col: PAL.pink, inner: PAL.yellow, w: 2.6 },
+  // 3 组彼此独立的星座（每组 3~4 颗星，仅组内连线，组间留白分明）
+  const constellations = [
+    {
+      // 星座 A（左上方：经典 4 星折线）
+      delay: 0.0,
+      lineCol: PAL.mintSoft,
+      stars: [
+        { x: -72, y: -22, r: 7.8, main: true, col: PAL.mint, edge: PAL.purple, ph: 0.2 },
+        { x: -52, y: -44, r: 5.4, main: false, col: PAL.white, edge: PAL.purple, ph: 1.0 },
+        { x: -34, y: -32, r: 8.6, main: true, col: PAL.yellowSoft, edge: PAL.purple, ph: 1.8 },
+        { x: -24, y: -58, r: 5.6, main: false, col: PAL.pinkSoft, edge: PAL.purple, ph: 2.5 },
+      ],
+      edges: [
+        [0, 1],
+        [1, 2],
+        [2, 3],
+      ] as Array<[number, number]>,
+    },
+    {
+      // 星座 B（右上方：4 星舒展星弓）
+      delay: 0.1,
+      lineCol: PAL.yellowSoft,
+      stars: [
+        { x: 24, y: -58, r: 5.8, main: false, col: PAL.yellow, edge: PAL.purple, ph: 0.6 },
+        { x: 48, y: -46, r: 9.0, main: true, col: PAL.pink, edge: PAL.purple, ph: 1.4 },
+        { x: 70, y: -26, r: 5.4, main: false, col: PAL.white, edge: PAL.purple, ph: 2.2 },
+        { x: 56, y: -10, r: 7.4, main: true, col: PAL.mintSoft, edge: PAL.purple, ph: 3.1 },
+      ],
+      edges: [
+        [0, 1],
+        [1, 2],
+        [1, 3],
+      ] as Array<[number, number]>,
+    },
+    {
+      // 星座 C（左下方/右下方：3 星轻盈折角）
+      delay: 0.18,
+      lineCol: PAL.pinkSoft,
+      stars: [
+        { x: -64, y: 24, r: 6.2, main: false, col: PAL.pinkSoft, edge: PAL.purple, ph: 0.9 },
+        { x: -42, y: 40, r: 8.0, main: true, col: PAL.mint, edge: PAL.purple, ph: 2.0 },
+        { x: -18, y: 34, r: 5.2, main: false, col: PAL.yellowSoft, edge: PAL.purple, ph: 3.4 },
+      ],
+      edges: [
+        [0, 1],
+        [1, 2],
+      ] as Array<[number, number]>,
+    },
   ];
 
-  for (const ac of arcs) {
-    const u = ((t * 0.58 + ac.ph) % 1 + 1) % 1;
-    const head = lerp(ac.a0, ac.a1, easeOutCubic(clamp(u / 0.65, 0, 1)));
-    const tail = lerp(ac.a0, ac.a1, easeOutCubic(clamp((u - 0.22) / 0.65, 0, 1)));
-    const alpha = 1 - smoothstep(0.68, 0.94, u);
-    if (alpha <= 0.02 || head <= tail + 0.04) continue;
+  // 右下与外围点缀的 4 颗独立孤星（不连线，增强星图层次与呼吸感）
+  const soloStars = [
+    { x: 46, y: 32, r: 7.6, main: true, col: PAL.yellowSoft, edge: PAL.purple, ph: 0.4, delay: 0.2 },
+    { x: 70, y: 18, r: 4.6, main: false, col: PAL.mint, edge: PAL.purple, ph: 1.7, delay: 0.26 },
+    { x: 2, y: -70, r: 5.0, main: false, col: PAL.white, edge: PAL.purple, ph: 2.9, delay: 0.14 },
+    { x: 24, y: 44, r: 4.4, main: false, col: PAL.pink, edge: PAL.purple, ph: 3.8, delay: 0.3 },
+  ];
+
+  const drawStarNode = (
+    px: number,
+    py: number,
+    r: number,
+    main: boolean,
+    col: string,
+    edge: string,
+    ready: number,
+    ph: number,
+  ) => {
+    if (ready <= 0.02) return;
+    const twinkle = 0.85 + 0.15 * Math.sin(t * 4.2 + ph * 2.1);
+    const rr = r * ready * twinkle * s;
+    ctx.save();
+    ctx.globalAlpha *= smoothstep(0, 0.25, ready);
+    if (main) {
+      drawCrispRing(ctx, px, py, rr * 1.15, col, 0.95 * s, false);
+      drawFourPointStar(ctx, px, py, rr, rr * 1.12, 0, col, edge, 1.45 * s, 0.22);
+      drawFourPointStar(ctx, px, py, rr * 0.4, rr * 0.4, 0, PAL.white, undefined, 0, 0.25);
+    } else {
+      drawCelOrb(ctx, px, py, rr * 0.56, col, edge, 1.3 * s);
+    }
+    ctx.restore();
+  };
+
+  // 逐组绘制独立星座（先组内连线，再组内星点）
+  for (let g = 0; g < constellations.length; g += 1) {
+    const group = constellations[g];
+    const pts = group.stars.map((st, idx) => {
+      const ready = easeOutCubic(clamp((t - group.delay - idx * 0.04) / 0.38, 0, 1));
+      const fx = Math.sin(t * 1.5 + st.ph) * 2.0;
+      const fy = Math.cos(t * 1.35 + st.ph * 1.2) * 2.4;
+      return {
+        x: (st.x + fx) * ready * s,
+        y: (st.y + fy) * ready * s,
+        ready,
+      };
+    });
+
+    // 组内纤细星座连线（清晰留白，绝不跨组乱连）
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let e = 0; e < group.edges.length; e += 1) {
+      const [aIdx, bIdx] = group.edges[e];
+      const pa = pts[aIdx];
+      const pb = pts[bIdx];
+      const edgeU = easeOutCubic(clamp((t - group.delay - 0.14 - e * 0.05) / 0.28, 0, 1));
+      if (edgeU <= 0.01) continue;
+
+      const ex = lerp(pa.x, pb.x, edgeU);
+      const ey = lerp(pa.y, pb.y, edgeU);
+
+      ctx.beginPath();
+      ctx.moveTo(pa.x, pa.y);
+      ctx.lineTo(ex, ey);
+      ctx.strokeStyle = PAL.purpleDeep;
+      ctx.globalAlpha = 0.34 * edgeU;
+      ctx.lineWidth = 2.4 * s;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(pa.x, pa.y);
+      ctx.lineTo(ex, ey);
+      ctx.strokeStyle = group.lineCol;
+      ctx.globalAlpha = 0.9 * edgeU;
+      ctx.lineWidth = 1.3 * s;
+      ctx.stroke();
+
+      if (edgeU > 0.95) {
+        const pulseU = ((t * 0.55 + g * 0.31 + e * 0.22) % 1 + 1) % 1;
+        ctx.globalAlpha = Math.sin(pulseU * Math.PI) * 0.9;
+        drawCelOrb(
+          ctx,
+          lerp(pa.x, pb.x, pulseU),
+          lerp(pa.y, pb.y, pulseU),
+          1.7 * s,
+          PAL.white,
+          undefined,
+          0,
+        );
+      }
+    }
+    ctx.restore();
+
+    for (let i = 0; i < group.stars.length; i += 1) {
+      const st = group.stars[i];
+      const p = pts[i];
+      drawStarNode(p.x, p.y, st.r, st.main, st.col, st.edge, p.ready, st.ph);
+    }
+  }
+
+  // 绘制独立孤星点缀
+  for (const st of soloStars) {
+    const ready = easeOutCubic(clamp((t - st.delay) / 0.4, 0, 1));
+    const fx = Math.sin(t * 1.6 + st.ph) * 2.0;
+    const fy = Math.cos(t * 1.4 + st.ph) * 2.4;
+    drawStarNode(
+      (st.x + fx) * ready * s,
+      (st.y + fy) * ready * s,
+      st.r,
+      st.main,
+      st.col,
+      st.edge,
+      ready,
+      st.ph,
+    );
+  }
+}
+
+/**
+ * 7) 皇庭权冠 Crown（马后方左侧棋子 glacier-2-2）—— 同 NopiA 手绘风：
+ * 顺着原有王冠上沿向外张开的斜向朝向，平滑向上外扩延伸出一层光辉延伸冠沿（非重画锯齿王冠），
+ * 带前后 3D 透视圆台光壁、斜向外扩棱线与顶部流光沿。
+ */
+function drawCrownTierHalo(
+  ctx: CanvasRenderingContext2D,
+  t: number,
+  s: number,
+) {
+  // 顺着王冠外倾方向弹性向上延伸一层
+  const rawU = clamp(t / 0.42, 0, 1);
+  const rise =
+    rawU < 1
+      ? clamp(
+          1 + Math.sin(rawU * Math.PI) * 0.1 * (1 - rawU) - Math.pow(1 - rawU, 3),
+          0,
+          1.1,
+        )
+      : 1;
+  const breath = Math.sin(t * 2.6) * 1.1 * s;
+
+  // 下沿精确贴合原有王冠上沿圆周，上沿顺着王冠向外张开的斜度（flare = 1.32）继续向上外扩延伸
+  const botRx = 24.5 * s;
+  const botRy = 7.8 * s;
+  const flare = 1 + 0.34 * rise;
+  const topRx = botRx * flare;
+  const topRy = botRy * flare;
+  const baseY = 2 * s;
+  const extH = 19 * rise * s + breath * 0.45;
+  const topY = baseY - extH;
+
+  const drawHalfExtension = (isFront: boolean) => {
+    const startA = isFront ? 0 : Math.PI;
+    const endA = isFront ? Math.PI : Math.PI * 2;
+    const steps = 40;
 
     ctx.save();
-    ctx.globalAlpha *= alpha;
+    // 1) 顺着王冠向外斜向延伸的圆台光壁面
     ctx.beginPath();
-    ctx.arc(0, 6 * s, ac.r * s, tail, head);
-    ctx.strokeStyle = ac.col;
-    ctx.lineWidth = ac.w * s;
-    ctx.lineCap = 'round';
+    for (let i = 0; i <= steps; i += 1) {
+      const ang = lerp(startA, endA, i / steps);
+      const x = Math.cos(ang) * botRx;
+      const y = baseY + Math.sin(ang) * botRy;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    for (let i = steps; i >= 0; i -= 1) {
+      const ang = lerp(startA, endA, i / steps);
+      const x = Math.cos(ang) * topRx;
+      const y = topY + Math.sin(ang) * topRy;
+      ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+
+    if (isFront) {
+      const grad = ctx.createLinearGradient(0, baseY, 0, topY);
+      grad.addColorStop(0, PAL.pinkSoft);
+      grad.addColorStop(0.52, PAL.yellowSoft);
+      grad.addColorStop(1, PAL.mint);
+      ctx.fillStyle = grad;
+      ctx.globalAlpha *= 0.86;
+    } else {
+      const grad = ctx.createLinearGradient(0, baseY, 0, topY);
+      grad.addColorStop(0, PAL.purpleDeep);
+      grad.addColorStop(1, PAL.purple);
+      ctx.fillStyle = grad;
+      ctx.globalAlpha *= 0.62;
+    }
+    ctx.fill();
+
+    // 2) 沿王冠向外延伸母线方向的 5 条立体斜向棱线，凸显向外扩张的朝向感
+    const ribs = 5;
+    ctx.strokeStyle = isFront ? PAL.white : PAL.violet;
+    ctx.lineWidth = (isFront ? 1.15 : 0.9) * s;
+    ctx.globalAlpha *= isFront ? 0.72 : 0.45;
+    for (let k = 1; k < ribs; k += 1) {
+      const ang = lerp(startA, endA, k / ribs);
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ang) * botRx, baseY + Math.sin(ang) * botRy);
+      ctx.lineTo(Math.cos(ang) * topRx, topY + Math.sin(ang) * topRy);
+      ctx.stroke();
+    }
+
+    // 3) 延伸层顶部外扩亮边（赛璐璐硬描边 + 内侧高光细线）
+    ctx.beginPath();
+    for (let i = 0; i <= steps; i += 1) {
+      const ang = lerp(startA, endA, i / steps);
+      const x = Math.cos(ang) * topRx;
+      const y = topY + Math.sin(ang) * topRy;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = PAL.purpleDeep;
+    ctx.lineWidth = (isFront ? 2.0 : 1.35) * s;
+    ctx.globalAlpha = 1;
     ctx.stroke();
 
-    ctx.beginPath();
-    ctx.arc(0, 6 * s, ac.r * s, lerp(tail, head, 0.25), head);
-    ctx.strokeStyle = ac.inner;
-    ctx.lineWidth = ac.w * 0.48 * s;
-    ctx.lineCap = 'round';
-    ctx.stroke();
+    if (isFront) {
+      ctx.beginPath();
+      for (let i = 0; i <= steps; i += 1) {
+        const ang = lerp(startA, endA, i / steps);
+        const x = Math.cos(ang) * topRx * 0.985;
+        const y = topY + Math.sin(ang) * topRy + 1.6 * s;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = PAL.white;
+      ctx.lineWidth = 1.25 * s;
+      ctx.globalAlpha = 0.92;
+      ctx.stroke();
+    }
 
-    // 弧轨前端跳跃的星芒
-    const hx = Math.cos(head) * ac.r * s;
-    const hy = (6 + Math.sin(head) * ac.r) * s;
-    drawFourPointStar(ctx, hx, hy, 7.5 * s, 8.2 * s, head, ac.inner, ac.col, 1.5 * s, 0.22);
     ctx.restore();
-  }
+  };
 
-  // 鬃毛周围漂浮的星尘小圆球与细圆环
-  const sparks = [
-    { x: 16, y: -12, r: 4.2, col: PAL.yellow, edge: PAL.purple, ph: 0.3 },
-    { x: -18, y: -6, r: 3.6, col: PAL.mint, edge: PAL.purple, ph: 1.9 },
-    { x: 22, y: 4, r: 3.8, col: PAL.pink, edge: PAL.purple, ph: 3.5 },
-  ];
-  for (const sp of sparks) {
-    const floatY = Math.sin(t * 3.4 + sp.ph) * 4.5;
-    const pop = 0.55 + 0.45 * Math.sin(t * 4.6 + sp.ph);
-    drawCelOrb(ctx, sp.x * s, (sp.y + floatY) * s, sp.r * pop * s, sp.col, sp.edge, 1.5 * s);
-  }
-  drawCrispRing(
-    ctx,
-    -12 * s,
-    -16 * s,
-    (4.5 + 2.5 * Math.sin(t * 2.8)) * s,
-    PAL.yellowSoft,
-    1.1 * s,
-    false,
-  );
+  drawHalfExtension(false);
+  drawHalfExtension(true);
 }
 
 /**
@@ -1039,7 +1372,12 @@ export function ChessFxOverlay({
               drawBishopPrismGlow(ctx, t, p.scale * 1.08);
               break;
             case 'knight':
-              drawKnightManeArcs(ctx, t, p.scale * 1.32);
+              drawKnightConstellation(ctx, t, p.scale * 1.15);
+              break;
+            case 'crown':
+              drawCrownTierHalo(ctx, t, p.scale * 1.12);
+              break;
+            case 'none':
               break;
           }
           ctx.restore();

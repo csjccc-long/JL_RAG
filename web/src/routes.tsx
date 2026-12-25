@@ -266,6 +266,11 @@ const routeConfigOptions = [
         Component: () => import('@/pages/next-search'),
       },
       {
+        path: '/typewriter-showcase',
+        layout: false,
+        Component: () => import('@/pages/next-search/typewriter-showcase'),
+      },
+      {
         path: Routes.Agents,
         Component: () => import('@/pages/agents'),
       },
