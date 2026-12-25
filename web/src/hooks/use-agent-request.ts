@@ -241,18 +241,30 @@ export function useFetchAllAgentList() {
   const { data, isFetching: loading } = useQuery<AgentListItem[]>({
     queryKey: AgentKeys.all(),
     queryFn: async () => {
-      const { data } = await agentService.listAgents(
-        {
-          params: buildAgentListParams({
-            page: 1,
-            pageSize: 100000,
-            canvasCategoryIds: [AgentCategory.AgentCanvas],
-          }),
-        },
-        true,
-      );
+      const PAGE_SIZE = 100;
+      const MAX_PAGES = 50;
+      const all: AgentListItem[] = [];
 
-      return data?.data?.canvas;
+      for (let page = 1; page <= MAX_PAGES; page += 1) {
+        const { data } = await agentService.listAgents(
+          {
+            params: buildAgentListParams({
+              page,
+              pageSize: PAGE_SIZE,
+              canvasCategoryIds: [AgentCategory.AgentCanvas],
+            }),
+          },
+          true,
+        );
+        const batch: AgentListItem[] = data?.data?.canvas ?? [];
+        const total: number = data?.data?.total ?? batch.length;
+        all.push(...batch);
+        if (batch.length < PAGE_SIZE || all.length >= total) {
+          break;
+        }
+      }
+
+      return all;
     },
   });
 

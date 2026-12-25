@@ -93,7 +93,7 @@ export default function DataHubQualityPage() {
   const { data: rules, loading: rulesLoading } =
     useListDataHubQualityRules(rulesParams);
   const { data: results } = useGetDataHubQualityResults({ limit: 300 });
-  const { data: assets } = useListDataHubAssets({ page_size: 200 });
+  const { data: assets } = useListDataHubAssets({ page_size: 100 });
   const { data: coverage } = useGetDataHubQualityCoverage();
   const { runRules, loading: running } = useRunDataHubQualityRules();
   const { createRule, loading: creating } = useCreateDataHubQualityRule();
