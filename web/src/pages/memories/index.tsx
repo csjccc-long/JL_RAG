@@ -7,7 +7,7 @@ import { RAGFlowPagination } from "@/components/ui/ragflow-pagination";
 import { useTranslate } from "@/hooks/common-hooks";
 import { useGoToPreviousPageOnEmpty } from "@/hooks/logic-hooks";
 import { useNavigatePage } from "@/hooks/logic-hooks/navigate-hooks";
-import { requestMemoryHelixTransition } from "@/layouts/components/memory-helix-transition";
+import { requestMemoryHelixTransition } from "@/layouts/components/transition-bridges";
 import { Routes } from "@/routes";
 import { pick } from "lodash";
 import { BrainCircuit, Check, Copy, Plus, RotateCcw, SlidersHorizontal, Sparkles } from "lucide-react";

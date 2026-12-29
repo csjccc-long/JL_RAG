@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { useHomeAwareNavigate } from './home-petal-transition';
+import { useHomeAwareNavigate } from './transition-bridges';
 import { requestSearchGhostTransition } from './search-ghost-transition';
 
 import { LucideHouse, LucideMenu } from 'lucide-react';
@@ -252,7 +252,7 @@ export function MobileNavbar({ renderFooter }: MobileNavbarProps) {
       >
         <div className="flex shrink-0 justify-center py-5">
           <img
-            src="/logo.svg?v=aperture"
+            src="/logo.svg?v=zhiliurag"
             alt={`${APP_NAME} logo`}
             className="size-9 dark:invert"
           />

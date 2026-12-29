@@ -100,10 +100,11 @@ class HindsightSettings:
     defense: bool = False
     consolidate_after: int = 12
     chunk_chars: int = 3000
-    # Vectors go to the document store's vector database when one is configured
-    # ("auto"), and to the SQLite scan beside the units otherwise ("sqlite").
+    # Vectors go to the configured vector database ("pgvector" / "elasticsearch" /
+    # "auto") and fall back to the SQLite scan beside the units when unreachable.
     vector_backend: str = "auto"
     vector_index_prefix: str = "hindsight"
+    pg_dsn: str = ""
 
 
 @dataclass(frozen=True)
@@ -173,6 +174,11 @@ class MemorySettings:
                         or "hindsight"
                     ).strip() or "hindsight"
                 ),
+                pg_dsn=str(
+                    env.get("HINDSIGHT_PG_DSN")
+                    or hindsight_conf.get("pg_dsn")
+                    or ""
+                ).strip(),
             ),
         )
 

@@ -182,7 +182,10 @@ void main() {
   float lifted = field(p - vec2(0.0, 3.0)).w;
   float shadow = (1.0 - smoothstep(-3.0, 9.0, lifted)) * uShadow * (1.0 - body);
 
-  float hover = clamp(0.5 - sdPill(p, uHover) / aa, 0.0, 1.0) * uHoverColor.a;
+  float hover = 0.0;
+  if (uHover.z > 0.5 && uHover.w > 0.5 && uHoverColor.a > 0.001) {
+    hover = clamp(0.5 - sdPill(p, uHover) / aa, 0.0, 1.0) * uHoverColor.a;
+  }
 
   vec4 color = vec4(0.0, 0.0, 0.0, shadow);
   color = vec4(uHoverColor.rgb * hover, hover) + color * (1.0 - hover);
@@ -319,6 +322,8 @@ const buildPipeline = (gl: WebGL2RenderingContext): Pipeline | null => {
   gl.attachShader(program, vertex);
   gl.attachShader(program, fragment);
   gl.linkProgram(program);
+  gl.deleteShader(vertex);
+  gl.deleteShader(fragment);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
     gl.deleteProgram(program);
     return null;
@@ -488,6 +493,7 @@ export function GooeyNav({
   };
 
   useEffect(() => {
+    if (!effects) return;
     const observer = new MutationObserver(() => {
       setThemeVersion((version) => version + 1);
     });
@@ -496,7 +502,7 @@ export function GooeyNav({
       attributeFilter: ['class'],
     });
     return () => observer.disconnect();
-  }, []);
+  }, [effects]);
 
   useIsomorphicLayoutEffect(() => {
     if (!effects) {
@@ -518,9 +524,14 @@ export function GooeyNav({
       premultipliedAlpha: true,
       antialias: false,
     });
-    const pipeline = gl ? buildPipeline(gl) : null;
-    fallback.style.display = pipeline ? 'none' : 'block';
-    canvas.style.display = pipeline ? 'block' : 'none';
+    let pipeline: Pipeline | null = gl ? buildPipeline(gl) : null;
+    let contextLost = !gl || !pipeline || gl.isContextLost();
+
+    const syncFallbackMode = (useFallback: boolean) => {
+      fallback.style.display = useFallback ? 'block' : 'none';
+      canvas.style.display = useFallback ? 'none' : 'block';
+    };
+    syncFallbackMode(contextLost);
 
     const view = { width: 0, height: 0 };
     let rects: Rect[] = [];
@@ -639,12 +650,18 @@ export function GooeyNav({
 
     const shape = (index: number, amount: number): Box | null => {
       const rect = rects[index];
-      if (!rect || amount <= 0.002) {
+      if (!rect || amount <= 0.012) {
         return null;
       }
+      // 接近 0 时平滑收尖到 0px，彻底杜绝旧方案在 amount 很小时仍卡出 0.42*rect.h (17px) 残留黑点
+      const tailFade = amount < 0.14 ? amount / 0.14 : 1;
       const h =
-        rect.h * Math.min(1.08, 0.42 + 0.58 * Math.sqrt(Math.max(0, amount)));
-      const w = Math.max(h, rect.w * Math.max(0, amount) ** 0.75);
+        rect.h *
+        Math.min(1.08, (0.42 + 0.58 * Math.sqrt(Math.max(0, amount))) * tailFade);
+      const w = Math.max(h, rect.w * Math.max(0, amount) ** 0.75 * tailFade);
+      if (w < 1.5 || h < 1.5) {
+        return null;
+      }
       return {
         x: rect.x + rect.w / 2 - w / 2,
         y: rect.y + rect.h / 2 - h / 2,
@@ -701,13 +718,17 @@ export function GooeyNav({
         return;
       }
       const room = MAX_DROPS - drops.length;
+      if (room <= 0) {
+        // 粒子池已满时直接将残余质量转移给目标药丸，避免旧标签残留质量卡成孤立黑点
+        const host = pill(to);
+        host.mass = Math.min(1, host.mass + available);
+        source.mass = Math.max(0, source.mass - available);
+        return;
+      }
       const count = Math.min(
         room,
         Math.max(1, Math.round(Math.max(1, s.particleCount) * available)),
       );
-      if (count <= 0) {
-        return;
-      }
       const window = Math.max(0.15, s.animationTime / 1000) * 0.16;
       for (let i = 0; i < count; i++) {
         const mass = available / count;
@@ -774,24 +795,45 @@ export function GooeyNav({
         });
       }
 
-      const settledPill = boxes.length === 1 && !blobs.length;
-      if (settledPill) {
-        const box = boxes[0];
-        overlay.style.clipPath = `path('${pillPath(box.cx - box.hw, box.cy - box.hh, box.hw * 2, box.hh * 2)}')`;
-      } else {
-        overlay.style.clipPath = `path('${trace(boxes, blobs, smooth) || 'M0,0Z'}')`;
-      }
-      overlay.style.visibility = 'visible';
+      const glReady =
+        !!pipeline &&
+        !!gl &&
+        !contextLost &&
+        !gl.isContextLost() &&
+        canvas.width > 1 &&
+        canvas.height > 1;
 
-      if (!pipeline || !gl) {
+      if (!glReady) {
+        // WebGL 上下文被回收或不可用时，立刻无缝降级到 CSS 黑色药丸，确保绝不出现“只有白字没有黑底”
+        syncFallbackMode(true);
         const box = shape(target, 1);
         if (box) {
           fallback.style.transform = `translate(${box.x.toFixed(2)}px, ${box.y.toFixed(2)}px)`;
           fallback.style.width = `${box.w}px`;
           fallback.style.height = `${box.h}px`;
+          fallback.style.opacity = '1';
+          overlay.style.clipPath = `path('${pillPath(box.x, box.y, box.w, box.h)}')`;
+          overlay.style.visibility = 'visible';
+        } else {
+          fallback.style.opacity = '0';
+          overlay.style.clipPath = 'inset(100%)';
+          overlay.style.visibility = 'hidden';
         }
-        fallback.style.opacity = box ? '1' : '0';
         return;
+      }
+
+      syncFallbackMode(false);
+      const settledPill = boxes.length === 1 && !blobs.length;
+      if (settledPill) {
+        const box = boxes[0];
+        overlay.style.clipPath = `path('${pillPath(box.cx - box.hw, box.cy - box.hh, box.hw * 2, box.hh * 2)}')`;
+        overlay.style.visibility = 'visible';
+      } else if (boxes.length > 0 || blobs.length > 0) {
+        overlay.style.clipPath = `path('${trace(boxes, blobs, smooth) || 'M0,0Z'}')`;
+        overlay.style.visibility = 'visible';
+      } else {
+        overlay.style.clipPath = 'inset(100%)';
+        overlay.style.visibility = 'hidden';
       }
 
       let slot = 0;
@@ -937,9 +979,9 @@ export function GooeyNav({
         }
         if (
           index !== target &&
-          state.mass <= 0.002 &&
-          state.outgoing <= 0.002 &&
-          Math.abs(state.scale) < 0.004
+          state.mass <= 0.01 &&
+          state.outgoing <= 0.01 &&
+          Math.abs(state.scale) < 0.015
         ) {
           pills.delete(index);
         }
@@ -978,10 +1020,17 @@ export function GooeyNav({
       if (!resting || hovering) {
         raf = requestAnimationFrame(frame);
       } else {
+        // 静止收尾时强制清理除当前 target 外的一切残余 pill，杜绝导航栏黑点残留
+        for (const key of [...pills.keys()]) {
+          if (key !== target) {
+            pills.delete(key);
+          }
+        }
         if (host) {
           host.mass = 1;
           host.scale = 1;
           host.velocity = 0;
+          host.outgoing = 0;
         }
         hover.alpha = hoverGoal;
         render();
@@ -1077,6 +1126,30 @@ export function GooeyNav({
     resizeObserver.observe(stage);
     resizeObserver.observe(list);
 
+    const onContextLost = (event: Event) => {
+      event.preventDefault();
+      contextLost = true;
+      pipeline = null;
+      syncFallbackMode(true);
+      render();
+    };
+
+    const onContextRestored = () => {
+      if (disposed || !gl) return;
+      pipeline = buildPipeline(gl);
+      contextLost = !pipeline || gl.isContextLost();
+      syncFallbackMode(contextLost);
+      measure();
+      if (!drops.length) {
+        settle(target < 0 ? indexRef.current : target);
+      } else {
+        render();
+      }
+    };
+
+    canvas.addEventListener('webglcontextlost', onContextLost);
+    canvas.addEventListener('webglcontextrestored', onContextRestored);
+
     list.addEventListener('pointerover', onOver);
     list.addEventListener('pointerleave', onLeave);
 
@@ -1104,6 +1177,8 @@ export function GooeyNav({
       disposed = true;
       cancelAnimationFrame(raf);
       resizeObserver.disconnect();
+      canvas.removeEventListener('webglcontextlost', onContextLost);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored);
       list.removeEventListener('pointerover', onOver);
       list.removeEventListener('pointerleave', onLeave);
       if (gl && pipeline) {

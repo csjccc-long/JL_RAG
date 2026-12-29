@@ -1,57 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-
-import { Routes } from '@/routes';
+import { disposeWebGLRenderer } from '@/utils/three-dispose';
+import {
+  notifyHomePetalActive,
+  registerHomePetalListener,
+  requestHomePetalTransition,
+  useHomeAwareNavigate,
+} from './transition-bridges';
 
 import './home-petal-transition.css';
 
-/* Event-based coordinator so any navigation entry point on the Home page
-   can trigger the aerodynamic soft-body petal transition without unmounting
-   the WebGL stage across route changes. */
-
-type TransitionRequest = {
-  targetPath: string;
-  commit: () => void;
-};
-
-type TransitionListener = (req: TransitionRequest) => boolean;
-
-let activeListener: TransitionListener | null = null;
-
-export function requestHomePetalTransition(req: TransitionRequest): boolean {
-  if (!activeListener) return false;
-  return activeListener(req);
-}
-
-export function useHomeAwareNavigate() {
-  const navigate = useNavigate();
-  const { pathname } = useLocation();
-
-  return useCallback(
-    (targetPath: string) => {
-      if (!targetPath || targetPath === pathname) return;
-      const isLeavingHome =
-        (pathname === Routes.Root || pathname === Routes.Home) &&
-        targetPath !== Routes.Root &&
-        targetPath !== Routes.Home;
-
-      const reduced =
-        typeof window !== 'undefined' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-      if (isLeavingHome && !reduced) {
-        const started = requestHomePetalTransition({
-          targetPath,
-          commit: () => navigate(targetPath),
-        });
-        if (started) return;
-      }
-      navigate(targetPath);
-    },
-    [navigate, pathname],
-  );
-}
+export { requestHomePetalTransition, useHomeAwareNavigate };
 
 const smoothstep = (e0: number, e1: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
@@ -396,14 +355,19 @@ export function HomePetalTransition() {
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return undefined;
+    if (!canvas || typeof WebGLRenderingContext === 'undefined') return undefined;
 
-    const renderer = new THREE.WebGLRenderer({
-      canvas,
-      alpha: true,
-      antialias: true,
-      powerPreference: 'high-performance',
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        canvas,
+        alpha: true,
+        antialias: true,
+        powerPreference: 'high-performance',
+      });
+    } catch {
+      return undefined;
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setClearAlpha(0);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -695,25 +659,27 @@ export function HomePetalTransition() {
         map.dispose();
         bumpMap.dispose();
         envTex.dispose();
-        renderer.dispose();
+        disposeWebGLRenderer(renderer);
       },
     };
 
     window.addEventListener('resize', resize);
 
     let rafId = 0;
-    activeListener = (req) => {
+    const listener = (req: { targetPath: string; commit: () => void }) => {
       if (runningRef.current) {
         req.commit();
         return true;
       }
       runningRef.current = true;
       setActive(true);
+      notifyHomePetalActive(true);
 
       const eng = engineRef.current;
       if (!eng) {
         runningRef.current = false;
         setActive(false);
+        notifyHomePetalActive(false);
         req.commit();
         return true;
       }
@@ -740,6 +706,7 @@ export function HomePetalTransition() {
           }
           runningRef.current = false;
           setActive(false);
+          notifyHomePetalActive(false);
           if (scrimRef.current) scrimRef.current.style.opacity = '0';
         }
       };
@@ -748,23 +715,27 @@ export function HomePetalTransition() {
       rafId = window.requestAnimationFrame(tick);
       return true;
     };
+    registerHomePetalListener(listener);
 
     if (import.meta.env.DEV) {
       (window as unknown as Record<string, unknown>).__homePetalTransition = {
         previewAt: (sec: number) => {
           setActive(true);
+          notifyHomePetalActive(true);
           engineRef.current?.resize();
           engineRef.current?.applyAt(sec);
         },
         hide: () => {
           setActive(false);
+          notifyHomePetalActive(false);
           if (scrimRef.current) scrimRef.current.style.opacity = '0';
         },
       };
     }
 
     return () => {
-      activeListener = null;
+      registerHomePetalListener(null);
+      notifyHomePetalActive(false);
       runningRef.current = false;
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);

@@ -39,49 +39,6 @@ const DARK_THEME_HUES = [
 const HATCH_STEPS = [5.2, 5.6, 5.4, 6.0, 6.4];
 const MONO = [100, 76, 56, 38, 24];
 
-const DEMO_DONUT_CATS = (hues: string[], isZh: boolean): DonutCat[] => [
-  {
-    id: 'demo-1',
-    name: isZh ? '产品手册库' : 'Product Docs',
-    amount: 144000,
-    hue: hues[0],
-    hatchStep: HATCH_STEPS[0],
-    isHatched: false,
-  },
-  {
-    id: 'demo-2',
-    name: isZh ? '研发架构库' : 'Engineering',
-    amount: 93000,
-    hue: hues[1],
-    hatchStep: HATCH_STEPS[1],
-    isHatched: false,
-  },
-  {
-    id: 'demo-3',
-    name: isZh ? '法务合规库' : 'Compliance',
-    amount: 61000,
-    hue: hues[2],
-    hatchStep: HATCH_STEPS[2],
-    isHatched: false,
-  },
-  {
-    id: 'demo-4',
-    name: isZh ? '客户案例库' : 'Case Studies',
-    amount: 32000,
-    hue: hues[3],
-    hatchStep: HATCH_STEPS[3],
-    isHatched: false,
-  },
-  {
-    id: 'demo-5',
-    name: isZh ? '其他知识库' : 'Others',
-    amount: 29000,
-    hue: hues[4],
-    hatchStep: HATCH_STEPS[4],
-    isHatched: true,
-  },
-];
-
 const PLOT = 310;
 const VIEWS = ['3D', 'Flat'] as const;
 type View = (typeof VIEWS)[number];
@@ -352,52 +309,44 @@ export function TokenDonutCard({
 
   const hues = isDark ? DARK_THEME_HUES : LIGHT_THEME_HUES;
 
-  const { cats, isDemo } = useMemo<{ cats: DonutCat[]; isDemo: boolean }>(() => {
+  const cats = useMemo<DonutCat[]>(() => {
     const tokenSlices = getTokenSlices(knowledgeBases, 4);
     if (tokenSlices.length > 0) {
-      return {
-        isDemo: false,
-        cats: tokenSlices.map((s, idx) => ({
-          id: s.id,
-          name:
-            s.id === 'rest'
-              ? t('setting.dashboard.tokenMeter.rest')
-              : s.name,
-          amount: s.tokens,
-          hue: hues[idx % hues.length],
-          hatchStep: HATCH_STEPS[idx % HATCH_STEPS.length],
-          // 仅最后一块（通常为“其他知识库”）采用全 3D 几何排线建模，其余保持实色立体块
-          isHatched: idx === tokenSlices.length - 1,
-        })),
-      };
+      return tokenSlices.map((s, idx) => ({
+        id: s.id,
+        name:
+          s.id === 'rest'
+            ? t('setting.dashboard.tokenMeter.rest')
+            : s.name,
+        amount: s.tokens,
+        hue: hues[idx % hues.length],
+        hatchStep: HATCH_STEPS[idx % HATCH_STEPS.length],
+        // 仅最后一块（通常为“其他知识库”）采用全 3D 几何排线建模，其余保持实色立体块
+        isHatched: idx === tokenSlices.length - 1,
+      }));
     }
 
     const docSlices = knowledgeBases
+      .filter((kb) => (kb.document_count || 0) > 0)
       .map((kb) => ({
         id: kb.id,
         name: kb.name,
-        amount: Math.max(1, kb.document_count || 0),
+        amount: kb.document_count || 0,
       }))
       .sort((a, b) => b.amount - a.amount)
       .slice(0, MAX_SLICES);
 
     if (docSlices.length > 0) {
-      return {
-        isDemo: false,
-        cats: docSlices.map((s, idx) => ({
-          ...s,
-          hue: hues[idx % hues.length],
-          hatchStep: HATCH_STEPS[idx % HATCH_STEPS.length],
-          isHatched: idx === docSlices.length - 1,
-        })),
-      };
+      return docSlices.map((s, idx) => ({
+        ...s,
+        hue: hues[idx % hues.length],
+        hatchStep: HATCH_STEPS[idx % HATCH_STEPS.length],
+        isHatched: idx === docSlices.length - 1,
+      }));
     }
 
-    return {
-      isDemo: true,
-      cats: DEMO_DONUT_CATS(hues, isZh),
-    };
-  }, [knowledgeBases, hues, isZh, t]);
+    return [];
+  }, [knowledgeBases, hues, t]);
 
   const total = useMemo(
     () => cats.reduce((s, c) => s + c.amount, 0),
@@ -687,10 +636,10 @@ export function TokenDonutCard({
               {t('setting.dashboard.tokenMeter.title')}
             </h3>
             <span className="bdg-sub">
-              {isDemo
+              {cats.length === 0
                 ? isZh
-                  ? '演示预览 · 连接后端后自动同步'
-                  : 'Preview · Syncs when connected'
+                  ? '暂无知识库算力数据'
+                  : 'No knowledge base data yet'
                 : isZh
                   ? '知识库算力占比分布'
                   : 'Distribution by knowledge base'}

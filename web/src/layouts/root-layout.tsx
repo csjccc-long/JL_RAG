@@ -1,24 +1,54 @@
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router';
 import { cn } from '@/lib/utils';
 import { Routes } from '@/routes';
 import { AgentWaterTransition } from './components/agent-water-transition';
-import { DatasetBeeTransition } from './components/dataset-bee-transition';
 import { Header } from './components/header';
-import { HomePetalTransition } from './components/home-petal-transition';
-import { MemoryHelixTransition } from './components/memory-helix-transition';
 import { SearchGhostTransition } from './components/search-ghost-transition';
 import { SearchPaperBurnTransition } from './components/search-paper-burn-transition';
+import {
+  subscribeDatasetBeeActive,
+  subscribeHomePetalActive,
+  subscribeMemoryHelixActive,
+} from './components/transition-bridges';
 import './root-layout.css';
+
+// 按路由懒加载重型 Three.js 全屏过场：避免全站首屏强制加载 785KB three.js 与常驻 3 个全屏 WebGL 上下文
+const LazyHomePetalTransition = lazy(() =>
+  import('./components/home-petal-transition').then((m) => ({
+    default: m.HomePetalTransition,
+  })),
+);
+const LazyDatasetBeeTransition = lazy(() =>
+  import('./components/dataset-bee-transition').then((m) => ({
+    default: m.DatasetBeeTransition,
+  })),
+);
+const LazyMemoryHelixTransition = lazy(() =>
+  import('./components/memory-helix-transition').then((m) => ({
+    default: m.MemoryHelixTransition,
+  })),
+);
 
 export function RootLayoutContainer({ children }: React.PropsWithChildren) {
   const { pathname } = useLocation();
-  // Full-bleed canvases (home poster, knowledge studio hall) extend to the
-  // very top edge behind a floating header; datasets adds a progressive blur +
-  // atmospheric veil so the transition stays soft in both light and dark modes.
-  const isHome = pathname === Routes.Root;
+  const isHome = pathname === Routes.Root || pathname === Routes.Home;
   const isDatasets = pathname === Routes.Datasets;
-  const isFloatingHeader = isHome || isDatasets;
+  const isMemories = pathname === Routes.Memories;
+  const isFloatingHeader = pathname === Routes.Root || isDatasets;
   const headerVeilVariant = isDatasets ? 'datasets' : undefined;
+
+  const [petalPlaying, setPetalPlaying] = useState(false);
+  const [beePlaying, setBeePlaying] = useState(false);
+  const [helixPlaying, setHelixPlaying] = useState(false);
+
+  useEffect(() => subscribeHomePetalActive(setPetalPlaying), []);
+  useEffect(() => subscribeDatasetBeeActive(setBeePlaying), []);
+  useEffect(() => subscribeMemoryHelixActive(setHelixPlaying), []);
+
+  const mountHomePetal = isHome || petalPlaying;
+  const mountDatasetBee = isDatasets || beePlaying;
+  const mountMemoryHelix = isMemories || helixPlaying;
 
   return (
     <div
@@ -42,10 +72,12 @@ export function RootLayoutContainer({ children }: React.PropsWithChildren) {
       />
 
       <main className="size-full min-w-0 overflow-hidden">{children}</main>
-      <HomePetalTransition />
-      <DatasetBeeTransition />
+      <Suspense fallback={null}>
+        {mountHomePetal && <LazyHomePetalTransition />}
+        {mountDatasetBee && <LazyDatasetBeeTransition />}
+        {mountMemoryHelix && <LazyMemoryHelixTransition />}
+      </Suspense>
       <AgentWaterTransition />
-      <MemoryHelixTransition />
       <SearchGhostTransition />
       <SearchPaperBurnTransition />
     </div>

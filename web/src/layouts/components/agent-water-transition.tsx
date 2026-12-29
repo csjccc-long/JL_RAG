@@ -1,3 +1,4 @@
+import { releaseRawWebGLContext } from '@/utils/three-dispose';
 import { useEffect, useRef, useState } from 'react';
 
 import './agent-water-transition.css';
@@ -410,6 +411,7 @@ export function AgentWaterTransition() {
       window.removeEventListener('resize', resize);
       gl.deleteVertexArray(vao);
       gl.deleteProgram(program);
+      releaseRawWebGLContext(gl);
     };
   }, [active]);
 

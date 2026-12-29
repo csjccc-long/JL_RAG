@@ -26,14 +26,17 @@ import { useTranslate } from '@/hooks/common-hooks';
 import { useGoToPreviousPageOnEmpty } from '@/hooks/logic-hooks';
 import { useNavigatePage } from '@/hooks/logic-hooks/navigate-hooks';
 import { requestSearchPaperBurnTransition } from '@/layouts/components/search-paper-burn-transition';
+import { cn } from '@/lib/utils';
 import { buildOwnersFilter } from '@/utils/list-filter-util';
 import { pick } from 'lodash';
-import { Plus } from 'lucide-react';
-import { useCallback, useEffect } from 'react';
+import { Plus, Sparkles } from 'lucide-react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useFetchSearchList, useRenameSearch } from './hooks';
 import { SearchCard } from './search-card';
-import SearchEntrance from './search-entrance';
+import './search-entrance.css';
+
+const SearchPokerIntro = lazy(() => import('./search-poker-intro'));
 
 export default function SearchList() {
   // const { data } = useFetchFlowList();
@@ -106,35 +109,73 @@ export default function SearchList() {
     }
   }, [isCreate, openCreateModalFun, searchUrl, setSearchUrl]);
 
-  return (
-    <div className="search-frame-viewport relative size-full min-w-0">
-      {/* 定义大容器的 SVG 裁切轮廓：上边沿呈圆角键帽顶盖起伏形状，精准补充最上面一排被裁剪键帽的顶部轮廓 */}
-      <svg
-        width="0"
-        height="0"
-        aria-hidden="true"
-        className="absolute pointer-events-none"
-      >
-        <defs>
-          <clipPath id="search-keycap-frame-clip" clipPathUnits="objectBoundingBox">
-            <path
-              id="search-keycap-frame-clip-path"
-              d="M 0,0.030 Q 0,0.006 0.024,0.006 L 0.976,0.006 Q 1,0.006 1,0.030 L 1,0.976 Q 1,1 0.976,1 L 0.024,1 Q 0,1 0,0.976 Z"
-            />
-          </clipPath>
-        </defs>
-      </svg>
+  const [introPhase, setIntroPhase] = useState<'intro' | 'landing' | 'done'>(
+    () => {
+      if (typeof window === 'undefined') return 'done';
+      return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        ? 'done'
+        : 'intro';
+    },
+  );
+  const [landedIds, setLandedIds] = useState<Set<string>>(() => new Set());
+  const [introReplayKey, setIntroReplayKey] = useState(0);
 
-      {/* 大容器：将整片幽灵键帽背景与所有搜索内容一起稳稳框在内部；点击进入具体搜索时平滑收缩成矩形键盘容器 */}
+  const handleCardLanded = useCallback((searchId: string) => {
+    setLandedIds((prev) => {
+      if (prev.has(searchId)) return prev;
+      const next = new Set(prev);
+      next.add(searchId);
+      return next;
+    });
+  }, []);
+
+  const handleLandingStart = useCallback(() => {
+    setIntroPhase((prev) => (prev === 'done' ? 'done' : 'landing'));
+  }, []);
+
+  const handleIntroComplete = useCallback(() => {
+    setIntroPhase('done');
+  }, []);
+
+  const handleReplayIntro = useCallback(() => {
+    setLandedIds(new Set());
+    setIntroPhase('intro');
+    setIntroReplayKey((k) => k + 1);
+  }, []);
+
+  const searchApps = list?.data?.search_apps ?? [];
+  const searchIds = useMemo(() => searchApps.map((x) => x.id), [searchApps]);
+  const showIntro = introPhase !== 'done' && !isLoading && !searchString;
+
+  return (
+    <div
+      className={cn(
+        'search-frame-viewport relative size-full min-w-0',
+        showIntro
+          ? `search-page-stage--${introPhase}`
+          : 'search-page-stage--done',
+      )}
+    >
+      {showIntro && (
+        <Suspense fallback={null}>
+          <SearchPokerIntro
+            key={introReplayKey}
+            searchIds={searchIds}
+            onCardLanded={handleCardLanded}
+            onLandingStart={handleLandingStart}
+            onComplete={handleIntroComplete}
+          />
+        </Suspense>
+      )}
+
       <div className="search-frame-shell relative size-full min-w-0">
         <div className="search-frame-inner relative size-full min-w-0 flex flex-col">
-          <SearchEntrance />
-          {list?.data?.search_apps?.length || searchString ? (
+          {searchApps.length || searchString ? (
             <article
               className="relative z-20 size-full min-w-0 flex flex-col"
               data-testid="search-list"
             >
-              <header className="relative z-20 mb-4 min-w-0 px-6 pt-10">
+              <header className="search-page-header relative z-20 mb-4 min-w-0 px-6 pt-10">
                 <ListFilterBar
                   icon="searches"
                   title={t('searchApps')}
@@ -144,35 +185,59 @@ export default function SearchList() {
                   onChange={handleFilterSubmit}
                   filters={owners}
                 >
-                  <Button
-                    data-testid="create-search"
-                    onClick={() => openCreateModalFun()}
-                  >
-                    <Plus className="size-[1em]" />
-                    {t('createSearch')}
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={handleReplayIntro}
+                      title="重播入场动画"
+                      aria-label="重播入场动画"
+                      data-testid="replay-search-intro"
+                    >
+                      <Sparkles className="size-4" />
+                    </Button>
+                    <Button
+                      data-testid="create-search"
+                      onClick={() => openCreateModalFun()}
+                    >
+                      <Plus className="size-[1em]" />
+                      {t('createSearch')}
+                    </Button>
+                  </div>
                 </ListFilterBar>
               </header>
 
-              {list?.data?.search_apps?.length ? (
+              {searchApps.length ? (
                 <>
                   <CardContainer className="relative z-20 flex-1 overflow-auto px-6">
-                    {list?.data.search_apps.map((x) => {
+                    {searchApps.map((x) => {
+                      const isRevealed = !showIntro || landedIds.has(x.id);
                       return (
-                        <MosaicReveal key={x.id}>
-                          <SearchCard
-                            data={x}
-                            onEnterSearch={handleEnterSearch}
-                            showSearchRenameModal={() => {
-                              showSearchRenameModal(x);
-                            }}
-                          />
-                        </MosaicReveal>
+                        <div
+                          key={x.id}
+                          data-search-card-id={x.id}
+                          className={cn(
+                            'search-card-slot',
+                            isRevealed
+                              ? 'search-card-slot--revealed'
+                              : 'search-card-slot--hidden',
+                          )}
+                        >
+                          <MosaicReveal>
+                            <SearchCard
+                              data={x}
+                              onEnterSearch={handleEnterSearch}
+                              showSearchRenameModal={() => {
+                                showSearchRenameModal(x);
+                              }}
+                            />
+                          </MosaicReveal>
+                        </div>
                       );
                     })}
                   </CardContainer>
 
-                  <footer className="relative z-20 mt-4 px-6 pb-5">
+                  <footer className="search-page-footer relative z-20 mt-4 px-6 pb-5">
                     <RAGFlowPagination
                       {...pick(pagination, 'current', 'pageSize')}
                       total={list?.data.total}
@@ -198,6 +263,17 @@ export default function SearchList() {
               className="relative z-20 size-full flex items-center justify-center"
               data-testid="search-list"
             >
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={handleReplayIntro}
+                title="重播入场动画"
+                aria-label="重播入场动画"
+                data-testid="replay-search-intro"
+                className="search-page-header absolute right-6 top-6 z-30"
+              >
+                <Sparkles className="size-4" />
+              </Button>
               <EmptyAppCard
                 showIcon
                 size="large"
@@ -209,19 +285,6 @@ export default function SearchList() {
             </article>
           )}
         </div>
-
-        {/* 与裁切轮廓 100% 重合的精致外框描边，突出「上边沿补全最顶排键帽形状」的画框边界感 */}
-        <svg
-          className="search-frame-outline"
-          viewBox="0 0 1000 1000"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          <path
-            id="search-frame-outline-path"
-            d="M 0,30 Q 0,6 24,6 L 976,6 Q 1000,6 1000,30 L 1000,976 Q 1000,1000 976,1000 L 24,1000 Q 0,1000 0,976 Z"
-          />
-        </svg>
       </div>
       {openCreateModal && (
         <RenameDialog

@@ -1,6 +1,7 @@
 import { cn } from '@/lib/utils';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { disposeWebGLRenderer } from '@/utils/three-dispose';
 import {
   HELIX_CAM_FOV,
   HELIX_CAM_Y,
@@ -179,24 +180,37 @@ export function MemoryHelixBackground({ className }: MemoryHelixBackgroundProps)
 
       renderer.render(scene, camera);
 
-      if (!reducedMotion) {
+      if (!reducedMotion && !document.hidden) {
         rafId = requestAnimationFrame(renderFrame);
+      } else {
+        rafId = 0;
       }
     };
 
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (!reducedMotion && !rafId) {
+        lastNow = performance.now();
+        rafId = requestAnimationFrame(renderFrame);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
     renderFrame(performance.now());
-    if (!reducedMotion) {
-      rafId = requestAnimationFrame(renderFrame);
-    }
 
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       ro.disconnect();
       mo.disconnect();
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerleave', onPointerLeave);
       rig.dispose();
-      renderer.dispose();
+      disposeWebGLRenderer(renderer);
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }

@@ -56,7 +56,7 @@ export default function SearchPage() {
       <div className="search-detail-shell relative z-20 flex w-full max-w-[1480px] min-w-0 overflow-hidden rounded-[24px]">
         <div className="relative flex-1 min-w-0 overflow-y-auto">
           {!isSearching && (
-            <div className="animate-fade-in-down h-full">
+            <div className="h-full">
               <SearchHome
                 setIsSearching={setIsSearching}
                 isSearching={isSearching}

@@ -5,13 +5,12 @@ import {
   EdgeProps,
   getBezierPath,
 } from '@xyflow/react';
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import useGraphStore from '../../store';
 
 import { useFetchAgent } from '@/hooks/use-agent-request';
 import { cn } from '@/lib/utils';
-import { isEmpty } from 'lodash';
-import { useMemo } from 'react';
+import { X } from 'lucide-react';
 import { NodeHandleId, Operator } from '../../constant';
 
 function InnerButtonEdge({
@@ -41,23 +40,12 @@ function InnerButtonEdge({
     targetX,
     targetY,
     targetPosition,
+    curvature: 0.34,
   });
-  const selectedStyle = useMemo(() => {
-    return selected
-      ? { strokeWidth: 1, stroke: 'rgb(var(--accent-primary))' }
-      : {};
-  }, [selected]);
 
   const isTargetPlaceholder = useMemo(() => {
     return getOperatorTypeFromId(target) === Operator.Placeholder;
   }, [getOperatorTypeFromId, target]);
-
-  const placeholderHighlightStyle = useMemo(() => {
-    const isHighlighted = isTargetPlaceholder;
-    return isHighlighted
-      ? { strokeWidth: 2, stroke: 'rgb(var(--accent-primary))' }
-      : {};
-  }, [isTargetPlaceholder]);
 
   const onEdgeClick = () => {
     deleteEdgeById(id);
@@ -73,43 +61,78 @@ function InnerButtonEdge({
       let index = idx - 1;
       while (index >= 0) {
         if (path[index] === source) {
-          return { strokeWidth: 1, stroke: 'rgb(var(--accent-primary))' };
+          return true;
         }
         index--;
       }
-      return {};
+      return false;
     }
-    return {};
+    return false;
   }, [flowDetail?.dsl?.path, source, target]);
+
+  const isHovered = Boolean(data?.isHovered);
+  const isEmphasized = Boolean(
+    selected || isHovered || showHighlight || isTargetPlaceholder,
+  );
 
   const visible = useMemo(() => {
     return (
-      data?.isHovered &&
+      isHovered &&
       sourceHandleId !== NodeHandleId.Tool &&
-      sourceHandleId !== NodeHandleId.AgentBottom && // The connection between the agent node and the tool node does not need to display the delete button
+      sourceHandleId !== NodeHandleId.AgentBottom &&
       !target.startsWith(Operator.Tool) &&
       !isTargetPlaceholder
     );
-  }, [data?.isHovered, isTargetPlaceholder, sourceHandleId, target]);
+  }, [isHovered, isTargetPlaceholder, sourceHandleId, target]);
 
-  const activeMarkerEnd =
-    selected || !isEmpty(showHighlight) || isTargetPlaceholder
-      ? 'url(#selected-marker)'
-      : markerEnd;
+  const activeMarkerEnd = isEmphasized
+    ? 'url(#selected-marker)'
+    : markerEnd || 'url(#logo)';
+
+  const baseStroke = isEmphasized
+    ? 'rgb(var(--accent-primary))'
+    : 'var(--agent-edge-stroke, rgba(148, 163, 184, 0.72))';
 
   return (
     <>
+      {/* 柔和光晕底线：激活、悬停或执行路径经过时呈现克制的青蓝外发光 */}
+      {isEmphasized && (
+        <path
+          d={edgePath}
+          fill="none"
+          stroke="rgb(var(--accent-primary))"
+          strokeWidth={7}
+          strokeOpacity={0.16}
+          strokeLinecap="round"
+          className="pointer-events-none"
+        />
+      )}
+
+      {/* 主平滑贝塞尔连线 */}
       <BaseEdge
         path={edgePath}
         markerEnd={activeMarkerEnd}
         style={{
           ...style,
-          ...selectedStyle,
-          ...showHighlight,
-          ...placeholderHighlightStyle,
+          stroke: baseStroke,
+          strokeWidth: isEmphasized ? 2.1 : 1.6,
+          strokeLinecap: 'round',
+          transition: 'stroke 160ms ease, stroke-width 160ms ease',
         }}
-        className={cn('text-text-disabled')}
       />
+
+      {/* 动态流光粒子虚线层：直观指示工作流数据流向 */}
+      {isEmphasized && (
+        <path
+          d={edgePath}
+          fill="none"
+          stroke="#ffffff"
+          strokeOpacity={0.62}
+          strokeWidth={1.5}
+          strokeLinecap="round"
+          className="agent-edge-flow pointer-events-none"
+        />
+      )}
 
       <EdgeLabelRenderer>
         <div
@@ -117,23 +140,25 @@ function InnerButtonEdge({
             position: 'absolute',
             transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
             fontSize: 12,
-            // everything inside EdgeLabelRenderer has no pointer events by default
-            // if you have an interactive element, set pointer-events: all
             pointerEvents: 'all',
-            zIndex: 1001, // https://github.com/xyflow/xyflow/discussions/3498
+            zIndex: 1001,
           }}
           className="nodrag nopan"
         >
           <button
             className={cn(
-              'size-3.5 border border-state-error text-state-error rounded-full leading-none bg-bg-canvas outline outline-bg-canvas',
+              'inline-flex items-center justify-center size-5 rounded-full',
+              'border border-rose-500/45 bg-white text-rose-500 shadow-sm',
+              'dark:bg-[#141821] dark:text-rose-400 dark:border-rose-400/45',
+              'hover:bg-rose-500 hover:text-white hover:scale-110 transition-all duration-150',
               'invisible',
               { visible },
             )}
             type="button"
+            aria-label="删除连线"
             onClick={onEdgeClick}
           >
-            ×
+            <X className="size-3 stroke-[2.4]" />
           </button>
         </div>
       </EdgeLabelRenderer>

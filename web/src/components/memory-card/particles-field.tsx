@@ -22,6 +22,9 @@ type Dot = {
 
 type Point = { x: number; y: number };
 
+// 按画布尺寸缓存大脑点阵采样结果，避免列表内多张 MemoryCard 重复执行数万次路径命中测试
+const BRAIN_SAMPLE_CACHE = new Map<string, Point[]>();
+
 type Seat = Point & { layer: 0 | 1 | 2 };
 
 /** The frame the dots gather into on hover: inputs, hidden, outputs. */
@@ -109,6 +112,9 @@ export const ParticleField = ({ className }: { className?: string }) => {
     };
 
     const collect = (): Point[] => {
+      const cacheKey = `${Math.round(width)}x${Math.round(height)}`;
+      const cached = BRAIN_SAMPLE_CACHE.get(cacheKey);
+      if (cached) return cached;
       const { path, size } = logoPath();
       if (!probe) return [];
       const stroke = (BRAIN_LOGO_STROKE * size * 0.78) / 24;
@@ -126,6 +132,8 @@ export const ParticleField = ({ className }: { className?: string }) => {
         }
         row += 1;
       }
+      if (BRAIN_SAMPLE_CACHE.size > 16) BRAIN_SAMPLE_CACHE.clear();
+      BRAIN_SAMPLE_CACHE.set(cacheKey, points);
       return points;
     };
 

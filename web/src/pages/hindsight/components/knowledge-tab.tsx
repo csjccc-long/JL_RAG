@@ -127,55 +127,57 @@ const KnowledgeTab = ({ bank }: KnowledgeTabProps) => {
           <CardDescription>{t('hindsight.mentalModelsHint')}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Input
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder={t('hindsight.modelNamePlaceholder')}
-            />
-            <Input
-              value={sourceQuery}
-              onChange={(event) => setSourceQuery(event.target.value)}
-              placeholder={t('hindsight.modelQueryPlaceholder')}
-              className="sm:col-span-2"
-            />
-          </div>
-          <div>
-            <Button
-              variant="outline"
-              onClick={handleCreateModel}
-              disabled={
-                createModel.isPending || !name.trim() || !sourceQuery.trim()
-              }
-            >
-              {t('hindsight.createModel')}
-            </Button>
+          <div className="se-form-box">
+            <div className="grid gap-3 sm:grid-cols-[1fr_1.6fr]">
+              <Input
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder={t('hindsight.modelNamePlaceholder')}
+              />
+              <Input
+                value={sourceQuery}
+                onChange={(event) => setSourceQuery(event.target.value)}
+                placeholder={t('hindsight.modelQueryPlaceholder')}
+              />
+            </div>
+            <div className="flex justify-end">
+              <Button
+                variant="outline"
+                onClick={handleCreateModel}
+                disabled={
+                  createModel.isPending || !name.trim() || !sourceQuery.trim()
+                }
+              >
+                {t('hindsight.createModel')}
+              </Button>
+            </div>
           </div>
 
           {modelsLoading ? (
             <Spin />
           ) : models?.length ? (
-            <div className="grid gap-2">
+            <div className="grid gap-2.5">
               {models.map((model) => (
                 <div
                   key={model.id}
-                  className="flex flex-wrap items-start justify-between gap-3 rounded-md bg-bg-base p-3"
+                  className="se-item-card grid gap-2.5"
                 >
-                  <div className="min-w-0">
-                    <p className="text-sm text-text-primary">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <p className="min-w-0 text-sm font-semibold text-text-primary">
                       {model.name || model.id}
                     </p>
-                    <p className="mt-1 text-xs text-text-secondary">
-                      {model.source_query || '-'}
-                    </p>
-                    <p className="mt-1 text-xs text-text-secondary">
+                    <span className="shrink-0 font-mono text-[11px] text-text-secondary">
                       {formatTime(model.updated_at)}
-                    </p>
+                    </span>
                   </div>
-                  <div className="flex flex-wrap gap-1">
+                  <p className="rounded-lg bg-bg-base/70 px-2.5 py-2 font-mono text-xs leading-relaxed text-text-secondary">
+                    {model.source_query || '-'}
+                  </p>
+                  <div className="flex flex-wrap justify-end gap-1.5 border-t border-border-default/50 pt-2">
                     <Button
                       variant="ghost"
                       size="sm"
+                      className="h-7 px-2.5 text-xs"
                       onClick={() => refreshModel.mutate(model.id)}
                       disabled={refreshModel.isPending}
                     >
@@ -184,6 +186,7 @@ const KnowledgeTab = ({ bank }: KnowledgeTabProps) => {
                     <Button
                       variant="ghost"
                       size="sm"
+                      className="h-7 px-2.5 text-xs"
                       onClick={() => clearModel.mutate(model.id)}
                       disabled={clearModel.isPending}
                     >
@@ -192,6 +195,7 @@ const KnowledgeTab = ({ bank }: KnowledgeTabProps) => {
                     <Button
                       variant="ghost"
                       size="sm"
+                      className="h-7 px-2.5 text-xs text-state-error hover:text-state-error"
                       onClick={() => removeModel.mutate(model.id)}
                       disabled={removeModel.isPending}
                     >
@@ -202,7 +206,7 @@ const KnowledgeTab = ({ bank }: KnowledgeTabProps) => {
               ))}
             </div>
           ) : (
-            <p className="text-sm text-text-secondary">{t('hindsight.empty')}</p>
+            <div className="se-empty-box">{t('hindsight.empty')}</div>
           )}
         </CardContent>
       </Card>
@@ -216,42 +220,52 @@ const KnowledgeTab = ({ bank }: KnowledgeTabProps) => {
           </CardTitle>
           <CardDescription>{t('hindsight.observationsHint')}</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-3">
+        <CardContent className="grid gap-4">
           {observationsLoading ? (
             <Spin />
           ) : observations?.groups?.length ? (
             observations.groups.map((group) => (
-              <div key={group.scope || 'general'} className="grid gap-2">
-                <p className="text-xs font-medium text-text-secondary">
-                  {group.scope || t('hindsight.observationsGeneral')}
-                </p>
+              <div key={group.scope || 'general'} className="grid gap-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
+                    {group.scope || t('hindsight.observationsGeneral')}
+                  </p>
+                  <span className="rounded-full bg-bg-base px-2 py-0.5 font-mono text-[11px] text-text-secondary">
+                    {(group.observations ?? []).length}
+                  </span>
+                </div>
                 {(group.observations ?? []).map((item) => (
-                  <div key={item.id} className="rounded-md bg-bg-base p-3">
-                    <p className="text-sm text-text-primary">
+                  <div
+                    key={item.id}
+                    className="se-item-card grid gap-2 border-l-2 border-l-indigo-500/75"
+                  >
+                    <p className="text-sm leading-relaxed text-text-primary">
                       {item.text || item.content || '-'}
                     </p>
-                    <p className="mt-1 text-xs text-text-secondary">
-                      {t('hindsight.proofCount', {
-                        count: item.proof_count ?? 0,
-                      })}
-                    </p>
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-full border border-border-default px-2 py-0.5 text-[11px] text-text-secondary">
+                        {t('hindsight.proofCount', {
+                          count: item.proof_count ?? 0,
+                        })}
+                      </span>
+                    </div>
                     {item.evidence?.length ? (
-                      <div className="mt-2 grid gap-1 border-t border-border-default pt-2">
-                        <p className="text-xs font-medium text-text-secondary">
+                      <div className="mt-1 grid gap-1.5 border-t border-border-default/60 pt-2.5">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-text-secondary">
                           {t('hindsight.evidenceTitle')}
                         </p>
                         {item.evidence.map((evidence) => (
                           <div
                             key={evidence.id}
-                            className="flex flex-wrap items-start justify-between gap-2"
+                            className="flex flex-wrap items-start justify-between gap-2 rounded-lg bg-bg-base/70 px-2.5 py-2"
                           >
-                            <p className="min-w-0 flex-1 text-xs text-text-secondary">
+                            <p className="min-w-0 flex-1 text-xs leading-relaxed text-text-secondary">
                               {memoryText(evidence) || '-'}
                             </p>
                             {evidence.document_id ? (
                               <button
                                 type="button"
-                                className="text-xs underline decoration-dotted"
+                                className="shrink-0 rounded-md border border-border-default px-2 py-0.5 text-[11px] text-text-primary transition-colors hover:bg-bg-base"
                                 onClick={() =>
                                   setDocumentId(evidence.document_id || '')
                                 }
@@ -268,7 +282,7 @@ const KnowledgeTab = ({ bank }: KnowledgeTabProps) => {
               </div>
             ))
           ) : (
-            <p className="text-sm text-text-secondary">{t('hindsight.empty')}</p>
+            <div className="se-empty-box">{t('hindsight.empty')}</div>
           )}
         </CardContent>
       </Card>
@@ -280,51 +294,54 @@ const KnowledgeTab = ({ bank }: KnowledgeTabProps) => {
           <CardTitle className="text-base">{t('hindsight.pagesTitle')}</CardTitle>
           <CardDescription>{t('hindsight.pagesHint')}</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-3">
-          <div className="flex gap-2">
-            <Input
-              value={pageQuery}
-              onChange={(event) => setPageQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  handleSearchPages();
-                }
-              }}
-              placeholder={t('hindsight.pagesSearchPlaceholder')}
-            />
-            <Button
-              variant="outline"
-              onClick={handleSearchPages}
-              disabled={searchPages.isPending || !pageQuery.trim()}
-            >
-              {t('hindsight.pagesSearchButton')}
-            </Button>
+        <CardContent className="grid gap-4">
+          <div className="se-form-box">
+            <div className="flex gap-2">
+              <Input
+                value={pageQuery}
+                onChange={(event) => setPageQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    handleSearchPages();
+                  }
+                }}
+                placeholder={t('hindsight.pagesSearchPlaceholder')}
+              />
+              <Button
+                variant="outline"
+                onClick={handleSearchPages}
+                disabled={searchPages.isPending || !pageQuery.trim()}
+              >
+                {t('hindsight.pagesSearchButton')}
+              </Button>
+            </div>
           </div>
 
           {pagesLoading && !pageResults ? (
             <Spin />
           ) : visiblePages.length ? (
-            <div className="grid gap-2">
+            <div className="grid gap-2.5">
               {visiblePages.map((page) => (
                 <div
                   key={page.id}
-                  className="flex items-start justify-between gap-3 rounded-md bg-bg-base p-3"
+                  className="se-item-card flex items-start justify-between gap-3"
                 >
                   <div className="min-w-0">
                     <button
                       type="button"
-                      className="text-left text-sm text-text-primary underline-offset-2 hover:underline"
+                      className="text-left text-sm font-semibold text-text-primary underline-offset-2 hover:underline"
                       onClick={() => setPageDetail(page)}
                     >
                       {page.title || page.id}
                     </button>
-                    <p className="mt-1 truncate text-xs text-text-secondary">
+                    <p className="mt-1 truncate font-mono text-xs text-text-secondary">
                       {page.path || '-'}
                     </p>
                   </div>
                   <Button
                     variant="ghost"
                     size="sm"
+                    className="h-7 shrink-0 px-2.5 text-xs text-state-error hover:text-state-error"
                     onClick={() => removePage.mutate(page.id)}
                     disabled={removePage.isPending}
                   >
@@ -334,7 +351,7 @@ const KnowledgeTab = ({ bank }: KnowledgeTabProps) => {
               ))}
             </div>
           ) : (
-            <p className="text-sm text-text-secondary">{t('hindsight.empty')}</p>
+            <div className="se-empty-box">{t('hindsight.empty')}</div>
           )}
         </CardContent>
       </Card>

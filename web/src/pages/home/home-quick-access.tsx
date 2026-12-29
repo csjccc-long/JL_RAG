@@ -5,7 +5,7 @@ import {
   default as StaggeredMenu,
   type StaggeredMenuItem,
 } from '@/components/staggered-menu/staggered-menu';
-import { useHomeAwareNavigate } from '@/layouts/components/home-petal-transition';
+import { useHomeAwareNavigate } from '@/layouts/components/transition-bridges';
 import { Routes } from '@/routes';
 
 const MenuPresentation: Record<

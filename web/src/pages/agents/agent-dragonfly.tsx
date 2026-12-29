@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { disposeThreeObject, disposeWebGLRenderer } from '@/utils/three-dispose';
 
 import './agent-dragonfly.css';
 import { DragonflyFlightEngine } from './dragonfly-flight-engine';
@@ -592,6 +593,8 @@ export function AgentDragonfly() {
     let shown = reduced;
 
     const tick = () => {
+      rafId = 0;
+      if (disposed || document.hidden) return;
       rafId = window.requestAnimationFrame(tick);
       if (!loaded) return;
 
@@ -623,8 +626,10 @@ export function AgentDragonfly() {
       });
 
       if (!flight.visible) {
-        rig.visible = false;
-        renderer.render(scene, camera);
+        if (rig.visible) {
+          rig.visible = false;
+          renderer.render(scene, camera);
+        }
         return;
       }
 
@@ -674,17 +679,31 @@ export function AgentDragonfly() {
 
       renderer.render(scene, camera);
     };
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (!disposed && !rafId) {
+        clock.getDelta();
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
     rafId = window.requestAnimationFrame(tick);
 
     return () => {
       disposed = true;
       window.cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('resize', resize);
+      disposeThreeObject(scene);
       disposables.forEach((d) => d.dispose());
       envTarget.dispose();
       pmrem.dispose();
-      renderer.dispose();
+      disposeWebGLRenderer(renderer);
       renderer.domElement.remove();
     };
   }, []);

@@ -187,7 +187,8 @@ def es_index(prefix="hindsight"):
 def test_backend_names_fall_back_to_auto():
     assert normalize_backend("Elasticsearch") == BACKEND_ELASTICSEARCH
     assert normalize_backend(" sqlite ") == BACKEND_SQLITE
-    assert normalize_backend("postgres") == BACKEND_AUTO
+    assert normalize_backend("postgres") == "pgvector"
+    assert normalize_backend("unknown_backend") == BACKEND_AUTO
     assert normalize_backend(None) == BACKEND_AUTO
 
 
@@ -495,3 +496,201 @@ def test_vectors_are_deleted_in_bulk_batches():
 
     assert removed == BULK_BATCH + 3
     assert index.count("u1", "proj") == 0
+
+
+# -- PostgreSQL + pgvector backend --------------------------------------
+
+
+class _FakePgCursor:
+    def __init__(self, state):
+        self.state = state
+        self.rowcount = 0
+        self._rows = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def execute(self, sql, params=None):
+        self.state["sql"].append((sql, params))
+        s = " ".join(sql.split())
+        if s.startswith("SELECT 1"):
+            self._rows = [(1,)]
+        elif s.startswith("CREATE EXTENSION") or s.startswith("CREATE TABLE") or s.startswith("CREATE INDEX"):
+            self.state["ddl"].append(s)
+            self._rows = []
+        elif s.startswith("INSERT INTO "):
+            (uid, tid, bid, kind, fact_type, doc_id, tags, ostart, oend, mat, sup, vec_lit) = params
+            vec = [float(x) for x in vec_lit.strip("[]").split(",") if x]
+            self.state["rows"][uid] = {
+                "unit_id": uid,
+                "tenant_id": tid,
+                "bank_id": bid,
+                "kind": kind,
+                "fact_type": fact_type,
+                "document_id": doc_id,
+                "tags": list(tags),
+                "occurred_start": ostart,
+                "occurred_end": oend,
+                "mentioned_at": mat,
+                "superseded_by": sup,
+                "embedding": vec,
+            }
+            self.rowcount = 1
+        elif s.startswith("DELETE FROM "):
+            if "unit_id = ANY" in s:
+                tid, bid, ids = params
+                removed = 0
+                for uid in ids:
+                    row = self.state["rows"].get(uid)
+                    if row and row["tenant_id"] == tid and row["bank_id"] == bid:
+                        del self.state["rows"][uid]
+                        removed += 1
+                self.rowcount = removed
+            else:
+                tid, bid = params
+                keys = [k for k, r in self.state["rows"].items()
+                        if r["tenant_id"] == tid and r["bank_id"] == bid]
+                for k in keys:
+                    del self.state["rows"][k]
+                self.rowcount = len(keys)
+        elif s.startswith("SELECT COUNT(*)"):
+            if len(params) == 2:
+                tid, bid = params
+                n = sum(1 for r in self.state["rows"].values()
+                        if r["tenant_id"] == tid and r["bank_id"] == bid)
+            else:
+                tid = params[0]
+                n = sum(1 for r in self.state["rows"].values() if r["tenant_id"] == tid)
+            self._rows = [(n,)]
+        elif "ORDER BY embedding <=>" in s:
+            qvec = [float(x) for x in params[0].strip("[]").split(",") if x]
+            limit = int(params[-1])
+            tid, bid = params[1], params[2]
+            scored = []
+            for r in self.state["rows"].values():
+                if r["tenant_id"] != tid or r["bank_id"] != bid:
+                    continue
+                scored.append((r["unit_id"], cosine(qvec, r["embedding"])))
+            scored.sort(key=lambda item: -item[1])
+            self._rows = scored[:limit]
+
+    def fetchone(self):
+        return self._rows[0] if self._rows else None
+
+    def fetchall(self):
+        return list(self._rows)
+
+
+class _FakePgConn:
+    def __init__(self, state):
+        self.state = state
+
+    def cursor(self):
+        return _FakePgCursor(self.state)
+
+    def commit(self):
+        self.state["commits"] += 1
+
+    def rollback(self):
+        self.state["rollbacks"] += 1
+
+    def close(self):
+        pass
+
+
+def test_normalize_backend_supports_pgvector_aliases():
+    from memory.hindsight.vector_index import BACKEND_PGVECTOR
+
+    assert normalize_backend("pgvector") == BACKEND_PGVECTOR
+    assert normalize_backend("postgres") == BACKEND_PGVECTOR
+    assert normalize_backend("PostgreSQL") == BACKEND_PGVECTOR
+    assert normalize_backend("pg") == BACKEND_PGVECTOR
+
+
+def test_pgvector_index_schema_crud_and_filter_pushdown():
+    from memory.hindsight.vector_index import PgVectorIndex
+
+    state = {"sql": [], "ddl": [], "rows": {}, "commits": 0, "rollbacks": 0}
+    index = PgVectorIndex(
+        "postgresql://hindsight:secret@localhost:5432/hindsight",
+        table="hindsight",
+        conn_factory=lambda: _FakePgConn(state),
+    )
+
+    assert index.available() is True
+    written = index.upsert(
+        "u1",
+        "proj",
+        [
+            VectorItem(
+                "m1",
+                [1.0, 0.0, 0.0],
+                kind="fact",
+                fact_type="world",
+                document_id="d1",
+                tags=("finance", "erp"),
+                occurred_start="2026-12-01",
+            ),
+            VectorItem(
+                "m2",
+                [0.0, 1.0, 0.0],
+                kind="observation",
+                fact_type="opinion",
+                document_id="d2",
+                tags=("hr",),
+                occurred_start="2026-11-01",
+            ),
+        ],
+    )
+    assert written == 2
+    assert index.count("u1", "proj") == 2
+    assert any("CREATE EXTENSION IF NOT EXISTS vector" in d for d in state["ddl"])
+    assert any("USING hnsw (embedding vector_cosine_ops)" in d for d in state["ddl"])
+    assert any("USING GIN (tags)" in d for d in state["ddl"])
+
+    hits = index.search(
+        "u1",
+        "proj",
+        [1.0, 0.0, 0.0],
+        5,
+        kind="fact",
+        document_id="d1",
+        tags=("finance",),
+        tags_match="all",
+        types=("world",),
+        temporal_window=("2026-12-01", "2026-12-31"),
+        exclude_superseded=True,
+    )
+    assert hits[0][0] == "m1"
+    last_sql, last_params = state["sql"][-1]
+    assert "tags @> %s::TEXT[]" in last_sql
+    assert "superseded_by IS NULL" in last_sql
+    assert "occurred_end" in last_sql
+    assert "occurred_start" in last_sql
+    assert ["finance"] in last_params
+
+    assert index.delete("u1", "proj", ["m1"]) == 1
+    assert index.count("u1", "proj") == 1
+    assert index.delete_bank("u1", "proj") == 1
+    assert index.count("u1", "proj") == 0
+
+
+def test_build_vector_index_prefers_pgvector_when_dsn_set(tmp_path):
+    from memory.hindsight.vector_index import BACKEND_PGVECTOR, PgVectorIndex
+
+    store = MemoryStore(tmp_path / "m.db")
+    store.init()
+    idx = build_vector_index(
+        store,
+        backend=BACKEND_AUTO,
+        pg_dsn="postgresql://hindsight:secret@pgvector:5432/hindsight",
+    )
+    assert isinstance(idx, PgVectorIndex)
+    assert idx.backend == BACKEND_PGVECTOR
+    assert idx.table == "hindsight_vectors"
+
+    fallback = build_vector_index(store, backend=BACKEND_PGVECTOR, pg_dsn="")
+    assert isinstance(fallback, SqliteVectorIndex)

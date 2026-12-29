@@ -52,7 +52,15 @@ const isSafeImgSrc = (src: unknown): src is string =>
  */
 export const SafeImg = ({ src, alt, title }: SafeImgProps): ReactNode => {
   if (!isSafeImgSrc(src)) return <>{buildImgTagString(src, alt, title)}</>;
-  return <img src={src} alt={alt ?? ''} title={title} />;
+  return (
+    <img
+      loading="lazy"
+      decoding="async"
+      src={src}
+      alt={alt ?? ''}
+      title={title}
+    />
+  );
 };
 
 export default SafeImg;

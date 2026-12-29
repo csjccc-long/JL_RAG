@@ -538,7 +538,7 @@ export default {
       testResults: '测试结果',
       testSetting: '测试设置',
       retrievalTesting: '知识检索测试',
-      retrievalTestingDescription: '进行检索测试，检查 金流RAG 是否能够为大语言模型（LLM）恢复预期的内容。',
+      retrievalTestingDescription: '进行检索测试，检查 智流RAG 是否能够为大语言模型（LLM）恢复预期的内容。',
       Parse: '解析',
       dataset: '知识库',
       testing: '检索测试',
@@ -699,7 +699,7 @@ export default {
       close: '关闭',
       rerankModel: 'Rerank 模型',
       rerankPlaceholder: '请选择',
-      rerankTip: `非必选项：若不选择 Rerank 模型，系统将默认采用关键词相似度与向量余弦相似度相结合的混合查询方式；如果设置了 Rerank 模型，则混合查询中的向量相似度部分将被 Rerank 打分替代。请注意：采用 Rerank 模型会非常耗时。如需选用 Rerank 模型，建议使用 SaaS 的 Rerank 模型服务；如果你倾向使用本地部署的 Rerank 模型，请务必确保你使用 docker-compose-gpu.yml 启动 金流RAG。`,
+      rerankTip: `非必选项：若不选择 Rerank 模型，系统将默认采用关键词相似度与向量余弦相似度相结合的混合查询方式；如果设置了 Rerank 模型，则混合查询中的向量相似度部分将被 Rerank 打分替代。请注意：采用 Rerank 模型会非常耗时。如需选用 Rerank 模型，建议使用 SaaS 的 Rerank 模型服务；如果你倾向使用本地部署的 Rerank 模型，请务必确保你使用 docker-compose-gpu.yml 启动 智流RAG。`,
       topK: 'Top-K',
       topKTip: `与 Rerank 模型配合使用，用于设置传给 Rerank 模型的文本块数量。`,
       delimiter: `文本分段标识符`,
@@ -852,7 +852,7 @@ export default {
       tableColumnMode: '列模式',
       tableColumnModeAuto: '自动',
       tableColumnModeManual: '手动',
-      tableColumnModeAutoDescription: '所有列都会写入 Chunk 文本并作为元数据存储（金流RAG 默认行为）。',
+      tableColumnModeAutoDescription: '所有列都会写入 Chunk 文本并作为元数据存储（智流RAG 默认行为）。',
       tableColumnRoles: '列角色',
       tableColumnRolesTip: '选择哪些列写入 Chunk 文本（参与向量与全文检索）、仅作为元数据（可用于过滤），或两者都包含。修改仅对新的解析生效，已有文档需重新解析。',
       tableColumnRoleIndexing: '索引',
@@ -938,7 +938,7 @@ export default {
       简历有多种格式，就像一个人的个性一样，但我们经常必须将它们组织成结构化数据，以便于搜索。
       </p><p>
       我们不是将简历分块，而是将简历解析为结构化数据。 作为 HR，你可以扔掉所有的简历，
-      您只需与<i>'金流RAG'</i>交谈即可列出所有符合资格的候选人。
+      您只需与<i>'智流RAG'</i>交谈即可列出所有符合资格的候选人。
       </p>
         `,
       table: `支持<p><b>XLSX</b>和<b>CSV/TXT</b>格式文件。</p><p>
@@ -3935,7 +3935,7 @@ Tokenizer 会根据所选方式将内容存储为对应的数据结构。`,
       deploymentDefaults: '部署默认值',
       deploymentDefaultsTip: '从当前环境读取的默认 executor-manager 部署只读配置值。',
       loginTitle: '管理控制台',
-      title: '金流RAG',
+      title: '智流RAG',
       confirm: '确定',
       close: '关闭',
       yes: '是',

@@ -2,22 +2,22 @@
   position: relative;
   width: 100%;
   height: 100%;
-  --se-accent: 156 120 235;
-  --se-accent-hex: #a78bfa;
+  --se-accent: 139 92 246;
+  --se-accent-hex: #8b5cf6;
 }
 
 .scroll-expand[data-accent='memories'] {
-  --se-accent: 56 189 248;
+  --se-accent: 14 165 233;
   --se-accent-hex: #38bdf8;
 }
 
 .scroll-expand[data-accent='knowledge'] {
-  --se-accent: 129 140 248;
+  --se-accent: 99 102 241;
   --se-accent-hex: #818cf8;
 }
 
 .scroll-expand[data-accent='reflect'] {
-  --se-accent: 251 191 36;
+  --se-accent: 245 158 11;
   --se-accent-hex: #fbbf24;
 }
 
@@ -67,16 +67,16 @@
   transform-origin: center;
 }
 
-/* Crisp glowing boundary box that tracks the shrunk container frame */
+/* 收缩后画框边缘柔光边框 */
 .scroll-expand__border {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  border: 1.5px solid rgb(var(--se-accent) / 48%);
+  border: 1px solid rgb(var(--se-accent) / 42%);
   box-shadow:
     0 0 0 1px rgb(var(--se-accent) / 14%) inset,
-    0 18px 48px -18px rgb(var(--se-accent) / 38%),
-    0 0 28px -8px rgb(var(--se-accent) / 32%);
+    0 22px 54px -20px rgb(var(--se-accent) / 36%),
+    0 0 28px -8px rgb(var(--se-accent) / 28%);
   opacity: 0;
   will-change: opacity, inset, border-radius;
 }
@@ -93,7 +93,7 @@
   opacity: 0;
 }
 
-/* Layer holding all feature cards whose centers sit right on the shrunk container's boundary */
+/* 边界悬浮功能入口卡片层 */
 .scroll-expand__cards {
   position: absolute;
   inset: 0;
@@ -109,16 +109,17 @@
 
 .scroll-expand__card {
   position: absolute;
-  width: 212px;
+  width: 220px;
   padding: 13px 16px;
-  border-radius: 14px;
-  border: 1px solid rgb(var(--se-accent) / 36%);
-  background: color-mix(in srgb, var(--bg-component) 92%, transparent);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  border-radius: 15px;
+  border: 1px solid rgb(var(--se-accent) / 32%);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(18px) saturate(1.3);
+  -webkit-backdrop-filter: blur(18px) saturate(1.3);
   box-shadow:
-    0 10px 28px -10px rgba(0, 0, 0, 0.28),
-    0 0 20px -8px rgb(var(--se-accent) / 30%);
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 12px 30px -12px rgba(15, 23, 42, 0.2),
+    0 0 18px -8px rgb(var(--se-accent) / 28%);
   color: rgb(var(--text-primary));
   text-align: left;
   cursor: pointer;
@@ -130,15 +131,34 @@
     box-shadow 0.2s ease;
 }
 
+.dark .scroll-expand__card {
+  background: rgba(18, 22, 31, 0.84);
+  border-color: rgb(var(--se-accent) / 36%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 14px 34px -10px rgba(0, 0, 0, 0.55),
+    0 0 22px -8px rgb(var(--se-accent) / 32%);
+}
+
 .scroll-expand__card:hover,
 .scroll-expand__card[data-active='on'] {
-  transform: translate(-50%, -50%) scale(1.045);
-  border-color: rgb(var(--se-accent) / 82%);
-  background: var(--bg-component);
+  transform: translate(-50%, -50%) translateY(-2px) scale(1.035);
+  border-color: rgb(var(--se-accent) / 78%);
+  background: rgba(255, 255, 255, 0.98);
   box-shadow:
-    0 14px 34px -10px rgba(0, 0, 0, 0.34),
-    0 0 26px -4px rgb(var(--se-accent) / 48%);
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 18px 38px -12px rgba(15, 23, 42, 0.24),
+    0 0 26px -4px rgb(var(--se-accent) / 42%);
   z-index: 6;
+}
+
+.dark .scroll-expand__card:hover,
+.dark .scroll-expand__card[data-active='on'] {
+  background: rgba(24, 29, 41, 0.96);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 18px 40px -10px rgba(0, 0, 0, 0.68),
+    0 0 28px -4px rgb(var(--se-accent) / 48%);
 }
 
 .scroll-expand__card-head {
@@ -161,12 +181,13 @@
   flex-shrink: 0;
   border-radius: 999px;
   background: var(--se-accent-hex);
-  box-shadow: 0 0 10px rgb(var(--se-accent) / 90%);
+  box-shadow: 0 0 10px rgb(var(--se-accent) / 85%);
 }
 
 .scroll-expand__card-title {
   font-size: 13px;
   font-weight: 600;
+  letter-spacing: -0.01em;
   line-height: 1.3;
   color: rgb(var(--text-primary));
   white-space: nowrap;
@@ -176,24 +197,27 @@
 
 .scroll-expand__card-arrow {
   font-size: 12px;
-  color: rgb(var(--text-secondary) / 70%);
+  color: rgb(var(--text-secondary) / 75%);
   transition: transform 0.18s ease, color 0.18s ease;
 }
 
 .scroll-expand__card:hover .scroll-expand__card-arrow,
 .scroll-expand__card[data-active='on'] .scroll-expand__card-arrow {
   color: var(--se-accent-hex);
-  transform: translateX(2px);
+  transform: translateX(3px);
 }
 
 .scroll-expand__card-sub {
   margin: 5px 0 0;
   font-size: 11px;
-  line-height: 1.35;
-  color: rgb(var(--text-secondary) / 78%);
+  line-height: 1.4;
+  color: rgb(var(--text-secondary) / 82%);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* Scroll hint & quick-toggle button */
+/* 滚动收拢提示按钮 & 展开全屏按钮 */
 .scroll-expand__hint-btn {
   position: absolute;
   left: 50%;
@@ -203,16 +227,18 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 16px;
+  padding: 8px 16px;
   border-radius: 999px;
-  border: 1px solid rgb(var(--se-accent) / 38%);
-  background: color-mix(in srgb, var(--bg-component) 86%, transparent);
-  backdrop-filter: blur(10px);
-  color: rgb(var(--text-primary) / 88%);
+  border: 1px solid rgb(var(--se-accent) / 36%);
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: rgb(var(--text-primary) / 90%);
   font-size: 12px;
   font-weight: 500;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.015em;
   cursor: pointer;
+  box-shadow: 0 8px 24px -10px rgba(15, 23, 42, 0.18);
   transition:
     border-color 0.18s ease,
     background-color 0.18s ease,
@@ -221,10 +247,14 @@
     transform 0.2s ease;
 }
 
+.dark .scroll-expand__hint-btn {
+  background: rgba(18, 22, 31, 0.82);
+  box-shadow: 0 10px 26px -10px rgba(0, 0, 0, 0.55);
+}
+
 .scroll-expand__hint-btn:hover {
-  border-color: rgb(var(--se-accent) / 78%);
-  background: var(--bg-component);
-  box-shadow: 0 0 20px -4px rgb(var(--se-accent) / 48%);
+  border-color: rgb(var(--se-accent) / 76%);
+  box-shadow: 0 0 22px -4px rgb(var(--se-accent) / 44%);
 }
 
 .scroll-expand__restore-btn {
@@ -237,10 +267,11 @@
   gap: 6px;
   padding: 6px 13px;
   border-radius: 999px;
-  border: 1px solid rgb(var(--text-primary) / 16%);
-  background: color-mix(in srgb, var(--bg-component) 86%, transparent);
-  backdrop-filter: blur(10px);
-  color: rgb(var(--text-primary) / 84%);
+  border: 1px solid rgb(var(--text-primary) / 14%);
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: rgb(var(--text-primary) / 86%);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -250,12 +281,15 @@
     opacity 0.2s ease;
 }
 
-.scroll-expand__restore-btn:hover {
-  border-color: rgb(var(--se-accent) / 68%);
-  background: var(--bg-component);
+.dark .scroll-expand__restore-btn {
+  background: rgba(18, 22, 31, 0.82);
 }
 
-/* Expanded left-side floating interactive data card panel */
+.scroll-expand__restore-btn:hover {
+  border-color: rgb(var(--se-accent) / 68%);
+}
+
+/* ── 具体功能弹窗（旗舰级霜白/曜石磨砂玻璃 + 黄金宽敞尺寸） ─────────────────── */
 .scroll-expand__panel-backdrop[data-open='off'],
 .scroll-expand__panel[data-open='off'] {
   display: none;
@@ -265,36 +299,84 @@
   position: absolute;
   inset: 0;
   z-index: 8;
-  background: rgba(0, 0, 0, 0.12);
+  background: rgba(15, 23, 42, 0.18);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
   animation: se-fade-in 0.18s ease-out;
+}
+
+.dark .scroll-expand__panel-backdrop {
+  background: rgba(0, 0, 0, 0.42);
 }
 
 .scroll-expand__panel {
   position: absolute;
-  left: 18px;
+  left: 20px;
   top: 18px;
   bottom: 18px;
   z-index: 9;
-  width: min(460px, calc(100% - 36px));
+  width: min(600px, calc(100% - 40px));
   display: flex;
   flex-direction: column;
-  border-radius: 16px;
-  border: 1px solid rgb(var(--se-accent) / 42%);
-  background: color-mix(in srgb, var(--bg-component) 96%, transparent);
+  border-radius: 20px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: rgba(255, 255, 255, 0.93);
+  backdrop-filter: blur(26px) saturate(1.4);
+  -webkit-backdrop-filter: blur(26px) saturate(1.4);
   box-shadow:
-    0 20px 56px -14px rgba(0, 0, 0, 0.32),
-    0 0 28px -10px rgb(var(--se-accent) / 30%);
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 24px 64px -16px rgba(15, 23, 42, 0.22),
+    0 0 0 1px rgb(var(--se-accent) / 16%);
   overflow: hidden;
-  animation: se-panel-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: se-panel-in 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.scroll-expand__panel::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(var(--se-accent) / 80%) 35%,
+    rgb(var(--se-accent) / 95%) 50%,
+    rgb(var(--se-accent) / 30%) 85%,
+    transparent 100%
+  );
+  pointer-events: none;
+  z-index: 2;
+}
+
+.dark .scroll-expand__panel {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(16, 19, 27, 0.92);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 28px 72px -14px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgb(var(--se-accent) / 22%);
+}
+
+.scroll-expand__panel[data-wide='on'] {
+  width: min(820px, calc(100% - 40px));
 }
 
 .scroll-expand__panel-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 14px 16px 10px;
-  border-bottom: 1px solid rgb(var(--text-primary) / 10%);
+  gap: 12px;
+  padding: 14px 16px 12px 18px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+  background: rgba(248, 250, 252, 0.72);
+  flex-shrink: 0;
+}
+
+.dark .scroll-expand__panel-header {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.025);
 }
 
 .scroll-expand__panel-tabs {
@@ -308,55 +390,270 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid rgb(var(--text-primary) / 12%);
-  background: transparent;
-  font-size: 11.5px;
+  height: 29px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: rgba(15, 23, 42, 0.04);
+  font-size: 12px;
   font-weight: 500;
   color: rgb(var(--text-secondary));
   cursor: pointer;
   transition:
     border-color 0.15s ease,
     background-color 0.15s ease,
-    color 0.15s ease;
+    color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
-.scroll-expand__panel-tab:hover,
+.dark .scroll-expand__panel-tab {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.scroll-expand__panel-tab:hover {
+  color: rgb(var(--text-primary));
+  background: rgba(15, 23, 42, 0.07);
+}
+
+.dark .scroll-expand__panel-tab:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
 .scroll-expand__panel-tab[data-active='on'] {
-  border-color: rgb(var(--se-accent) / 62%);
+  border-color: rgb(var(--se-accent) / 48%);
   background: rgb(var(--se-accent) / 14%);
   color: rgb(var(--text-primary));
+  font-weight: 600;
+  box-shadow: 0 2px 8px -4px rgb(var(--se-accent) / 40%);
 }
 
+.scroll-expand__panel-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.scroll-expand__panel-icon-btn,
 .scroll-expand__panel-close {
   flex-shrink: 0;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 8px;
-  border: 1px solid rgb(var(--text-primary) / 12%);
-  background: transparent;
+  border-radius: 9px;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: rgba(255, 255, 255, 0.72);
   color: rgb(var(--text-secondary));
-  font-size: 16px;
-  line-height: 1;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
+.dark .scroll-expand__panel-icon-btn,
+.dark .scroll-expand__panel-close {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.scroll-expand__panel-icon-btn:hover,
 .scroll-expand__panel-close:hover {
-  background: rgb(var(--text-primary) / 10%);
+  background: rgba(15, 23, 42, 0.08);
+  border-color: rgba(15, 23, 42, 0.16);
   color: rgb(var(--text-primary));
+}
+
+.dark .scroll-expand__panel-icon-btn:hover,
+.dark .scroll-expand__panel-close:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
 }
 
 .scroll-expand__panel-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 14px 16px 18px;
+  padding: 20px 22px 24px;
   overscroll-behavior: contain;
+  container-type: inline-size;
+  container-name: se-panel;
+}
+
+.scroll-expand__panel-body::-webkit-scrollbar {
+  width: 5px;
+}
+
+.scroll-expand__panel-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.scroll-expand__panel-body::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(100, 116, 139, 0.28);
+}
+
+/* ── 弹窗内容去重与单列全宽规整（根治 xl:grid-cols-2 半宽窄条 & 卡片套卡片） ── */
+.scroll-expand__panel-body > .grid {
+  grid-template-columns: minmax(0, 1fr) !important;
+  gap: 0 !important;
+}
+
+.scroll-expand__panel-body .orbital-panel[data-active='on'] {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* 将直接位于功能弹窗第一层的 Card 去外框扁平化，避免双重边框与内边距浪费 */
+.scroll-expand__panel-body .orbital-panel > div[class*='rounded'][class*='border'],
+.scroll-expand__panel-body > div[class*='rounded'][class*='border'] {
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+
+.scroll-expand__panel-body .orbital-panel > div[class*='rounded'] > div:first-child {
+  padding: 0 0 14px 0 !important;
+  margin-bottom: 14px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+.dark .scroll-expand__panel-body .orbital-panel > div[class*='rounded'] > div:first-child {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.scroll-expand__panel-body .orbital-panel > div[class*='rounded'] > div:nth-child(2) {
+  padding: 0 !important;
+}
+
+/* 弹窗内部二级表单控件与数据卡片统一质感 */
+.scroll-expand__panel-body textarea,
+.scroll-expand__panel-body input {
+  border-radius: 10px;
+}
+
+/* ── 基于弹窗实际宽度的容器查询网格（告别视口 xl: 误判导致的 170px 挤压） ── */
+.se-memory-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+@container se-panel (min-width: 460px) {
+  .se-memory-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container se-panel (min-width: 720px) {
+  .se-memory-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.se-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@container se-panel (min-width: 500px) {
+  .se-kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.se-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(248, 250, 252, 0.85);
+}
+
+.dark .se-kpi-card {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.se-form-box {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(248, 250, 252, 0.72);
+}
+
+.dark .se-form-box {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.se-item-card {
+  border-radius: 13px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.78);
+  padding: 13px 15px;
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    box-shadow 0.18s ease;
+}
+
+.se-item-card:hover {
+  border-color: rgb(var(--se-accent) / 38%);
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 8px 20px -14px rgba(15, 23, 42, 0.18);
+}
+
+.dark .se-item-card {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.dark .se-item-card:hover {
+  border-color: rgb(var(--se-accent) / 45%);
+  background: rgba(255, 255, 255, 0.055);
+  box-shadow: 0 10px 24px -14px rgba(0, 0, 0, 0.5);
+}
+
+.se-empty-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 92px;
+  padding: 16px;
+  border-radius: 13px;
+  border: 1px dashed rgba(15, 23, 42, 0.14);
+  background: rgba(248, 250, 252, 0.55);
+  font-size: 13px;
+  color: rgb(var(--text-secondary));
+}
+
+.dark .se-empty-box {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+/* 概览配置网格在宽屏弹窗下自动扩展为 3 列，长路径跨全行 */
+@container se-panel (min-width: 720px) {
+  .memory-drawer__rows {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.memory-drawer__row--wide {
+  grid-column: 1 / -1;
+}
+
+.memory-drawer__row--wide .memory-drawer__value {
+  white-space: normal;
+  word-break: break-all;
 }
 
 @keyframes se-fade-in {
@@ -371,7 +668,7 @@
 @keyframes se-panel-in {
   from {
     opacity: 0;
-    transform: translate3d(-18px, 0, 0) scale(0.98);
+    transform: translate3d(-18px, 0, 0) scale(0.985);
   }
   to {
     opacity: 1;

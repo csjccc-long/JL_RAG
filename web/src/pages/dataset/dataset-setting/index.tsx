@@ -16,6 +16,7 @@ import { IDataset } from '@/interfaces/database/dataset';
 import { useDataSourceInfo } from '@/pages/user-setting/data-source/constant';
 import { IDataSourceBase } from '@/pages/user-setting/data-source/interface';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { LucideSettings } from 'lucide-react';
 import { createContext, useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -238,99 +239,99 @@ export default function DatasetSettings() {
   };
 
   return (
-    <div className="pr-5 pb-5">
-      <Card className="p-0 h-full flex flex-col bg-transparent shadow-none">
-        <CardHeader className="p-5 border-b-0.5 border-border-button">
-          <header>
-            <CardTitle as="h1">{t('knowledgeDetails.configuration')}</CardTitle>
+    <Card className="ds-surface-card p-0">
+      <CardHeader className="ds-card-header">
+        <header className="flex items-center gap-3.5">
+          <span className="ds-title-badge shrink-0">
+            <LucideSettings className="size-[18px]" />
+          </span>
+          <div>
+            <CardTitle as="h1" className="text-lg font-semibold tracking-tight">
+              {t('knowledgeDetails.configuration')}
+            </CardTitle>
 
-            <CardDescription>
+            <CardDescription className="mt-0.5 text-xs">
               {t('knowledgeConfiguration.titleDescription')}
             </CardDescription>
-
-            {/* <Button>Save as Preset</Button> */}
-          </header>
-        </CardHeader>
-
-        <CardContent className="p-0 flex-1 h-0 flex divide-x-0.5">
-          <DataSetContext.Provider
-            value={{
-              loading: datasetSettingLoading,
-              knowledgeDetails: knowledgeDetails,
-            }}
-          >
-            <Form {...form}>
-              <form
-                onSubmit={form.handleSubmit(onSubmit)}
-                className="flex flex-col"
-              >
-                <div className="flex-1 h-0 w-[768px] px-5 pt-5 overflow-y-auto scrollbar-auto">
-                  <MainContainer className="text-text-secondary">
-                    <div className="text-base font-medium text-text-primary">
-                      {t('knowledgeConfiguration.baseInfo')}
-                    </div>
-                    <GeneralForm></GeneralForm>
-
-                    <Divider />
-                    <div className="text-base font-medium text-text-primary">
-                      {t('knowledgeConfiguration.dataPipeline')}
-                    </div>
-                    <ParseTypeItem line={1} name="parse_type" />
-                    {parseType === ParseType.BuiltIn && (
-                      <ChunkMethodItem
-                        line={1}
-                        name="chunk_method"
-                      ></ChunkMethodItem>
-                    )}
-                    {parseType === ParseType.Pipeline && (
-                      <DataFlowSelect
-                        isMult={false}
-                        showToDataPipeline={true}
-                        formFieldName="pipeline_id"
-                        layout={FormLayout.Horizontal}
-                      />
-                    )}
-
-                    {parseType === ParseType.BuiltIn && <ChunkMethodForm />}
-
-                    {/* <LinkDataPipeline
-                    data={pipelineData}
-                    handleLinkOrEditSubmit={handleLinkOrEditSubmit}
-                  /> */}
-                    <Divider />
-                    <LinkDataSource
-                      data={sourceData}
-                      handleLinkOrEditSubmit={handleLinkOrEditSubmit}
-                      unbindFunc={unbindFunc}
-                      handleAutoParse={handleAutoParse}
-                    />
-                  </MainContainer>
-                </div>
-
-                <div className="p-5 text-right items-center flex justify-end gap-3 w-[768px]">
-                  <Button
-                    type="reset"
-                    variant="transparent"
-                    onClick={() => {
-                      form.reset();
-                    }}
-                  >
-                    {t('knowledgeConfiguration.cancel')}
-                  </Button>
-
-                  <SavingButton />
-                </div>
-              </form>
-            </Form>
-          </DataSetContext.Provider>
-
-          <div className="flex-1 p-5 overflow-auto">
-            {parseType === ParseType.BuiltIn && (
-              <ChunkMethodLearnMore parserId={selectedTag} />
-            )}
           </div>
-        </CardContent>
-      </Card>
-    </div>
+        </header>
+      </CardHeader>
+
+      <CardContent className="p-0 flex-1 h-0 flex divide-x divide-border-default/60">
+        <DataSetContext.Provider
+          value={{
+            loading: datasetSettingLoading,
+            knowledgeDetails: knowledgeDetails,
+          }}
+        >
+          <Form {...form}>
+            <form
+              onSubmit={form.handleSubmit(onSubmit)}
+              className="flex flex-col min-w-0"
+            >
+              <div className="flex-1 h-0 w-[min(768px,100%)] px-6 pt-5 overflow-y-auto scrollbar-auto">
+                <MainContainer className="text-text-secondary">
+                  <div className="text-base font-semibold tracking-tight text-text-primary">
+                    {t('knowledgeConfiguration.baseInfo')}
+                  </div>
+                  <GeneralForm></GeneralForm>
+
+                  <Divider />
+                  <div className="text-base font-semibold tracking-tight text-text-primary">
+                    {t('knowledgeConfiguration.dataPipeline')}
+                  </div>
+                  <ParseTypeItem line={1} name="parse_type" />
+                  {parseType === ParseType.BuiltIn && (
+                    <ChunkMethodItem
+                      line={1}
+                      name="chunk_method"
+                    ></ChunkMethodItem>
+                  )}
+                  {parseType === ParseType.Pipeline && (
+                    <DataFlowSelect
+                      isMult={false}
+                      showToDataPipeline={true}
+                      formFieldName="pipeline_id"
+                      layout={FormLayout.Horizontal}
+                    />
+                  )}
+
+                  {parseType === ParseType.BuiltIn && <ChunkMethodForm />}
+
+                  <Divider />
+                  <LinkDataSource
+                    data={sourceData}
+                    handleLinkOrEditSubmit={handleLinkOrEditSubmit}
+                    unbindFunc={unbindFunc}
+                    handleAutoParse={handleAutoParse}
+                  />
+                </MainContainer>
+              </div>
+
+              <div className="ds-footer-bar px-6 py-4 text-right items-center flex justify-end gap-3 w-[min(768px,100%)]">
+                <Button
+                  type="reset"
+                  variant="transparent"
+                  className="ds-btn-ghost px-4"
+                  onClick={() => {
+                    form.reset();
+                  }}
+                >
+                  {t('knowledgeConfiguration.cancel')}
+                </Button>
+
+                <SavingButton />
+              </div>
+            </form>
+          </Form>
+        </DataSetContext.Provider>
+
+        <div className="ds-split-pane flex-1 min-w-0 p-6 overflow-auto scrollbar-auto">
+          {parseType === ParseType.BuiltIn && (
+            <ChunkMethodLearnMore parserId={selectedTag} />
+          )}
+        </div>
+      </CardContent>
+    </Card>
   );
 }

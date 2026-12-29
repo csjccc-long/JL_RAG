@@ -1,3 +1,5 @@
+import { fetchGLBBuffer } from '@/utils/glb-cache';
+import { disposeThreeObject, disposeWebGLRenderer } from '@/utils/three-dispose';
 import { useEffect, useRef } from 'react';
 import type * as Three from 'three';
 
@@ -1094,15 +1096,8 @@ function buildScene(THREE: ThreeModule, canvas: HTMLCanvasElement, host: HTMLDiv
     dispose() {
       alive = false;
       ghostMats.length = 0;
-      scene.traverse((obj) => {
-        const mesh = obj as Three.Mesh;
-        if (mesh.isMesh) {
-          mesh.geometry?.dispose();
-          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          mats.forEach((m) => m?.dispose());
-        }
-      });
-      renderer.dispose();
+      disposeThreeObject(scene);
+      disposeWebGLRenderer(renderer);
     },
   };
 }
@@ -1142,16 +1137,27 @@ export function HomeBee() {
       }
     };
 
+    let cachedRect = el.getBoundingClientRect();
+    let envTarget: { dispose: () => void } | null = null;
+    let roomEnv: { dispose: () => void } | null = null;
+
     const resize = () => {
-      const rect = el.getBoundingClientRect();
-      if (!rect.width || !scene) return;
-      scene.setSize(rect.width, rect.height);
+      cachedRect = el.getBoundingClientRect();
+      if (!cachedRect.width || !scene) return;
+      scene.setSize(cachedRect.width, cachedRect.height);
       scene.frame(false);
     };
 
-    const tick = (now: number) => {
-      if (disposed || !scene) return;
+    const wakeTick = () => {
+      if (disposed || !scene || frameHandle || document.hidden) return;
+      if (scene.getPhase() === 'vanished') return;
+      lastTickMs = performance.now();
       frameHandle = window.requestAnimationFrame(tick);
+    };
+
+    const tick = (now: number) => {
+      frameHandle = 0;
+      if (disposed || !scene || document.hidden) return;
 
       const dt = Math.min(Math.max((now - lastTickMs) / 1000, 0), 0.05);
       lastTickMs = now;
@@ -1160,10 +1166,9 @@ export function HomeBee() {
       if (phase === 'vanished') return;
 
       if (phase === 'idle') {
-        const rect = el.getBoundingClientRect();
         const beePt = scene.getBeeScreenPos();
-        const relX = pointerX - rect.left;
-        const relY = pointerY - rect.top;
+        const relX = pointerX - cachedRect.left;
+        const relY = pointerY - cachedRect.top;
         const dist = pointerInside ? Math.hypot(relX - beePt.x, relY - beePt.y) : 9999;
 
         if (!reduced && dist <= HOVER_HIT_RADIUS_PX) {
@@ -1179,11 +1184,14 @@ export function HomeBee() {
           scene.setHoverProgress(hoverSeconds / HOVER_TRIGGER_SEC);
         }
 
-        /* Only draw idle frames while spotlight can reach the insect. */
-        if (dist > 260 && !reduced) return;
+        // 鼠标远离且聚光灯能量归零时自动休眠 RAF，由 pointermove 再次靠近时唤醒
+        if (dist > 260 && hoverSeconds <= 0) {
+          return;
+        }
       }
 
       scene.frame(!reduced);
+      frameHandle = window.requestAnimationFrame(tick);
     };
 
     function onPointerMove(event: PointerEvent) {
@@ -1192,12 +1200,13 @@ export function HomeBee() {
       pointerY = event.clientY;
 
       if (!booted) {
-        const rect = el.getBoundingClientRect();
-        const approxX = rect.right - 180;
-        const approxY = rect.bottom - 260;
+        const approxX = cachedRect.right - 180;
+        const approxY = cachedRect.bottom - 260;
         if (Math.hypot(pointerX - approxX, pointerY - approxY) < 380) {
           boot();
         }
+      } else {
+        wakeTick();
       }
     }
 
@@ -1205,6 +1214,18 @@ export function HomeBee() {
       pointerInside = false;
       hoverSeconds = 0;
       scene?.setHoverProgress(0);
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (frameHandle) {
+          window.cancelAnimationFrame(frameHandle);
+          frameHandle = 0;
+        }
+      } else {
+        cachedRect = el.getBoundingClientRect();
+        wakeTick();
+      }
     };
 
     function boot() {
@@ -1225,13 +1246,24 @@ export function HomeBee() {
         });
         scene = built;
         const pmrem = new THREE.PMREMGenerator(built.renderer);
-        built.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+        const re = new RoomEnvironment();
+        roomEnv = re;
+        const et = pmrem.fromScene(re, 0.04);
+        envTarget = et;
+        built.scene.environment = et.texture;
         pmrem.dispose();
         resize();
 
         const loader = new GLTFLoader();
-        const gltf = await loader.loadAsync(MODEL_URL);
+        const buf = await fetchGLBBuffer(MODEL_URL);
         if (disposed) return;
+        const gltf = await new Promise<{ scene: Three.Group }>((resolve, reject) => {
+          loader.parse(buf.slice(0), '', resolve, reject);
+        });
+        if (disposed) {
+          disposeThreeObject(gltf.scene);
+          return;
+        }
         built.prepare(gltf.scene);
         built.attach(gltf.scene);
         built.frame(false);
@@ -1239,9 +1271,8 @@ export function HomeBee() {
 
         observer = new ResizeObserver(resize);
         observer.observe(el);
-        lastTickMs = performance.now();
-        frameHandle = window.requestAnimationFrame(tick);
         cv.dataset.ready = 'true';
+        wakeTick();
       })().catch((err: unknown) => {
         if (import.meta.env.DEV) console.error('home-bee boot failed', err);
       });
@@ -1249,6 +1280,7 @@ export function HomeBee() {
 
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     document.addEventListener('pointerleave', onPointerLeave);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('resize', resize);
     bootHandle = window.setTimeout(boot, 3500);
 
@@ -1258,8 +1290,11 @@ export function HomeBee() {
       window.cancelAnimationFrame(frameHandle);
       window.removeEventListener('pointermove', onPointerMove);
       document.removeEventListener('pointerleave', onPointerLeave);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('resize', resize);
       observer?.disconnect();
+      envTarget?.dispose();
+      roomEnv?.dispose();
       scene?.dispose();
       scene = null;
     };

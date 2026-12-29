@@ -123,32 +123,34 @@ const MemoriesTab = ({ bank }: MemoriesTabProps) => {
             </CardTitle>
             <CardDescription>{t('hindsight.retainHint')}</CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-3">
-            <Textarea
-              value={content}
-              onChange={(event) => setContent(event.target.value)}
-              placeholder={t('hindsight.retainPlaceholder')}
-              rows={4}
-            />
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Input
-                value={tags}
-                onChange={(event) => setTags(event.target.value)}
-                placeholder={t('hindsight.retainTagsPlaceholder')}
+          <CardContent className="grid gap-4">
+            <div className="se-form-box">
+              <Textarea
+                value={content}
+                onChange={(event) => setContent(event.target.value)}
+                placeholder={t('hindsight.retainPlaceholder')}
+                rows={4}
               />
-              <Input
-                value={documentId}
-                onChange={(event) => setDocumentId(event.target.value)}
-                placeholder={t('hindsight.retainDocumentPlaceholder')}
-              />
-            </div>
-            <div>
-              <Button
-                onClick={handleRetain}
-                disabled={retain.isPending || !content.trim()}
-              >
-                {t('hindsight.retainButton')}
-              </Button>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Input
+                  value={tags}
+                  onChange={(event) => setTags(event.target.value)}
+                  placeholder={t('hindsight.retainTagsPlaceholder')}
+                />
+                <Input
+                  value={documentId}
+                  onChange={(event) => setDocumentId(event.target.value)}
+                  placeholder={t('hindsight.retainDocumentPlaceholder')}
+                />
+              </div>
+              <div className="flex justify-end">
+                <Button
+                  onClick={handleRetain}
+                  disabled={retain.isPending || !content.trim()}
+                >
+                  {t('hindsight.retainButton')}
+                </Button>
+              </div>
             </div>
           </CardContent>
         </Card>
@@ -162,46 +164,53 @@ const MemoriesTab = ({ bank }: MemoriesTabProps) => {
             </CardTitle>
             <CardDescription>{t('hindsight.recallHint')}</CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-3">
-            <div className="flex gap-2">
-              <Input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    handleRecall();
-                  }
-                }}
-                placeholder={t('hindsight.recallPlaceholder')}
-              />
-              <Button
-                variant="outline"
-                onClick={handleRecall}
-                disabled={recall.isPending || !query.trim()}
-              >
-                {t('hindsight.recallButton')}
-              </Button>
+          <CardContent className="grid gap-4">
+            <div className="se-form-box">
+              <div className="flex gap-2">
+                <Input
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      handleRecall();
+                    }
+                  }}
+                  placeholder={t('hindsight.recallPlaceholder')}
+                />
+                <Button
+                  variant="outline"
+                  onClick={handleRecall}
+                  disabled={recall.isPending || !query.trim()}
+                >
+                  {t('hindsight.recallButton')}
+                </Button>
+              </div>
             </div>
-            <div className="grid gap-2">
+            <div className="grid gap-2.5">
               {recall.isPending && <Spin />}
               {recalled?.length === 0 && (
-                <p className="text-sm text-text-secondary">
-                  {t('hindsight.recallEmpty')}
-                </p>
+                <div className="se-empty-box">{t('hindsight.recallEmpty')}</div>
               )}
               {recalled?.map((item, index) => (
                 <div
                   key={item.id || index}
-                  className="rounded-md bg-bg-base p-3 text-sm"
+                  className="se-item-card grid gap-2 text-sm"
                 >
-                  <p className="whitespace-pre-wrap break-words text-text-primary">
+                  <p className="whitespace-pre-wrap break-words leading-relaxed text-text-primary">
                     {memoryText(item) || '-'}
                   </p>
-                  <p className="mt-1 text-xs text-text-secondary">
-                    {[item.type, memoryScore(item)]
-                      .filter((value) => value !== undefined && value !== '')
-                      .join(' · ')}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
+                    {item.type && (
+                      <span className="rounded-full border border-border-default px-2 py-0.5 font-mono text-[11px] uppercase">
+                        {item.type}
+                      </span>
+                    )}
+                    {memoryScore(item) !== undefined && (
+                      <span className="font-mono text-[11px] text-text-secondary">
+                        score {memoryScore(item)}
+                      </span>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -218,59 +227,61 @@ const MemoriesTab = ({ bank }: MemoriesTabProps) => {
           </CardTitle>
           <CardDescription>{t('hindsight.ingestHint')}</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-3">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Input
-              type="file"
-              accept=".pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.json,.html,.png,.jpg,.jpeg,.webp,.tif,.tiff"
-              onChange={(event) => {
-                setFile(event.target.files?.[0] ?? null);
-                setPreview(null);
-              }}
-            />
-            <Input
-              value={fileTags}
-              onChange={(event) => setFileTags(event.target.value)}
-              placeholder={t('hindsight.retainTagsPlaceholder')}
-            />
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              onClick={() =>
-                file &&
-                ingest.mutate(
-                  { file, tags: fileTags, dryRun: true },
-                  { onSuccess: (result) => setPreview(result) },
-                )
-              }
-              disabled={ingest.isPending || !file}
-            >
-              {t('hindsight.ingestPreview')}
-            </Button>
-            <Button
-              onClick={() =>
-                file &&
-                ingest.mutate(
-                  { file, tags: fileTags },
-                  { onSuccess: (result) => setPreview(result) },
-                )
-              }
-              disabled={ingest.isPending || !file}
-            >
-              {t('hindsight.ingestUpload')}
-            </Button>
+        <CardContent className="grid gap-4">
+          <div className="se-form-box">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Input
+                type="file"
+                accept=".pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.json,.html,.png,.jpg,.jpeg,.webp,.tif,.tiff"
+                onChange={(event) => {
+                  setFile(event.target.files?.[0] ?? null);
+                  setPreview(null);
+                }}
+              />
+              <Input
+                value={fileTags}
+                onChange={(event) => setFileTags(event.target.value)}
+                placeholder={t('hindsight.retainTagsPlaceholder')}
+              />
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                variant="outline"
+                onClick={() =>
+                  file &&
+                  ingest.mutate(
+                    { file, tags: fileTags, dryRun: true },
+                    { onSuccess: (result) => setPreview(result) },
+                  )
+                }
+                disabled={ingest.isPending || !file}
+              >
+                {t('hindsight.ingestPreview')}
+              </Button>
+              <Button
+                onClick={() =>
+                  file &&
+                  ingest.mutate(
+                    { file, tags: fileTags },
+                    { onSuccess: (result) => setPreview(result) },
+                  )
+                }
+                disabled={ingest.isPending || !file}
+              >
+                {t('hindsight.ingestUpload')}
+              </Button>
+            </div>
           </div>
           {preview && (
-            <div className="rounded-md bg-bg-base p-3 text-sm">
-              <p className="text-text-primary">
+            <div className="se-item-card grid gap-2 text-sm">
+              <p className="font-medium text-text-primary">
                 {t('hindsight.ingestResult', {
                   chunks: preview.chunks,
                   chars: preview.chars,
                 })}
               </p>
               {preview.preview && (
-                <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words text-xs text-text-secondary">
+                <pre className="max-h-48 overflow-auto rounded-lg bg-bg-base/70 p-3 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-text-secondary">
                   {preview.preview}
                 </pre>
               )}
@@ -292,7 +303,7 @@ const MemoriesTab = ({ bank }: MemoriesTabProps) => {
           {isLoading ? (
             <Spin />
           ) : memories?.length ? (
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="se-memory-grid">
               {memories.map((memory, index) => (
                 <MemoryCard
                   key={memory.id}
@@ -309,7 +320,7 @@ const MemoriesTab = ({ bank }: MemoriesTabProps) => {
               ))}
             </div>
           ) : (
-            <p className="text-sm text-text-secondary">{t('hindsight.empty')}</p>
+            <div className="se-empty-box">{t('hindsight.empty')}</div>
           )}
         </CardContent>
       </Card>

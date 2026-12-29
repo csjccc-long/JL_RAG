@@ -1,6 +1,7 @@
-import { Button } from '@/components/ui/button';
-import { Routes } from '@/routes';
 import {
+  Fragment,
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -9,78 +10,128 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
-import WorkbenchDock from './workbench-dock';
-import DispatchSeek from './dispatch-seek';
-import NewTeamDialog from './new-team-dialog';
+import {
+  ArrowRight,
+  Compass,
+  ExternalLink,
+  Gavel,
+  Kanban,
+  ListTodo,
+  PanelLeftOpen,
+  Plus,
+  RotateCw,
+  ShieldAlert,
+  SlidersHorizontal,
+  Sparkles,
+} from 'lucide-react';
 import { AgentTeamProcess } from '@/interfaces/database/agent';
+import { ChatMascotAvatar } from '@/pages/next-chats/chat/components/chat-mascot-avatar';
+import { Routes } from '@/routes';
+
+const LazyCursorSwarmIntro = lazy(() => import('./cursor-swarm-intro'));
+import GrokPromptBar from './grok-prompt-bar';
+import GrokResultView, {
+  buildConclusion,
+  IRunHistoryEntry,
+} from './grok-result-view';
+import GrokSidebar from './grok-sidebar';
+import GrokStudioPanel, { StudioTab } from './grok-studio-panel';
 import { useAgentRoster } from './hooks/use-agent-roster';
-import { useAssignWorkers } from './hooks/use-assign-workers';
 import { useAgentTeams } from './hooks/use-agent-teams';
+import { useAssignWorkers } from './hooks/use-assign-workers';
 import { useSetProcess } from './hooks/use-set-process';
-import ProcessMenu from './process-menu';
 import { useTeamProgress } from './hooks/use-team-progress';
 import { useTeamRun } from './hooks/use-team-run';
+import NewTeamDialog from './new-team-dialog';
+import { PROCESS_ICONS } from './process-menu';
 import { teamKey } from './team-list';
-import TeamHover from './team-hover';
-import MemberDeck from './member-deck';
-import ExecutionFlowBoard from './execution-flow-board';
-import AgentTeamEntrance from './agent-team-entrance';
-import VoteOrbit from './vote-orbit';
-import { IDelegationLike, buildBoardCards } from './utils/board';
+import {
+  buildBoardCards,
+  groupCardsByColumn,
+  IDelegationLike,
+} from './utils/board';
 import { IAgentTeamSummary } from './utils/extract-teams';
+import './grok-workspace.css';
+
+const QUICK_PROMPT_CARDS = [
+  {
+    icon: ShieldAlert,
+    tag: '风险研判',
+    title: '供应链风险评估',
+    prompt: '拆解并评估当前供应链核心风险与应对方案',
+  },
+  {
+    icon: Compass,
+    tag: '多维推演',
+    title: '增长策略对比',
+    prompt: '从多角度对比分析产品增长策略并给出结论',
+  },
+  {
+    icon: ListTodo,
+    tag: '行动规划',
+    title: '执行清单与优先级',
+    prompt: '梳理项目执行清单、潜在阻塞点与优先级建议',
+  },
+];
+
+const TOPOLOGY_HUB_LABEL: Partial<Record<AgentTeamProcess, string>> = {
+  hierarchical: '主管统筹',
+  parallel: '并行派发',
+};
+
+const memberRoleBadge = (
+  process: AgentTeamProcess,
+  index: number,
+): string | null => {
+  if (process === 'hierarchical') return index === 0 ? '主管' : '执行';
+  if (process === 'sequential') return `#${index + 1}`;
+  if (process === 'debate') return index % 2 === 0 ? '正方' : '反方';
+  if (process === 'vote') return `票 ${index + 1}`;
+  if (process === 'consensus') return `方 ${index + 1}`;
+  return null;
+};
 
 /**
- * 多智能体协作台。
- *
- * 一个独立页面把"团队 → 任务分发 → 结果"摆在同一屏：左边缘悬停展开团队，
- * 右侧始终是保持原位的分发盘；投票模式在中间空区另放一张纯色圆盘，队伍成员
- * 卡片围着它，其余模式中间留白。看板和协作结果都不占主区，收进底部一条
- * 工作条，实时汇总每个子任务的分发状态（后端 team_progress 通道，1s 轮询）；
- * 点状态展开四列，点结果展开结论，运行结束时结论自动弹出。
+ * 智流RAG · 多智能体协作工作台：
+ * - 左侧浮岛团队导航栏（搜索、按策略筛选、成员头像预览、新建团队、跳转画布）
+ * - 中央浮岛主画布（空闲态团队编排拓扑 + 胶囊输入栏 + 三列场景卡片；运行态协作总览 + Markdown 报告 + 历史记录）
+ * - 右侧浮岛执行工作台（时间轴导轨 / 四态看板与宽屏四列看板 / 策略与成员调整）
  */
 const AgentTeamPage = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+
   const { teams, loading, error: teamsError, refetch } = useAgentTeams();
   const { roster } = useAgentRoster();
   const assign = useAssignWorkers();
   const setProcess = useSetProcess();
-  const { run, stop, running, taskId, query, snapshot, answer, error } =
+  const { run, stop, reset, running, taskId, query, snapshot, answer, error } =
     useTeamRun();
+
   const [selectedKey, setSelectedKey] = useState<string>();
+  const [activeRunTeamKey, setActiveRunTeamKey] = useState<string>();
   const [task, setTask] = useState(searchParams.get('task') ?? '');
   const [createOpen, setCreateOpen] = useState(false);
   const [pendingAgent, setPendingAgent] = useState<string>();
-  const [entrancePhase, setEntrancePhase] = useState<
-    'playing' | 'settling' | 'done'
-  >('playing');
-  const [landedAnchors, setLandedAnchors] = useState<Set<number>>(
-    () => new Set(),
-  );
-  const [cascadeStarted, setCascadeStarted] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [studioTab, setStudioTab] = useState<StudioTab>('timeline');
+  const [studioWide, setStudioWide] = useState(false);
+  const autoCollapsedForWideRef = useRef(false);
+  const [focusedCardId, setFocusedCardId] = useState<string>();
+  const [runHistory, setRunHistory] = useState<IRunHistoryEntry[]>([]);
   const autoRunRef = useRef(false);
+  const [showIntro, setShowIntro] = useState<boolean>(
+    () =>
+      typeof window !== 'undefined' &&
+      typeof WebGLRenderingContext !== 'undefined',
+  );
+  const [introRunId, setIntroRunId] = useState(0);
 
-  const handleEntranceSettling = useCallback(() => {
-    setEntrancePhase((prev) => (prev === 'playing' ? 'settling' : prev));
-  }, []);
-
-  const handleAnchorLand = useCallback((pillarIndex: number) => {
-    setLandedAnchors((prev) => {
-      if (prev.has(pillarIndex)) return prev;
-      const next = new Set(prev);
-      next.add(pillarIndex);
-      return next;
-    });
-  }, []);
-
-  const handleCascadeStart = useCallback(() => {
-    setCascadeStarted(true);
-  }, []);
-
-  const handleEntranceComplete = useCallback(() => {
-    setCascadeStarted(true);
-    setEntrancePhase('done');
+  const handleReplayIntro = useCallback(() => {
+    setIntroRunId((n) => n + 1);
+    setShowIntro(true);
   }, []);
 
   const { progress } = useTeamProgress(taskId, running);
@@ -90,16 +141,15 @@ const AgentTeamPage = () => {
     [teams, selectedKey],
   );
 
-  // 深链：/agent-team?agentId=xxx 直接定位到那个团队。没有指定团队但带了任务
-  // （聊天页判定为协作任务后跳转过来）时，优先生效层级协作台：它有主管在运行时
-  // 决定派给谁，最能把一段任意任务拆开，比预设了固定子任务的团队更合适。
+  // 深链定位：/agent-team?agentId=xxx 或从聊天页带 auto=1&task=... 跳转（优先层级协作台）
   useEffect(() => {
     if (teams.length === 0 || selectedKey) return;
     const targetAgentId = searchParams.get('agentId');
     const matched = targetAgentId
       ? teams.find((team) => team.agentId === targetAgentId)
       : undefined;
-    const fromChat = searchParams.get('auto') === '1' && !!searchParams.get('task');
+    const fromChat =
+      searchParams.get('auto') === '1' && !!searchParams.get('task');
     const preferred =
       fromChat && !targetAgentId
         ? teams.find((team) => team.process === 'hierarchical') ?? teams[0]
@@ -108,12 +158,7 @@ const AgentTeamPage = () => {
     setSelectedKey(teamKey(fallback));
   }, [teams, selectedKey, searchParams]);
 
-  const handleSelect = useCallback((_team: IAgentTeamSummary, key: string) => {
-    setSelectedKey(key);
-  }, []);
-
-  // 新建的团队要立刻被选中：列表是异步刷新的，所以记下刚建好的 agentId，
-  // 等它出现在 teams 里再定位，而不是拿着还没被解析出来的信息去拼 key。
+  // 新建团队完成后自动选中
   useEffect(() => {
     if (!pendingAgent) return;
     const created = teams.find((team) => team.agentId === pendingAgent);
@@ -121,6 +166,97 @@ const AgentTeamPage = () => {
     setSelectedKey(teamKey(created));
     setPendingAgent(undefined);
   }, [teams, pendingAgent]);
+
+  // 开始执行时自动展开右侧执行看板并切到实时执行流程
+  useEffect(() => {
+    if (!running) return;
+    setStudioOpen(true);
+    setStudioTab('timeline');
+  }, [running]);
+
+  const cards = useMemo(
+    () =>
+      buildBoardCards({
+        progress,
+        delegations: (snapshot?.outputs?.delegations ??
+          []) as IDelegationLike[],
+        planTasks: selectedTeam?.tasks ?? [],
+        workers: selectedTeam?.workers ?? [],
+      }),
+    [progress, snapshot, selectedTeam],
+  );
+
+  const archiveCurrentRun = useCallback(() => {
+    if (!query || running) return;
+    const outputs = snapshot?.outputs ?? {};
+    const structured = outputs.structured ?? {};
+    const conclusion = buildConclusion(structured, outputs, answer);
+    const failed = Boolean(error || outputs._ERROR);
+    if (!conclusion && !failed) return;
+
+    const ownerKey = activeRunTeamKey || selectedKey || '';
+    const ownerTitle =
+      teams.find((tm) => teamKey(tm) === ownerKey)?.agentTitle ||
+      selectedTeam?.agentTitle ||
+      '';
+
+    setRunHistory((prev) => {
+      const duplicate = prev.some(
+        (item) =>
+          item.teamKey === ownerKey &&
+          item.query === query &&
+          item.conclusion === conclusion,
+      );
+      if (duplicate) return prev;
+      return [
+        ...prev,
+        {
+          id: `${Date.now()}-${prev.length}`,
+          teamKey: ownerKey,
+          teamTitle: ownerTitle,
+          query,
+          conclusion,
+          elapsedMs: snapshot?.elapsedMs,
+          cardCount: cards.filter((c) => c.source === 'live').length,
+          failed,
+          timestamp: Date.now(),
+        },
+      ].slice(-12);
+    });
+  }, [
+    query,
+    running,
+    snapshot,
+    answer,
+    error,
+    activeRunTeamKey,
+    selectedKey,
+    teams,
+    selectedTeam,
+    cards,
+  ]);
+
+  const handleSelect = useCallback(
+    (_team: IAgentTeamSummary, key: string) => {
+      if (key === selectedKey) return;
+      if (!running && query) {
+        archiveCurrentRun();
+        reset?.();
+        setActiveRunTeamKey(undefined);
+        setFocusedCardId(undefined);
+      }
+      setSelectedKey(key);
+    },
+    [selectedKey, running, query, archiveCurrentRun, reset],
+  );
+
+  const handleNewTask = useCallback(() => {
+    if (running) return;
+    archiveCurrentRun();
+    reset?.();
+    setActiveRunTeamKey(undefined);
+    setFocusedCardId(undefined);
+  }, [running, archiveCurrentRun, reset]);
 
   const handleOpenCreate = useCallback(() => {
     setCreateOpen(true);
@@ -131,8 +267,6 @@ const AgentTeamPage = () => {
     setPendingAgent(agentId);
   }, []);
 
-  // 协作的成员来自"已经建好的智能体"，不是在这里现写一份配置：选择结果写回
-  // 团队节点自身的 workers，画布与看板读的是同一份。
   const handleAssign = useCallback(
     (team: IAgentTeamSummary, workerIds: string[]) => {
       assign.mutate({ team, workerIds });
@@ -140,8 +274,6 @@ const AgentTeamPage = () => {
     [assign],
   );
 
-  // 协作方式属于团队本身，执行前可改、执行中锁定：改的是画布上的那一份定义，
-  // 看板与画布因此永远读同一个 process。
   const handleProcessChange = useCallback(
     (process: AgentTeamProcess) => {
       if (!selectedTeam || running) return;
@@ -170,155 +302,538 @@ const AgentTeamPage = () => {
     [navigate],
   );
 
+  const dispatchPrompt = useCallback(
+    (rawPrompt: string) => {
+      if (!selectedTeam || running) return;
+      const trimmed = rawPrompt.trim();
+      if (!trimmed) return;
+      archiveCurrentRun();
+      setFocusedCardId(undefined);
+      setActiveRunTeamKey(teamKey(selectedTeam));
+      run(selectedTeam.agentId, trimmed);
+    },
+    [selectedTeam, running, archiveCurrentRun, run],
+  );
+
   const handleRun = useCallback(() => {
     if (!selectedTeam || !task.trim() || running) return;
-    run(selectedTeam.agentId, task.trim());
-  }, [selectedTeam, task, running, run]);
+    const trimmed = task.trim();
+    dispatchPrompt(trimmed);
+    setTask('');
+  }, [selectedTeam, task, running, dispatchPrompt]);
 
   const handleRetry = useCallback(() => {
     refetch();
   }, [refetch]);
 
-  // 从聊天页判定为协作任务跳转而来时，用户可能只是误入：给一条回到对话的路。
   const handleBackToChat = useCallback(() => {
     navigate(Routes.Chats);
   }, [navigate]);
 
-  // 从聊天页跳过来时（auto=1）直接开始这次协作：用户是在对话里已经表达完
-  // 需求才被带过来的，再让他点一次"分发任务"只会多一步。团队按键选择逻辑
-  // 已经在上面的默认团队里定好（层级协作台优先）。
+  // 从聊天页跳转（auto=1）自动触发一次协作
   useEffect(() => {
     if (autoRunRef.current) return;
     if (searchParams.get('auto') !== '1') return;
     if (!selectedTeam || !task.trim()) return;
     autoRunRef.current = true;
+    setActiveRunTeamKey(teamKey(selectedTeam));
     run(selectedTeam.agentId, task.trim());
   }, [searchParams, selectedTeam, task, run]);
 
-  const cards = useMemo(
+  const grouped = useMemo(() => groupCardsByColumn(cards), [cards]);
+  const hasThread = Boolean(running || query || snapshot || answer || error);
+  const selectedProcessIcon = selectedTeam
+    ? PROCESS_ICONS[selectedTeam.process]
+    : undefined;
+  const SelectedIcon = selectedProcessIcon;
+
+  const teamHistory = useMemo(
     () =>
-      buildBoardCards({
-        progress,
-        delegations: (snapshot?.outputs?.delegations ?? []) as IDelegationLike[],
-        planTasks: selectedTeam?.tasks ?? [],
-        workers: selectedTeam?.workers ?? [],
-      }),
-    [progress, snapshot, selectedTeam],
+      selectedKey
+        ? runHistory.filter((item) => item.teamKey === selectedKey)
+        : [],
+    [runHistory, selectedKey],
   );
 
+  const openStudioWithTab = useCallback(
+    (nextTab: StudioTab, focusId?: string) => {
+      if (focusId) setFocusedCardId(focusId);
+      setStudioTab(nextTab);
+      setStudioOpen(true);
+    },
+    [],
+  );
+
+  const toggleStudio = useCallback(() => {
+    setStudioOpen((v) => {
+      const next = !v;
+      if (!next) {
+        setStudioWide(false);
+        if (autoCollapsedForWideRef.current) {
+          autoCollapsedForWideRef.current = false;
+          setSidebarCollapsed(false);
+        }
+      }
+      return next;
+    });
+  }, []);
+
+  const handleStudioWideChange = useCallback(
+    (nextWide: boolean) => {
+      setStudioWide(nextWide);
+      if (nextWide && !sidebarCollapsed && window.innerWidth < 1680) {
+        autoCollapsedForWideRef.current = true;
+        setSidebarCollapsed(true);
+      } else if (!nextWide && autoCollapsedForWideRef.current) {
+        autoCollapsedForWideRef.current = false;
+        setSidebarCollapsed(false);
+      }
+    },
+    [sidebarCollapsed],
+  );
+
+  const handleCloseStudio = useCallback(() => {
+    setStudioOpen(false);
+    setStudioWide(false);
+    if (autoCollapsedForWideRef.current) {
+      autoCollapsedForWideRef.current = false;
+      setSidebarCollapsed(false);
+    }
+  }, []);
+
+  const assigningThis =
+    Boolean(selectedTeam) &&
+    assign.isPending &&
+    assign.variables &&
+    teamKey(assign.variables.team) === teamKey(selectedTeam!);
+
+  const assignFailureThis =
+    selectedTeam &&
+    assign.error &&
+    assign.variables &&
+    teamKey(assign.variables.team) === teamKey(selectedTeam)
+      ? assign.error.message
+      : undefined;
+
+  const studioStatusState = running
+    ? 'running'
+    : grouped.failed.length > 0
+      ? 'failed'
+      : grouped.done.length > 0
+        ? 'done'
+        : 'idle';
+
+  const topbarWorkers = selectedTeam?.workers.slice(0, 3) ?? [];
+  const topbarOverflow = Math.max(
+    0,
+    (selectedTeam?.workers.length ?? 0) - topbarWorkers.length,
+  );
+  const topologyHubLabel = selectedTeam
+    ? TOPOLOGY_HUB_LABEL[selectedTeam.process]
+    : undefined;
+
   return (
-    <section className="flex h-full flex-col gap-4 p-5">
-      <header className="relative z-40 flex flex-col gap-3">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h1 className="text-lg font-semibold text-text-primary">
-              {t('flow.agentTeam.page.title')}
-            </h1>
-            <p className="mt-1 text-xs text-text-secondary">
-              {t('flow.agentTeam.page.description')}
-            </p>
+    <section className="gk-root" data-testid="grok-agent-team">
+      <GrokSidebar
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed(true)}
+        teams={teams}
+        loading={loading}
+        teamsError={teamsError}
+        selectedKey={selectedKey}
+        runningTeamKey={running ? activeRunTeamKey || selectedKey : undefined}
+        onSelect={handleSelect}
+        onOpenCanvas={handleOpenCanvas}
+        onCreate={handleOpenCreate}
+        onRetry={handleRetry}
+        onBackToChat={handleBackToChat}
+      />
+
+      <main className="gk-main">
+        <header className="gk-topbar">
+          <div className="gk-topbar-left">
+            {sidebarCollapsed ? (
+              <button
+                type="button"
+                data-testid="grok-sidebar-expand"
+                className="gk-icon-btn"
+                title="展开侧边栏"
+                aria-label="展开侧边栏"
+                onClick={() => setSidebarCollapsed(false)}
+              >
+                <PanelLeftOpen size={16} />
+              </button>
+            ) : null}
+
+            <div className="gk-topbar-team">
+              <h1 className="gk-topbar-title">
+                {selectedTeam?.agentTitle || t('flow.agentTeam.page.title')}
+              </h1>
+              {selectedTeam ? (
+                <>
+                  <span
+                    className="gk-mode-badge"
+                    data-process={selectedTeam.process}
+                  >
+                    {SelectedIcon ? <SelectedIcon size={12} /> : null}
+                    <span>
+                      {t(`flow.agentTeam.process.${selectedTeam.process}.label`)}
+                    </span>
+                  </span>
+
+                  <button
+                    type="button"
+                    className="gk-topbar-roster-btn hidden md:inline-flex"
+                    title="调整团队成员"
+                    onClick={() => openStudioWithTab('config')}
+                  >
+                    <span className="gk-avatar-stack">
+                      {topbarWorkers.map((w) => (
+                        <span key={w.id} className="gk-avatar-stack-item">
+                          <ChatMascotAvatar
+                            seed={w.agent_id || w.id || w.name || ''}
+                            size={16}
+                            animateEyes={false}
+                          />
+                        </span>
+                      ))}
+                    </span>
+                    <span className="tabular-nums">
+                      {topbarOverflow > 0
+                        ? `${selectedTeam.workers.length} 位成员`
+                        : `${selectedTeam.workers.length} 成员`}
+                    </span>
+                  </button>
+                </>
+              ) : null}
+            </div>
           </div>
-          <Button variant="transparent" onClick={handleBackToChat}>
-            {t('flow.agentTeam.page.backToChat')}
-          </Button>
-        </div>
-        <div className="relative z-20 flex items-center gap-2">
-          {selectedTeam && (
-            <ProcessMenu
-              value={selectedTeam.process}
-              locked={running}
-              saving={setProcess.isPending}
-              onChange={handleProcessChange}
+
+          <div className="gk-topbar-right">
+            {hasThread && !running ? (
+              <button
+                type="button"
+                data-testid="grok-new-task-btn"
+                className="gk-pill-btn"
+                title="开启新任务"
+                onClick={handleNewTask}
+              >
+                <RotateCw size={12} />
+                <span className="gk-topbar-btn-label hidden sm:inline">
+                  新任务
+                </span>
+              </button>
+            ) : null}
+
+            <button
+              type="button"
+              className="gk-icon-btn"
+              title="重播入场动画"
+              aria-label="重播入场动画"
+              onClick={handleReplayIntro}
+            >
+              <Sparkles size={15} />
+            </button>
+
+            {selectedTeam ? (
+              <button
+                type="button"
+                className="gk-icon-btn"
+                title={t('flow.agentTeam.page.viewCanvas')}
+                aria-label={t('flow.agentTeam.page.viewCanvas')}
+                onClick={() => handleOpenCanvas(selectedTeam)}
+              >
+                <ExternalLink size={15} />
+              </button>
+            ) : null}
+
+            <button
+              type="button"
+              data-testid="grok-config-toggle"
+              className="gk-pill-btn"
+              title="协作调整"
+              data-active={String(studioOpen && studioTab === 'config')}
+              onClick={() =>
+                studioOpen && studioTab === 'config'
+                  ? handleCloseStudio()
+                  : openStudioWithTab('config')
+              }
+            >
+              <SlidersHorizontal size={13} />
+              <span className="gk-topbar-btn-label hidden sm:inline">
+                协作调整
+              </span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="dispatch-dock-toggle"
+              className="gk-pill-btn"
+              data-active={String(studioOpen && studioTab !== 'config')}
+              onClick={() => {
+                if (studioOpen && studioTab !== 'config') {
+                  toggleStudio();
+                } else {
+                  openStudioWithTab(running ? 'timeline' : 'board');
+                }
+              }}
+            >
+              <span className="gk-status-dot" data-state={studioStatusState} />
+              <Kanban size={13} />
+              <span className="gk-topbar-btn-label">
+                {t('flow.agentTeam.page.dock.title')}
+              </span>
+              {cards.length > 0 ? (
+                <span className="tabular-nums opacity-75">
+                  {grouped.done.length}/{cards.length}
+                </span>
+              ) : null}
+            </button>
+          </div>
+        </header>
+
+        <div className="gk-stage-scroll" data-testid="agent-team-stage">
+          {!hasThread ? (
+            <div className="gk-hero">
+              <div className="gk-hero-head">
+                <span className="gk-hero-kicker">
+                  <img
+                    src="/logo.svg?v=zhiliurag"
+                    alt="logo"
+                    className="gk-hero-kicker-logo dark:invert"
+                  />
+                  <span>智流RAG · {t('flow.agentTeam.page.title')}</span>
+                </span>
+                <h2 className="gk-hero-title">
+                  {selectedTeam
+                    ? selectedTeam.agentTitle
+                    : t('flow.agentTeam.page.title')}
+                </h2>
+                <p className="gk-hero-sub">
+                  {selectedTeam
+                    ? t(
+                        `flow.agentTeam.process.${selectedTeam.process}.description`,
+                      )
+                    : t('flow.agentTeam.page.description')}
+                </p>
+              </div>
+
+              {/* 可视化协作编排拓扑预览条 */}
+              {selectedTeam ? (
+                <div
+                  className="gk-topology-card"
+                  data-process={selectedTeam.process}
+                >
+                  <div className="gk-topology-head">
+                    <span className="gk-topology-label">
+                      {SelectedIcon ? (
+                        <SelectedIcon
+                          size={13}
+                          className="text-[var(--proc-fg,var(--gk-brand))]"
+                        />
+                      ) : null}
+                      <span>
+                        {t(
+                          `flow.agentTeam.process.${selectedTeam.process}.label`,
+                        )}{' '}
+                        · 协作编排
+                      </span>
+                    </span>
+                    <span className="gk-topology-meta">
+                      {selectedTeam.workers.length} 位智能体 · 最大委派{' '}
+                      {selectedTeam.maxDelegations} 次
+                    </span>
+                  </div>
+
+                  <div className="gk-topology-flow">
+                    {topologyHubLabel ? (
+                      <>
+                        <span className="gk-topo-hub">
+                          {SelectedIcon ? <SelectedIcon size={13} /> : null}
+                          <span>{topologyHubLabel}</span>
+                        </span>
+                        <ArrowRight size={14} className="gk-topo-arrow" />
+                      </>
+                    ) : null}
+
+                    {selectedTeam.workers.map((worker, idx) => {
+                      const roleTag = memberRoleBadge(
+                        selectedTeam.process,
+                        idx,
+                      );
+                      const isSeq = selectedTeam.process === 'sequential';
+                      return (
+                        <Fragment key={worker.id}>
+                          <span
+                            className="gk-member-chip"
+                            title={
+                              worker.description ||
+                              worker.role ||
+                              worker.name ||
+                              worker.id
+                            }
+                          >
+                            <ChatMascotAvatar
+                              seed={
+                                worker.agent_id || worker.id || worker.name || ''
+                              }
+                              size={22}
+                              animateEyes={false}
+                            />
+                            <span className="max-w-[128px] truncate">
+                              {worker.name || worker.id}
+                            </span>
+                            {roleTag ? (
+                              <span className="gk-member-role-tag">
+                                {roleTag}
+                              </span>
+                            ) : null}
+                          </span>
+                          {isSeq && idx < selectedTeam.workers.length - 1 ? (
+                            <ArrowRight size={13} className="gk-topo-arrow" />
+                          ) : null}
+                        </Fragment>
+                      );
+                    })}
+
+                    {selectedTeam.judge ? (
+                      <>
+                        <ArrowRight size={14} className="gk-topo-arrow" />
+                        <span className="gk-topo-hub">
+                          <Gavel size={13} />
+                          <span>裁决 · {selectedTeam.judge}</span>
+                        </span>
+                      </>
+                    ) : null}
+
+                    <button
+                      type="button"
+                      className="gk-member-edit-chip"
+                      onClick={() => openStudioWithTab('config')}
+                    >
+                      <Plus size={12} />
+                      <span>调整成员</span>
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              <GrokPromptBar
+                value={task}
+                onChange={setTask}
+                onSubmit={handleRun}
+                onStop={stop}
+                running={running}
+                disabled={!selectedTeam}
+                process={selectedTeam?.process}
+                processSaving={setProcess.isPending}
+                onProcessChange={handleProcessChange}
+                memberCount={selectedTeam?.workers.length ?? 0}
+                onOpenMembers={() => openStudioWithTab('config')}
+                menuPlacement="down"
+              />
+
+              {setProcess.error ? (
+                <p className="text-xs text-[var(--gk-error)]">
+                  {t('flow.agentTeam.page.processFailed')}
+                </p>
+              ) : null}
+
+              {/* 三列结构化场景模板卡 */}
+              {selectedTeam ? (
+                <div className="gk-suggestions-grid">
+                  {QUICK_PROMPT_CARDS.map((item) => {
+                    const CardIcon = item.icon;
+                    return (
+                      <button
+                        key={item.title}
+                        type="button"
+                        className="gk-suggestion-card"
+                        onClick={() => setTask(item.prompt)}
+                      >
+                        <div className="gk-suggestion-top">
+                          <span className="gk-suggestion-icon">
+                            <CardIcon size={14} />
+                          </span>
+                          <span className="gk-suggestion-tag">{item.tag}</span>
+                        </div>
+                        <span className="gk-suggestion-title">
+                          {item.title}
+                        </span>
+                        <span className="gk-suggestion-desc">
+                          {item.prompt}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <GrokResultView
+              team={selectedTeam}
+              query={query}
+              cards={cards}
+              snapshot={snapshot}
+              answer={answer}
+              error={error}
+              running={running}
+              history={teamHistory}
+              onOpenStudio={(focusId) =>
+                openStudioWithTab('timeline', focusId)
+              }
+              onRerun={(prompt) => dispatchPrompt(prompt)}
             />
           )}
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            <DispatchSeek
+        </div>
+
+        {hasThread ? (
+          <div className="gk-composer-dock">
+            <GrokPromptBar
               value={task}
-              placeholder={t('flow.agentTeam.page.taskPlaceholder')}
-              label={
-                running
-                  ? t('flow.agentTeam.page.running')
-                  : t('flow.agentTeam.page.run')
-              }
-              running={running}
-              disabled={!selectedTeam}
               onChange={setTask}
               onSubmit={handleRun}
+              onStop={stop}
+              running={running}
+              disabled={!selectedTeam}
+              process={selectedTeam?.process}
+              processSaving={setProcess.isPending}
+              onProcessChange={handleProcessChange}
+              memberCount={selectedTeam?.workers.length ?? 0}
+              onOpenMembers={() => openStudioWithTab('config')}
+              menuPlacement="up"
             />
-            {running && (
-              <Button variant="transparent" onClick={stop}>
-                {t('flow.agentTeam.page.stop')}
-              </Button>
-            )}
+            {setProcess.error ? (
+              <p className="mx-auto mt-2 max-w-[820px] text-xs text-[var(--gk-error)]">
+                {t('flow.agentTeam.page.processFailed')}
+              </p>
+            ) : null}
           </div>
-        </div>
-        {setProcess.error ? (
-          <p className="text-xs text-state-error">
-            {t('flow.agentTeam.page.processFailed')}
-          </p>
         ) : null}
-      </header>
+      </main>
 
-      <div className="relative min-h-0 flex-1">
-        <div
-          data-testid="agent-team-stage"
-          className="flex h-full min-h-0 w-full items-center justify-center"
-        >
-          {selectedTeam ? (
-            <div className="flex h-full w-full items-center justify-center">
-              <VoteOrbit
-                workers={selectedTeam.workers}
-                cards={cards}
-                running={running}
-                entranceActive={entrancePhase !== 'done'}
-                landedAnchors={landedAnchors}
-                cascadeStarted={cascadeStarted}
-              />
-            </div>
-          ) : null}
-        </div>
-
-        <MemberDeck team={selectedTeam} cards={cards} running={running} />
-
-        <ExecutionFlowBoard
-          team={selectedTeam}
-          cards={cards}
-          progress={progress}
-          snapshot={snapshot}
-          running={running}
-          query={query}
-        />
-
-        <TeamHover
-          teams={teams}
-          loading={loading}
-          selectedKey={selectedKey}
-          teamsError={teamsError}
-          roster={roster}
-          assigningKey={
-            assign.isPending ? teamKey(assign.variables!.team) : undefined
-          }
-          assignFailedKey={
-            assign.error && assign.variables
-              ? teamKey(assign.variables.team)
-              : undefined
-          }
-          assignFailure={assign.error?.message}
-          onSelect={handleSelect}
-          onOpenCanvas={handleOpenCanvas}
-          onAssign={handleAssign}
-          onRetry={handleRetry}
-          onCreate={handleOpenCreate}
-        />
-      </div>
-
-      <WorkbenchDock
-        cards={cards}
+      <GrokStudioPanel
+        open={studioOpen}
+        tab={studioTab}
+        onTabChange={setStudioTab}
+        onClose={handleCloseStudio}
+        wide={studioWide}
+        onWideChange={handleStudioWideChange}
         team={selectedTeam}
+        cards={cards}
+        progress={progress}
         snapshot={snapshot}
-        answer={answer}
-        error={error}
         running={running}
+        query={query}
+        focusedCardId={focusedCardId}
+        roster={roster}
+        processSaving={setProcess.isPending}
+        processError={setProcess.error}
+        onProcessChange={handleProcessChange}
+        onAssign={handleAssign}
+        assigning={Boolean(assigningThis)}
+        assignFailure={assignFailureThis}
+        onOpenCanvas={handleOpenCanvas}
       />
 
       <NewTeamDialog
@@ -329,13 +844,13 @@ const AgentTeamPage = () => {
         onCreated={handleCreated}
       />
 
-      {entrancePhase !== 'done' ? (
-        <AgentTeamEntrance
-          onSettling={handleEntranceSettling}
-          onAnchorLand={handleAnchorLand}
-          onCascadeStart={handleCascadeStart}
-          onComplete={handleEntranceComplete}
-        />
+      {showIntro ? (
+        <Suspense fallback={null}>
+          <LazyCursorSwarmIntro
+            key={introRunId}
+            onComplete={() => setShowIntro(false)}
+          />
+        </Suspense>
       ) : null}
     </section>
   );

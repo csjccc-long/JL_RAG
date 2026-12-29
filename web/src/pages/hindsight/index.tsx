@@ -146,7 +146,7 @@ const HindsightPage = () => {
           ))}
         </TabsList>
 
-        <div className="relative min-h-0 flex-1 overflow-auto pt-4">
+        <div className="relative min-h-0 flex-1 overflow-hidden pt-3">
           <OrbitalNav.Provider value={gotoModule}>
             <TabsContent value="overview" className="mt-0 h-full">
               <OverviewTab status={status} bank={bank} />

@@ -125,14 +125,15 @@ export function DatasetTable({
   });
 
   return (
-    <div className="w-full">
-      <Table
-        rootClassName={
-          bulkOperateBarVisible
-            ? 'max-h-[calc(100vh-320px)]'
-            : 'max-h-[calc(100vh-280px)]'
-        }
-      >
+    <div className="flex min-h-0 flex-1 flex-col gap-3.5 w-full">
+      <div className="ds-table-shell flex-1 min-h-0">
+        <Table
+          rootClassName={
+            bulkOperateBarVisible
+              ? 'max-h-[calc(100vh-340px)]'
+              : 'max-h-[calc(100vh-295px)]'
+          }
+        >
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (
             <TableRow key={headerGroup.id}>
@@ -179,8 +180,9 @@ export function DatasetTable({
             </TableRow>
           )}
         </TableBody>
-      </Table>
-      <div className="flex items-center justify-end  py-4 absolute bottom-3 right-8">
+        </Table>
+      </div>
+      <div className="flex items-center justify-end pt-1">
         <div className="space-x-2">
           <RAGFlowPagination
             {...pick(pagination, 'current', 'pageSize')}

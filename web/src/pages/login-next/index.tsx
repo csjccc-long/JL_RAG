@@ -382,7 +382,7 @@ const Login = () => {
             <div className="flex items-center">
               <div className="w-12 h-12 p-2 rounded-lg flex items-center justify-center mr-3">
                 <img
-                  src={'/logo.svg?v=aperture'}
+                  src={'/logo.svg?v=zhiliurag'}
                   alt="logo"
                   className="size-8 mr-[12] cursor-pointer dark:invert"
                 />

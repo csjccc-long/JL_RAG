@@ -16,7 +16,7 @@
     opacity 260ms ease,
     -webkit-mask-position 0ms linear;
   /* the print only exists inside the logo-shaped window the curtain opens */
-  -webkit-mask-image: url("/logo-mask-soft.png");
+  -webkit-mask-image: url("/logo-mask-soft.png?v=zhiliu");
   -webkit-mask-repeat: no-repeat;
   -webkit-mask-size: var(--halftone-logo, 0px) var(--halftone-logo, 0px);
   -webkit-mask-position: calc(
@@ -24,7 +24,7 @@
     )
     calc(var(--halftone-y, 50%) - var(--halftone-logo, 0px) * 0.5);
 
-  mask-image: url("/logo-mask-soft.png");
+  mask-image: url("/logo-mask-soft.png?v=zhiliu");
   mask-repeat: no-repeat;
   mask-size: var(--halftone-logo, 0px) var(--halftone-logo, 0px);
   mask-position: calc(var(--halftone-x, 50%) - var(--halftone-logo, 0px) * 0.5)

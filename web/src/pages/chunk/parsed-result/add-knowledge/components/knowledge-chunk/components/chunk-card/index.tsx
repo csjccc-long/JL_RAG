@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 import { sanitizeHtmlWithImagesAsText } from '@/utils/dom-util';
 import { CheckedState } from '@radix-ui/react-checkbox';
 import classNames from 'classnames';
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChunkTextMode } from '../../constant';
 import styles from './index.module.less';
@@ -69,9 +69,18 @@ const ChunkCard = ({
     ((item.doc_type_kwd &&
       String(item.doc_type_kwd)?.toLowerCase()) as ChunkDocType) || 'text';
 
+  const sanitizedHtml = useMemo(
+    () => sanitizeHtmlWithImagesAsText(item.content_with_weight).trim(),
+    [item.content_with_weight],
+  );
+
   return (
     <Card
       as="article"
+      style={{
+        contentVisibility: 'auto',
+        containIntrinsicSize: 'auto 140px',
+      }}
       className={classNames(
         'relative flex-none p-3 pt-6 shadow-none transition-colors',
         selected && 'bg-text-primary/15',
@@ -128,7 +137,7 @@ const ChunkCard = ({
         >
           <div
             dangerouslySetInnerHTML={{
-              __html: sanitizeHtmlWithImagesAsText(item.content_with_weight).trim(),
+              __html: sanitizedHtml,
             }}
             className={classNames(
               // Keep whitespaces?
@@ -151,4 +160,4 @@ const ChunkCard = ({
   );
 };
 
-export default ChunkCard;
+export default memo(ChunkCard);

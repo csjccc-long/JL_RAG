@@ -94,6 +94,7 @@ class HindsightEngine:
         chunk_chars: int = CHUNK_CHARS,
         vector_backend: str = BACKEND_AUTO,
         vector_index_prefix: str = DEFAULT_INDEX_PREFIX,
+        pg_dsn: str = "",
         vector_index: BaseVectorIndex | None = None,
     ):
         self.db_path = Path(db_path).expanduser()
@@ -111,6 +112,7 @@ class HindsightEngine:
         # SQLite rows stay the source of truth so the index can be rebuilt.
         self.vector_backend = vector_backend or BACKEND_AUTO
         self.vector_index_prefix = vector_index_prefix or DEFAULT_INDEX_PREFIX
+        self.pg_dsn = str(pg_dsn or "").strip()
         self._vector_index = vector_index
         self._vector_dirty = False
         self._store: MemoryStore | None = None
@@ -132,7 +134,10 @@ class HindsightEngine:
         """Where writes go: the configured index, built on first use."""
         if self._vector_index is None:
             self._vector_index = build_vector_index(
-                self.store, backend=self.vector_backend, prefix=self.vector_index_prefix
+                self.store,
+                backend=self.vector_backend,
+                prefix=self.vector_index_prefix,
+                pg_dsn=self.pg_dsn,
             )
         return self._vector_index
 
@@ -185,6 +190,11 @@ class HindsightEngine:
                 kind=units[unit_id].kind if unit_id in units else "fact",
                 document_id=units[unit_id].document_id if unit_id in units else "",
                 tags=tuple(units[unit_id].tags or ()) if unit_id in units else (),
+                fact_type=units[unit_id].fact_type if unit_id in units else "world",
+                occurred_start=units[unit_id].occurred_start if unit_id in units else None,
+                occurred_end=units[unit_id].occurred_end if unit_id in units else None,
+                mentioned_at=units[unit_id].mentioned_at if unit_id in units else None,
+                superseded_by=units[unit_id].superseded_by if unit_id in units else None,
             )
             for unit_id, vector in vectors.items() if vector
         ]
@@ -360,7 +370,20 @@ class HindsightEngine:
             vector = vectors[index] if index < len(vectors) else None
             self.store.insert_unit(unit, tokenize(unit.text), vector)
             if vector:
-                indexed.append(VectorItem(unit.id, vector, document_id=doc_id, tags=tuple(tags)))
+                indexed.append(
+                    VectorItem(
+                        unit.id,
+                        vector,
+                        kind=unit.kind,
+                        document_id=doc_id,
+                        tags=tuple(tags),
+                        fact_type=unit.fact_type,
+                        occurred_start=unit.occurred_start,
+                        occurred_end=unit.occurred_end,
+                        mentioned_at=unit.mentioned_at,
+                        superseded_by=unit.superseded_by,
+                    )
+                )
             names = [aliases.get(name.lower(), name) for name in fact.entities]
             self.store.add_entities(tenant_id, bank, unit.id, names)
             stored += 1
@@ -920,6 +943,7 @@ def get_hindsight_engine(settings: Any = None) -> HindsightEngine:
         chunk_chars=getattr(settings, "chunk_chars", CHUNK_CHARS),
         vector_backend=getattr(settings, "vector_backend", BACKEND_AUTO),
         vector_index_prefix=getattr(settings, "vector_index_prefix", DEFAULT_INDEX_PREFIX),
+        pg_dsn=getattr(settings, "pg_dsn", ""),
     )
     if from_config:
         _ENGINE = engine

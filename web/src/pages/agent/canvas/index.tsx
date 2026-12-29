@@ -38,8 +38,7 @@ import { useMoveNote } from '../hooks/use-move-note';
 import { usePlaceholderManager } from '../hooks/use-placeholder-manager';
 import { useDropdownManager } from './context';
 
-import { AgentBackground } from '@/components/canvas/background';
-import Spotlight from '@/components/spotlight';
+import { ParticleMatrixBackground } from '@/components/canvas/particle-matrix-background';
 import { useNodeLoading } from '../hooks/use-node-loading';
 import {
   useHideFormSheetOnNodeDeletion,
@@ -278,37 +277,41 @@ function AgentCanvas({ drawerVisible, hideDrawer }: IProps) {
       currentEventListWithoutMessageById,
     });
   return (
-    <div className={cn(styles.canvasWrapper, 'px-5 pb-5')}>
+    <div className={cn(styles.canvasWrapper, 'p-3')}>
       <svg
         xmlns="http://www.w3.org/2000/svg"
-        style={{ position: 'absolute', top: 10, left: 0 }}
+        className="pointer-events-none absolute h-0 w-0"
       >
         <defs>
           <marker
-            fill="rgb(var(--accent-primary))"
             id="selected-marker"
-            viewBox="0 0 40 40"
-            refX="8"
-            refY="5"
-            markerUnits="strokeWidth"
-            markerWidth="20"
-            markerHeight="20"
+            viewBox="0 0 12 12"
+            refX="9"
+            refY="6"
+            markerUnits="userSpaceOnUse"
+            markerWidth="11"
+            markerHeight="11"
             orient="auto-start-reverse"
           >
-            <path d="M 0 0 L 10 5 L 0 10 z" />
+            <path
+              d="M 1.5 2 L 10 6 L 1.5 10 Q 3.6 6 1.5 2 Z"
+              fill="rgb(var(--accent-primary))"
+            />
           </marker>
           <marker
-            fill="var(--text-disabled)"
             id="logo"
-            viewBox="0 0 40 40"
-            refX="8"
-            refY="5"
-            markerUnits="strokeWidth"
-            markerWidth="20"
-            markerHeight="20"
+            viewBox="0 0 12 12"
+            refX="9"
+            refY="6"
+            markerUnits="userSpaceOnUse"
+            markerWidth="10"
+            markerHeight="10"
             orient="auto-start-reverse"
           >
-            <path d="M 0 0 L 10 5 L 0 10 z" />
+            <path
+              d="M 1.5 2 L 10 6 L 1.5 10 Q 3.6 6 1.5 2 Z"
+              fill="rgba(148, 163, 184, 0.85)"
+            />
           </marker>
         </defs>
       </svg>
@@ -322,55 +325,56 @@ function AgentCanvas({ drawerVisible, hideDrawer }: IProps) {
           startButNotFinishedNodeIds,
         }}
       >
-        <ReactFlow
-          connectionMode={ConnectionMode.Loose}
-          nodes={nodes}
-          onNodesChange={onNodesChange}
-          edges={edges}
-          onEdgesChange={onEdgesChange}
-          fitView
-          onConnect={handleConnect}
-          nodeTypes={nodeTypes}
-          edgeTypes={edgeTypes}
-          onConnectStart={onConnectStart}
-          onConnectEnd={onConnectEnd}
-          onMove={onMove}
-          onNodeClick={onNodeClick}
-          onPaneClick={onPaneClick}
-          onInit={setReactFlowInstance}
-          onSelectionChange={onSelectionChange}
-          nodeOrigin={[0.5, 0]}
-          isValidConnection={isValidConnection}
-          onEdgeMouseEnter={onEdgeMouseEnter}
-          onEdgeMouseLeave={onEdgeMouseLeave}
-          className="h-full"
-          colorMode={theme}
-          defaultEdgeOptions={{
-            type: 'buttonEdge',
-            markerEnd: 'logo',
-            zIndex: 1001, // https://github.com/xyflow/xyflow/discussions/3498
-          }}
-          deleteKeyCode={['Delete', 'Backspace']}
-          onBeforeDelete={handleBeforeDelete}
-          panActivationKeyCode={null}
-        >
-          <AgentBackground></AgentBackground>
-          <Spotlight className="z-0" opcity={0.7} coverage={70} />
-          <Controls
-            position={'bottom-center'}
-            orientation="horizontal"
-            className="bg-bg-base px-4 py-2 h-auto w-auto [&>button]:bg-transparent [&>button]:border-0 [&>button]:text-text-primary [&>button]:hover:bg-bg-base-hover [&>button]:hover:text-text-primary [&>button]:active:bg-bg-base-active [&>button]:p-0 [&>button]:size-4 gap-2.5 rounded-md"
+        <div className="relative flex-1 min-h-0 w-full overflow-hidden rounded-2xl border border-black/[0.08] dark:border-white/[0.09] shadow-[0_1px_3px_rgba(15,23,42,0.04),0_10px_28px_-18px_rgba(15,23,42,0.16)]">
+          <ReactFlow
+            connectionMode={ConnectionMode.Loose}
+            nodes={nodes}
+            onNodesChange={onNodesChange}
+            edges={edges}
+            onEdgesChange={onEdgesChange}
+            fitView
+            onConnect={handleConnect}
+            nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            onConnectStart={onConnectStart}
+            onConnectEnd={onConnectEnd}
+            onMove={onMove}
+            onNodeClick={onNodeClick}
+            onPaneClick={onPaneClick}
+            onInit={setReactFlowInstance}
+            onSelectionChange={onSelectionChange}
+            nodeOrigin={[0.5, 0]}
+            isValidConnection={isValidConnection}
+            onEdgeMouseEnter={onEdgeMouseEnter}
+            onEdgeMouseLeave={onEdgeMouseLeave}
+            className="h-full w-full !bg-[#f8fafc] dark:!bg-[#0b0e14]"
+            colorMode={theme}
+            defaultEdgeOptions={{
+              type: 'buttonEdge',
+              markerEnd: 'logo',
+              zIndex: 1001, // https://github.com/xyflow/xyflow/discussions/3498
+            }}
+            deleteKeyCode={['Delete', 'Backspace']}
+            onBeforeDelete={handleBeforeDelete}
+            panActivationKeyCode={null}
           >
-            <ControlButton>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <NotebookPen className="!fill-none" onClick={showImage} />
-                </TooltipTrigger>
-                <TooltipContent>{t('flow.note')}</TooltipContent>
-              </Tooltip>
-            </ControlButton>
-          </Controls>
-        </ReactFlow>
+            <ParticleMatrixBackground />
+            <Controls
+              position={'bottom-center'}
+              orientation="horizontal"
+              className="!mb-3 bg-white/85 dark:bg-[#141821]/85 backdrop-blur-md border border-black/[0.08] dark:border-white/[0.1] px-3 py-1.5 h-auto w-auto [&>button]:bg-transparent [&>button]:border-0 [&>button]:text-slate-600 dark:[&>button]:text-slate-300 [&>button]:hover:bg-black/[0.05] dark:[&>button]:hover:bg-white/[0.08] [&>button]:hover:text-slate-900 dark:[&>button]:hover:text-white [&>button]:rounded-lg [&>button]:size-7 [&>button]:p-1.5 gap-1 rounded-xl"
+            >
+              <ControlButton>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <NotebookPen className="!fill-none" onClick={showImage} />
+                  </TooltipTrigger>
+                  <TooltipContent>{t('flow.note')}</TooltipContent>
+                </Tooltip>
+              </ControlButton>
+            </Controls>
+          </ReactFlow>
+        </div>
         {visible && (
           <HandleContext.Provider
             value={

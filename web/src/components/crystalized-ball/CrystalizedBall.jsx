@@ -1390,17 +1390,23 @@ const CrystalizedBall = ({
         stirring > 0 ||
         Math.abs(heat.velocity) > 0.01 ||
         Math.hypot(look.vx, look.vy, look.x - lookX, look.y - lookY) > 0.001;
-      if (visible && (moving || introClock < 1 || settling)) raf = requestAnimationFrame(frame);
+      if (visible && !document.hidden && (moving || introClock < 1 || settling)) raf = requestAnimationFrame(frame);
     };
 
     const start = () => {
-      if (raf || !visible || !alive) return;
+      if (raf || !visible || !alive || document.hidden) return;
       last = performance.now();
       raf = requestAnimationFrame(frame);
     };
 
+    // 缓存容器包围盒，避免全站鼠标每次移动触发同步布局回流（Layout Thrashing）
+    let cachedRect = container.getBoundingClientRect();
+    const refreshRect = () => {
+      cachedRect = container.getBoundingClientRect();
+    };
+
     const locate = e => {
-      const rect = container.getBoundingClientRect();
+      const rect = cachedRect;
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
       return { x, y, inside: x >= 0 && y >= 0 && x <= rect.width && y <= rect.height };
@@ -1452,7 +1458,15 @@ const CrystalizedBall = ({
     };
 
     const onVisibility = () => {
-      if (!document.hidden) start();
+      if (document.hidden) {
+        if (raf) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
+      } else {
+        refreshRect();
+        start();
+      }
     };
 
     window.addEventListener('pointermove', onPointerMove, { passive: true });
@@ -1460,13 +1474,24 @@ const CrystalizedBall = ({
     window.addEventListener('pointerout', onPointerOut, { passive: true });
     window.addEventListener('pointerup', onPointerUp, { passive: true });
     window.addEventListener('blur', onPointerLeave);
+    window.addEventListener('resize', refreshRect, { passive: true });
+    window.addEventListener('scroll', refreshRect, { passive: true });
     document.addEventListener('visibilitychange', onVisibility);
 
-    const resizeObserver = new ResizeObserver(resize);
+    const resizeObserver = new ResizeObserver(() => {
+      resize();
+      refreshRect();
+    });
     resizeObserver.observe(container);
     const intersectionObserver = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
-      start();
+      if (visible) {
+        refreshRect();
+        start();
+      } else if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
     });
     intersectionObserver.observe(container);
 
@@ -1494,6 +1519,8 @@ const CrystalizedBall = ({
       window.removeEventListener('pointerout', onPointerOut);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('blur', onPointerLeave);
+      window.removeEventListener('resize', refreshRect);
+      window.removeEventListener('scroll', refreshRect);
       document.removeEventListener('visibilitychange', onVisibility);
       canvas.removeEventListener('webglcontextlost', onContextLost);
       wakeRef.current = null;

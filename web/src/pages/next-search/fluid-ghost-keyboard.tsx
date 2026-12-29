@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { loadCachedGLB } from '@/utils/glb-cache';
+import { disposeThreeObject, disposeWebGLRenderer } from '@/utils/three-dispose';
 import './fluid-ghost-keyboard.css';
 import {
   PALETTE_SHADER_PARAMS,
@@ -110,27 +112,55 @@ function createFloatingGhostBaseGeometry(): {
   // 左侧流畅垂坠裙身回到起点
   shape.bezierCurveTo(-0.36, -0.23, -0.32, -0.04, -0.31, 0.14);
 
-  // 表情完全使用真实几何镂空孔洞（无任何高光或贴图）
-  const leftEye = new THREE.Path();
-  leftEye.absellipse(-0.105, 0.16, 0.044, 0.068, 0, Math.PI * 2, false, 0.08);
-  shape.holes.push(leftEye);
+  // 表情完全使用真实几何镂空孔洞：两个清晰的“叉叉（× ×）”代表删除文本
+  const createCrossHolePath = (
+    cx: number,
+    cy: number,
+    armLen: number,
+    halfThick: number,
+  ) => {
+    const s = Math.SQRT1_2;
+    const t = halfThick;
+    const L = armLen;
+    // 在局部坐标中沿 45° 旋转后的 12 顶点对称 X 形路径（外端 4 个臂 + 内侧 4 个交叉点）
+    const pts: Array<[number, number]> = [
+      // 右上臂外端 -> 右内角
+      [(L - t) * s, (L + t) * s],
+      [(L + t) * s, (L - t) * s],
+      [2 * t * s, 0],
+      // 右下臂外端 -> 下内角
+      [(L + t) * s, -(L - t) * s],
+      [(L - t) * s, -(L + t) * s],
+      [0, -2 * t * s],
+      // 左下臂外端 -> 左内角
+      [-(L - t) * s, -(L + t) * s],
+      [-(L + t) * s, -(L - t) * s],
+      [-2 * t * s, 0],
+      // 左上臂外端 -> 上内角
+      [-(L + t) * s, (L - t) * s],
+      [-(L - t) * s, (L + t) * s],
+      [0, 2 * t * s],
+    ];
+    const path = new THREE.Path();
+    path.moveTo(cx + pts[0][0], cy + pts[0][1]);
+    for (let i = 1; i < pts.length; i += 1) {
+      path.lineTo(cx + pts[i][0], cy + pts[i][1]);
+    }
+    path.closePath();
+    return path;
+  };
 
-  const rightEye = new THREE.Path();
-  rightEye.absellipse(0.105, 0.16, 0.044, 0.068, 0, Math.PI * 2, false, -0.08);
-  shape.holes.push(rightEye);
-
-  const mouth = new THREE.Path();
-  mouth.absellipse(0, 0.02, 0.033, 0.042, 0, Math.PI * 2, false, 0);
-  shape.holes.push(mouth);
+  shape.holes.push(createCrossHolePath(-0.115, 0.145, 0.068, 0.017));
+  shape.holes.push(createCrossHolePath(0.115, 0.145, 0.068, 0.017));
 
   const depth = 0.042;
   const geometry = new THREE.ExtrudeGeometry(shape, {
     depth,
     bevelEnabled: true,
-    bevelSegments: 4,
+    bevelSegments: 3,
     steps: 1,
-    bevelSize: 0.022,
-    bevelThickness: 0.026,
+    bevelSize: 0.011,
+    bevelThickness: 0.018,
     curveSegments: 24,
   });
   // 将厚度沿 Z 轴居中，旋转摇摆时更自然
@@ -601,40 +631,49 @@ export function FluidGhostKeyboard({
     const paperPosAttr = paperGeo.attributes.position as THREE.BufferAttribute;
 
     /** 根据飘飞进度实时弯曲纸张顶点（空中随风波浪起伏 -> 入槽后顺滚筒柔和微卷） */
+    let lastPaperDeformSec = -1;
+    let settledNormalsComputed = false;
     const updatePaperDeform = (
       elapsedSec: number,
       waveStrength: number,
       curlAmount: number,
     ) => {
+      const isIdleBreeze = waveStrength <= 0.05 && curlAmount >= 0.99;
+      if (isIdleBreeze && settledNormalsComputed && elapsedSec - lastPaperDeformSec < 0.04) {
+        return;
+      }
+      lastPaperDeformSec = elapsedSec;
       const count = paperPosAttr.count;
       for (let i = 0; i < count; i += 1) {
         const bx = paperBasePos[i * 3];
         const by = paperBasePos[i * 3 + 1];
-        // u ∈ [-0.5, 0.5] 横向，v ∈ [0, 1] 从底部插槽到顶部纸头
         const u = bx / paperW;
         const v = by / paperH + 0.5;
-
-        // 空中随风飘荡的双波柔韧起伏
         const flutter =
           waveStrength *
           (Math.sin(v * 4.4 - elapsedSec * 6.2 + u * 2.2) * 0.042 +
             Math.cos(u * 4.8 + elapsedSec * 4.6) * 0.024);
-
-        // 入槽后纸头自然向后微卷（贴合打字机滚筒导纸板弧度）
         const curl = -curlAmount * v * v * 0.065;
         paperPosAttr.setZ(i, flutter + curl);
       }
       paperPosAttr.needsUpdate = true;
-      paperGeo.computeVertexNormals();
+      // 仅在剧烈飘飞阶段或刚入槽首帧重算法线，静止微风阶段免去 60fps CPU 全网格法线重算
+      if (!isIdleBreeze || !settledNormalsComputed) {
+        paperGeo.computeVertexNormals();
+        if (isIdleBreeze) settledNormalsComputed = true;
+      }
     };
     const viewDir = new THREE.Vector3(0, 0.66, 0.88).normalize();
     const cameraTarget = new THREE.Vector3(0, 0.18, 0.08);
     let finalCamDist = 1.85;
 
     // 入场动效状态：全屏 fixed 阶段模型以广角超近视距直接怼在镜头前（遮挡大半屏幕），
-    // 蓄势慢转一拍后以 S 型电影运镜曲线潇洒旋转并流畅远离屏幕，最终 1:1 精准落入下方 dock
+    // 蓄势慢转一拍后以 S 型电影运镜曲线潇洒旋转并流畅远离屏幕，最终通过数学恒等投影 0px 误差落入下方 dock
     const INTRO_DURATION = 1.85;
-    let introStartMs: number | null = null;
+    let modelReady = false;
+    let introWarmupFrames = 0;
+    let introElapsedSec = 0;
+    let currentIntroEase = 0;
     const reducedMotion = window.matchMedia(
       '(prefers-reduced-motion: reduce)',
     ).matches;
@@ -660,7 +699,7 @@ export function FluidGhostKeyboard({
     setWrapMode(isFullscreenIntro);
 
     const FINAL_FOV = 31;
-    const CLOSE_FOV = 50; // 怼镜头广角 FOV，大幅放大近大远小的贴脸冲击力
+    const CLOSE_FOV = 54; // 怼镜头广角 FOV，大幅放大近大远小的贴脸冲击力
 
     const computeFinalCamera = (dockW: number, dockH: number) => {
       const dockAspect = dockW / Math.max(1, dockH);
@@ -695,8 +734,16 @@ export function FluidGhostKeyboard({
       computeFinalCamera(dockW, dockH);
 
       if (isFullscreenIntro) {
-        const fullW = Math.max(1, window.innerWidth);
-        const fullH = Math.max(1, window.innerHeight);
+        // 以 canvasWrap 自身的真实屏幕矩形为基准（避免任意祖先 transform/filter 改变 fixed 包含块导致交接瞬移）
+        const wrapRect = canvasWrap.getBoundingClientRect();
+        const fullW = Math.max(
+          1,
+          Math.round(wrapRect.width || window.innerWidth),
+        );
+        const fullH = Math.max(
+          1,
+          Math.round(wrapRect.height || window.innerHeight),
+        );
         if (
           canvas.width !== Math.round(fullW * renderer.getPixelRatio()) ||
           canvas.height !== Math.round(fullH * renderer.getPixelRatio())
@@ -705,57 +752,67 @@ export function FluidGhostKeyboard({
         }
         camera.aspect = fullW / fullH;
 
-        // 广角 FOV 从 50° 平滑收束至最终 31°
-        camera.fov = CLOSE_FOV + (FINAL_FOV - CLOSE_FOV) * introEase;
-
-        // 起始视距极度贴脸怼镜头：模型直接撑满并遮挡屏幕大半区域（约 80%~90% 视口）
-        const closeDist = Math.max(
-          0.52,
-          modelBounds.size.z * 0.42 + modelBounds.size.y * 0.46,
+        // 数学严格恒等的终点全屏 FOV：保证 introEase === 1 时与 dock 局部渲染的 3D 透视逐像素 100% 相同（0px 瞬移）
+        const tanHalfFinal = Math.tan(THREE.MathUtils.degToRad(FINAL_FOV * 0.5));
+        const endFullFov = THREE.MathUtils.radToDeg(
+          2 * Math.atan(tanHalfFinal * (fullH / dockH)),
         );
-        // 终点视距与切回 dock（FINAL_FOV）后 1:1 像素完全等价
-        const endDistInFull = finalCamDist * (fullH / dockH);
-        const dist = closeDist + (endDistInFull - closeDist) * introEase;
+        camera.fov = CLOSE_FOV + (endFullFov - CLOSE_FOV) * introEase;
 
-        // 怼镜头时视角略平（更强的压迫贴脸感），远离后平滑抬升至经典 35° 俯视观赏角
+        // 起始视距极度贴脸怼镜头，终点视距直接收敛至 finalCamDist（不再篡改视距导致透视畸变跳动）
+        const closeDist = Math.max(
+          0.54,
+          modelBounds.size.z * 0.44 + modelBounds.size.y * 0.48,
+        );
+        const dist = closeDist + (finalCamDist - closeDist) * introEase;
+
+        // 怼镜头时视角略平（更强的压迫贴脸感），远离后平滑抬升至与 viewDir 完全一致的俯视观赏角
         const curDir = new THREE.Vector3(
           0,
-          0.32 + (0.66 - 0.32) * introEase,
-          0.95 + (0.88 - 0.95) * introEase,
+          0.32 + (viewDir.y - 0.32) * introEase,
+          0.95 + (viewDir.z - 0.95) * introEase,
         ).normalize();
 
-        camera.position
-          .copy(modelBounds.center)
-          .addScaledVector(curDir, dist);
+        // 统一以 cameraTarget 为原点推远，保证终点相机坐标与 dock 模式严格一致
+        camera.position.copy(cameraTarget).addScaledVector(curDir, dist);
         camera.lookAt(cameraTarget);
 
-        // 视口中心从全屏正中 (0,0) 平滑落位到 dock 盒子的真实屏幕中心，实现 0px 误差无缝交接
+        // 视口中心从全屏正中平滑落位到 dock 盒子的真实相对中心，实现 0px 误差无缝交接
+        const wrapCenterX = wrapRect.left + fullW * 0.5;
+        const wrapCenterY = wrapRect.top + fullH * 0.5;
         const dockCenterX = dockRect.left + dockRect.width * 0.5;
         const dockCenterY = dockRect.top + dockRect.height * 0.5;
-        const shiftX = (fullW * 0.5 - dockCenterX) * introEase;
-        const shiftY = (fullH * 0.5 - dockCenterY) * introEase;
+        const shiftX = (wrapCenterX - dockCenterX) * introEase;
+        const shiftY = (wrapCenterY - dockCenterY) * introEase;
         camera.setViewOffset(fullW, fullH, shiftX, shiftY, fullW, fullH);
         camera.updateProjectionMatrix();
       } else {
         camera.fov = FINAL_FOV;
         camera.clearViewOffset();
-        renderer.setSize(dockW, dockH, false);
+        if (
+          canvas.width !== Math.round(dockW * renderer.getPixelRatio()) ||
+          canvas.height !== Math.round(dockH * renderer.getPixelRatio())
+        ) {
+          renderer.setSize(dockW, dockH, false);
+        }
         camera.aspect = dockW / dockH;
-        camera.position
-          .copy(modelBounds.center)
-          .addScaledVector(viewDir, finalCamDist);
+        camera.position.copy(cameraTarget).addScaledVector(viewDir, finalCamDist);
         camera.lookAt(cameraTarget);
         camera.updateProjectionMatrix();
       }
     };
 
-    // 加载减面优化后的复古打字机 GLB 模型
+    // 加载减面优化后的复古打字机 GLB 模型（走共享 LRU 缓存避免重复下载解析）
     let disposed = false;
     const loader = new GLTFLoader();
-    loader.load(
+    loadCachedGLB(
+      loader,
       '/typewriter-lite.glb',
       (gltf) => {
-        if (disposed) return;
+        if (disposed) {
+          disposeThreeObject(gltf.scene);
+          return;
+        }
         const model = gltf.scene;
         model.traverse((obj) => {
           if ((obj as THREE.Mesh).isMesh) {
@@ -801,22 +858,27 @@ export function FluidGhostKeyboard({
             box.min.z + modelBounds.size.z * 0.48,
           );
         }
-        introStartMs = performance.now();
-        syncRendererAndCamera(reducedMotion ? 1 : 0);
+        modelReady = true;
+        introWarmupFrames = 2; // 跳过首 2 帧 GPU 首次着色器/纹理上传卡顿，防止首帧跳进度
+        introElapsedSec = 0;
+        currentIntroEase = reducedMotion ? 1 : 0;
+        syncRendererAndCamera(currentIntroEase);
         setLoaded(true);
       },
-      undefined,
       () => {
         if (!disposed) {
-          introStartMs = performance.now();
+          modelReady = true;
+          introWarmupFrames = 0;
+          introElapsedSec = 0;
+          currentIntroEase = reducedMotion ? 1 : 0;
           setLoaded(true);
         }
       },
     );
 
-    // 尺寸自适应
+    // 尺寸自适应（使用当前真实进度 currentIntroEase，严禁重置为 0 导致异步 DOM 重排时模型瞬移）
     const updateSize = () => {
-      syncRendererAndCamera(isFullscreenIntro ? 0 : 1);
+      syncRendererAndCamera(isFullscreenIntro ? currentIntroEase : 1);
     };
     updateSize();
     const ro = new ResizeObserver(updateSize);
@@ -908,18 +970,23 @@ export function FluidGhostKeyboard({
       lastFrameMs = now;
       const elapsedSec = (now - startMs) / 1000;
 
-      // 计算入场进度：前 16% 贴脸怼镜头蓄势慢转展示，随后 S 型曲线加速旋转并流畅退远落入 dock
+      // 计算入场进度：使用受钳制的帧步长累加器（杜绝加载掉帧导致进度跳变瞬移）
       let introEase = 1;
       let rawIntro = 1;
       if (!reducedMotion) {
-        if (introStartMs === null) {
+        if (!modelReady) {
           rawIntro = 0;
           introEase = 0;
         } else {
-          rawIntro = Math.min(
-            1,
-            Math.max(0, (now - introStartMs) / (INTRO_DURATION * 1000)),
-          );
+          if (introWarmupFrames > 0) {
+            introWarmupFrames -= 1;
+          } else {
+            introElapsedSec = Math.min(
+              INTRO_DURATION,
+              introElapsedSec + Math.min(0.033, dt),
+            );
+          }
+          rawIntro = Math.min(1, introElapsedSec / INTRO_DURATION);
           if (rawIntro < 0.16) {
             // 前 0.3s 几乎贴在镜头前，让用户清晰感受到巨物怼屏的震撼压迫感
             introEase = (rawIntro / 0.16) * 0.035;
@@ -932,9 +999,10 @@ export function FluidGhostKeyboard({
           }
         }
       }
+      currentIntroEase = introEase;
       const remain = 1 - introEase;
 
-      // 入场结束瞬间无缝切换回 dock 局部定位（1:1 像素对齐，零跳动）
+      // 入场结束瞬间无缝切换回 dock 局部定位（数学 100% 等价投影，零跳动）
       if (isFullscreenIntro) {
         if (rawIntro >= 1) {
           isFullscreenIntro = false;
@@ -962,7 +1030,7 @@ export function FluidGhostKeyboard({
       typewriterGroup.position.y = -recoilRef.current * 0.004;
 
       // ── 3D 信纸入场动画：随打字机退远同步从远处飘飞滑翔，精准插进滚筒卡槽并轻微回弹卡稳 ──
-      if (introStartMs !== null) {
+      if (modelReady) {
         paperMesh.visible = true;
         if (reducedMotion) {
           paperMesh.position.copy(paperSlotPos);
@@ -970,8 +1038,8 @@ export function FluidGhostKeyboard({
           paperMat.opacity = 1;
           updatePaperDeform(elapsedSec, 0, 1);
         } else {
-          // 纸张在入场 0.28s 起飞，1.85s 完成精准滑入卡槽并卡稳
-          const pElapsed = (now - introStartMs) / 1000 - 0.28;
+          // 纸张同步使用受钳制的 introElapsedSec 计时，彻底避免卡顿跳帧
+          const pElapsed = introElapsedSec - 0.28;
           const flyDur = 1.18; // 空中飘飞滑翔至卡槽上方
           const insertDur = 0.36; // 顺着卡槽滑入并轻微回弹卡稳
 
@@ -1139,13 +1207,48 @@ export function FluidGhostKeyboard({
       }
 
       renderer.render(scene, camera);
-      rafId = window.requestAnimationFrame(animate);
+      if (!document.hidden && isInView) {
+        rafId = window.requestAnimationFrame(animate);
+      } else {
+        rafId = 0;
+      }
     };
+
+    let isInView = true;
+    const resumeLoop = () => {
+      if (!disposed && !rafId && !document.hidden && isInView) {
+        lastFrameMs = performance.now();
+        rafId = window.requestAnimationFrame(animate);
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else {
+        resumeLoop();
+      }
+    };
+    const io = new IntersectionObserver(([entry]) => {
+      isInView = entry.isIntersecting;
+      if (isInView) {
+        resumeLoop();
+      } else if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    });
+    io.observe(container);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     rafId = window.requestAnimationFrame(animate);
 
     return () => {
       disposed = true;
       window.cancelAnimationFrame(rafId);
+      io.disconnect();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       ro.disconnect();
       window.removeEventListener('resize', updateSize);
       canvas.removeEventListener('pointermove', handlePointerMove);
@@ -1159,10 +1262,11 @@ export function FluidGhostKeyboard({
         g.material.dispose();
       });
       floatingGhosts.length = 0;
+      disposeThreeObject(typewriterGroup);
       disposables.forEach((d) => d.dispose());
       envTex.dispose();
       pmrem.dispose();
-      renderer.dispose();
+      disposeWebGLRenderer(renderer);
     };
   }, [triggerKeyPress, targetVisualWidth]);
 

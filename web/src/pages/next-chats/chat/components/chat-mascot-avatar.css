@@ -17,20 +17,32 @@
   animation: chat-mascot-pop 0.56s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-.chat-mascot__svg {
+.chat-mascot__sprite {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background-repeat: no-repeat;
+  background-size: 500% 400%;
+  filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.16));
+}
+
+.dark .chat-mascot__sprite {
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.42));
+}
+
+.chat-mascot__eyes-svg {
+  position: relative;
+  z-index: 1;
   display: block;
   width: 100%;
   height: 100%;
   overflow: visible;
-  filter: drop-shadow(0 3px 5px rgba(15, 23, 42, 0.2));
-}
-
-.dark .chat-mascot__svg {
-  filter: drop-shadow(0 4px 7px rgba(0, 0, 0, 0.45));
+  pointer-events: none;
 }
 
 .chat-mascot__face {
-  filter: drop-shadow(0 1px 1.2px rgba(15, 23, 42, 0.22));
+  filter: drop-shadow(0 1px 1.6px rgba(15, 23, 42, 0.2));
 }
 
 .chat-mascot__status {

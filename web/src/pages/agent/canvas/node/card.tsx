@@ -71,7 +71,7 @@ export function LabelCard({ children, className, ...props }: LabelCardProps) {
   return (
     <div
       className={cn(
-        'bg-bg-card rounded-sm p-1 text-text-secondary text-xs',
+        'bg-black/[0.035] dark:bg-white/[0.05] border border-black/[0.05] dark:border-white/[0.06] rounded-md px-2 py-1.5 text-text-secondary text-[11.5px]',
         className,
       )}
       {...props}

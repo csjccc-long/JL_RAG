@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { releaseRawWebGLContext } from '@/utils/three-dispose';
 
 import './black-hole-universe.css';
 
@@ -568,12 +569,40 @@ const BlackHoleUniverse = ({ className = '' }: BlackHoleUniverseProps) => {
         done();
       }
 
-      if (!reduced.matches) frame = requestAnimationFrame(render);
+      if (!reduced.matches && !document.hidden && inView) {
+        frame = requestAnimationFrame(render);
+      } else {
+        frame = 0;
+      }
     };
 
+    let inView = true;
     const kick = () => {
-      if (!frame) frame = requestAnimationFrame(render);
+      if (!frame && !document.hidden && inView) {
+        frame = requestAnimationFrame(render);
+      }
     };
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (frame) {
+          cancelAnimationFrame(frame);
+          frame = 0;
+        }
+      } else {
+        kick();
+      }
+    };
+    const io = new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting;
+      if (inView) {
+        kick();
+      } else if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+    });
+    io.observe(canvas);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     const collapse = () =>
       new Promise<void>((resolve) => {
@@ -652,6 +681,8 @@ const BlackHoleUniverse = ({ className = '' }: BlackHoleUniverseProps) => {
 
     return () => {
       cancelAnimationFrame(frame);
+      io.disconnect();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       releaseCollapse();
       observer.disconnect();
       canvas.removeEventListener('pointerdown', handlePointerDown);
@@ -665,6 +696,7 @@ const BlackHoleUniverse = ({ className = '' }: BlackHoleUniverseProps) => {
       gl.deleteBuffer(buffer);
       gl.deleteProgram(disc.program);
       gl.deleteProgram(points.program);
+      releaseRawWebGLContext(gl);
     };
   }, []);
 

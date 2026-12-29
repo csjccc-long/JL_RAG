@@ -6,9 +6,10 @@ import { createHtmlPlugin } from 'vite-plugin-html';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
 import { appName } from './src/conf.json';
 
-// Inject code location data attributes for react-dev-inspector
+// Inject code location data attributes for react-dev-inspector (development only)
 const inspectorBabelPlugin = (): import('vite').Plugin => ({
   name: 'inspector-babel',
+  apply: 'serve',
   enforce: 'pre' as const,
   async transform(code: string, id: string) {
     if (id.includes('node_modules')) return;
@@ -140,6 +141,8 @@ export default defineConfig(({ mode }) => {
 
   const proxy = proxySchemes[proxyScheme] || proxySchemes.python;
 
+  const isDevMode = mode === 'development';
+
   return {
     define: {
       // Expose to client code via import.meta.env
@@ -148,7 +151,7 @@ export default defineConfig(({ mode }) => {
       __API_PROXY_SCHEME__: JSON.stringify(proxyScheme),
     },
     plugins: [
-      inspectorBabelPlugin(),
+      ...(isDevMode ? [inspectorBabelPlugin()] : []),
       react(),
       viteStaticCopy({
         targets: [
@@ -169,7 +172,7 @@ export default defineConfig(({ mode }) => {
           },
         },
       }),
-      inspectorServer(),
+      ...(isDevMode ? [inspectorServer()] : []),
     ],
     resolve: {
       alias: {
@@ -223,7 +226,6 @@ export default defineConfig(({ mode }) => {
       outDir: 'dist',
       assetsDir: 'assets',
       assetsInlineLimit: 4096,
-      experimentalMinChunkSize: 30 * 1024,
       chunkSizeWarningLimit: 1000,
       rollupOptions: {
         onwarn(warning, warn) {
@@ -234,9 +236,14 @@ export default defineConfig(({ mode }) => {
         },
         output: {
           manualChunks(id) {
-            // if (id.includes('src/components')) {
-            //   return 'components';
-            // }
+            // 仅精准隔离 Vite preload helper，防止被吸附进 mermaid 等重型 chunk；
+            // 严禁匹配所有 `\0` 虚拟模块，否则会拆散 Rollup commonjs 包装器引发循环依赖报错
+            if (
+              id.includes('vite/preload-helper') ||
+              id.includes('vite/modulepreload-polyfill')
+            ) {
+              return 'vite-runtime';
+            }
 
             if (id.includes('src/locales/') && id.endsWith('.ts')) {
               const match = id.match(/src\/locales\/([^/]+)\.ts$/);
@@ -284,18 +291,15 @@ export default defineConfig(({ mode }) => {
           pure_funcs: ['console.log'],
         },
         mangle: {
-          // properties: {
-          //   regex: /^_/,
-          // },
           properties: false,
         },
         format: {
           comments: false, // Delete comments
         },
       },
-      sourcemap: env.VITE_BUILD_SOURCEMAP !== 'false',
+      sourcemap: env.VITE_BUILD_SOURCEMAP === 'true',
       cssCodeSplit: true,
-      target: 'es2015',
+      target: 'es2020',
     },
     esbuild: {
       tsconfigRaw: {

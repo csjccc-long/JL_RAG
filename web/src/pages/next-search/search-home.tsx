@@ -70,30 +70,30 @@ export default function SearchHome({
   };
 
   return (
-    <section className="search-home-stage relative w-full min-h-full flex flex-col justify-center items-center px-6 py-8 overflow-visible">
+    <section className="search-home-stage relative w-full min-h-full flex flex-col justify-start items-center px-6 pt-7 pb-8 overflow-visible">
       <div className="relative z-10 w-full max-w-[1020px] flex flex-col items-center overflow-visible">
-        <div className="mb-5">
+        <div className="mb-4 min-h-[40px] flex items-center">
           <RAGFlowLogo showEmbedIcon={showEmbedLogo} />
         </div>
 
-        <div className="search-home-panel relative w-full max-w-[780px] overflow-hidden rounded-[22px] px-8 py-7">
+        <div className="search-home-panel relative w-full max-w-[780px] overflow-hidden rounded-[22px] px-8 py-6">
           {!isSearching && <Spotlight className="z-0 dark:opacity-[0.14]" />}
           <div className="relative z-10 flex flex-col items-center w-full">
             {!isSearching && (
-              <div className="mb-6 flex flex-col items-center text-center">
-                <span className="search-home-badge mb-2.5 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-medium tracking-wide">
+              <div className="mb-5 flex flex-col items-center text-center min-h-[66px] justify-center">
+                <span className="search-home-badge mb-2 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-medium tracking-wide">
                   <span>👋</span>
                   <span>{t('search.hiThere')}</span>
                 </span>
-                {userInfo && (
-                  <h2 className="search-home-heading text-2xl font-semibold tracking-tight">
-                    {t('search.welcomeBack')}, {userInfo.nickname}
-                  </h2>
-                )}
+                <h2 className="search-home-heading text-2xl font-semibold tracking-tight min-h-[32px]">
+                  {userInfo
+                    ? `${t('search.welcomeBack')}, ${userInfo.nickname}`
+                    : '\u00A0'}
+                </h2>
               </div>
             )}
 
-            <div className="w-full max-w-[620px]">
+            <div className="w-full max-w-[620px] min-h-[112px]">
               <PromptInput
                 value={searchText}
                 onChange={(next) => {

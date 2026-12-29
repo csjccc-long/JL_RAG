@@ -37,7 +37,7 @@
  */
 .halftone-card:hover .halftone-veil,
 .halftone-card:focus-visible .halftone-veil {
-  -webkit-mask-image: linear-gradient(#000, #000), url("/logo-mask-soft.png");
+  -webkit-mask-image: linear-gradient(#000, #000), url("/logo-mask-soft.png?v=zhiliu");
   -webkit-mask-repeat: no-repeat, no-repeat;
   -webkit-mask-size:
     100% 100%,
@@ -48,7 +48,7 @@
       calc(var(--halftone-y, 50%) - var(--halftone-logo, 0px) * 0.5);
   -webkit-mask-composite: xor;
 
-  mask-image: linear-gradient(#000, #000), url("/logo-mask-soft.png");
+  mask-image: linear-gradient(#000, #000), url("/logo-mask-soft.png?v=zhiliu");
   mask-repeat: no-repeat, no-repeat;
   mask-size:
     100% 100%,

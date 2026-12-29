@@ -111,6 +111,38 @@
   color: rgb(var(--state-error));
 }
 
+.nt-search-wrap {
+  position: relative;
+}
+
+.nt-search-icon {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: rgb(var(--text-disabled));
+  pointer-events: none;
+}
+
+.nt-search-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 34px;
+  padding: 0 12px 0 32px;
+  border: 1px solid color-mix(in srgb, rgb(var(--text-primary)) 11%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, rgb(var(--text-primary)) 3%, transparent);
+  color: rgb(var(--text-primary));
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.nt-search-input:focus {
+  border-color: color-mix(in srgb, rgb(var(--accent-primary)) 58%, transparent);
+  background: color-mix(in srgb, rgb(var(--accent-primary)) 5%, transparent);
+}
+
 .nt-roster {
   display: flex;
   flex-direction: column;

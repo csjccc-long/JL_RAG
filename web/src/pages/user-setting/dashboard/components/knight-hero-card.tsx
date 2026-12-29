@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { disposeThreeObject, disposeWebGLRenderer } from '@/utils/three-dispose';
 
 import { Routes } from '@/routes';
 
@@ -442,10 +443,14 @@ function KnightHoverCanvas() {
     };
     const ro = new ResizeObserver(resize);
     ro.observe(host);
+    let cachedRect = host.getBoundingClientRect();
+    const refreshRect = () => {
+      cachedRect = host.getBoundingClientRect();
+    };
     resize();
 
     const onMove = (e: PointerEvent) => {
-      const rect = host.getBoundingClientRect();
+      const rect = cachedRect;
       const nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
       const ny = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
       pointer.tx = Math.max(-1, Math.min(1, nx));
@@ -457,11 +462,15 @@ function KnightHoverCanvas() {
     };
     host.addEventListener('pointermove', onMove, { passive: true });
     host.addEventListener('pointerleave', onLeave, { passive: true });
+    window.addEventListener('resize', refreshRect, { passive: true });
+    window.addEventListener('scroll', refreshRect, { passive: true });
 
     let raf = 0;
+    let inView = true;
     const start = performance.now();
     const animate = (now: number) => {
-      raf = requestAnimationFrame(animate);
+      raf = 0;
+      if (disposed || document.hidden || !inView) return;
       const t = (now - start) / 1000;
       uniforms.uTime.value = t;
       pointer.cx += (pointer.tx - pointer.cx) * 0.06;
@@ -474,25 +483,53 @@ function KnightHoverCanvas() {
         holder.position.y = -0.14 + Math.sin(t * 1.15) * 0.045;
       }
       renderer.render(scene, camera);
+      raf = requestAnimationFrame(animate);
     };
+    const resume = () => {
+      if (!disposed && !raf && !document.hidden && inView) {
+        raf = requestAnimationFrame(animate);
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (raf) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
+      } else {
+        refreshRect();
+        resume();
+      }
+    };
+    const io = new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting;
+      if (inView) {
+        refreshRect();
+        resume();
+      } else if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+    });
+    io.observe(host);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     raf = requestAnimationFrame(animate);
 
     return () => {
       disposed = true;
       cancelAnimationFrame(raf);
+      io.disconnect();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('resize', refreshRect);
+      window.removeEventListener('scroll', refreshRect);
       ro.disconnect();
       host.removeEventListener('pointermove', onMove);
       host.removeEventListener('pointerleave', onLeave);
       if (modelRoot) {
-        modelRoot.traverse((obj) => {
-          const mesh = obj as THREE.Mesh;
-          if (mesh.isMesh) {
-            mesh.geometry?.dispose();
-          }
-        });
+        disposeThreeObject(modelRoot);
       }
       shaderMat.dispose();
-      renderer.dispose();
+      disposeWebGLRenderer(renderer);
       if (renderer.domElement.parentNode === host) {
         host.removeChild(renderer.domElement);
       }

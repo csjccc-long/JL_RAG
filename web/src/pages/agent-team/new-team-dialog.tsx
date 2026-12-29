@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, Loader2, Plus } from 'lucide-react';
+import { Check, Loader2, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -12,20 +12,15 @@ import {
 } from '@/components/ui/dialog';
 import { AgentTeamProcess, IFlow } from '@/interfaces/database/agent';
 import { AGENT_TEAM_PROCESSES } from '@/pages/agent/form/agent-team-form/interface';
-import { managerBrief, seedExpectedText, seedTaskText } from './utils/apply-process';
-import { AgentAvatar } from './result-dial';
+import {
+  managerBrief,
+  seedExpectedText,
+  seedTaskText,
+} from './utils/apply-process';
+import { ChatMascotAvatar } from '@/pages/next-chats/chat/components/chat-mascot-avatar';
 import { useCreateTeam } from './hooks/use-create-team';
 import { PROCESS_ICONS } from './process-menu';
 import './new-team-dialog.css';
-
-/**
- * Standing up a team, from the agents that already exist.
- *
- * Nothing is authored from scratch here: a team is a shape around agents that
- * already have a prompt and a model. What is chosen is who is on it and how they
- * work together — the tasks, the judge and the manager are laid out by the
- * process, exactly as switching the process later would.
- */
 
 const NAME_BASE = 'newTeamDefaultName';
 
@@ -52,6 +47,7 @@ const NewTeamDialog = ({
   const [process, setProcess] = useState<AgentTeamProcess>('parallel');
   const [picked, setPicked] = useState<string[]>([]);
   const [touched, setTouched] = useState(false);
+  const [search, setSearch] = useState('');
 
   const base = t(`flow.agentTeam.page.${NAME_BASE}`);
   const freshName = useMemo(() => {
@@ -61,17 +57,26 @@ const NewTeamDialog = ({
     return `${base} ${n}`;
   }, [base, taken]);
 
-  /* opening starts from a name that is free and an empty crew — the dialog is
-     reopened often, and stale choices would be carried over silently */
   useEffect(() => {
     if (!open) return;
     setTitle(freshName);
     setPicked([]);
     setProcess('parallel');
     setTouched(false);
+    setSearch('');
     create.reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, freshName]);
+
+  const filteredRoster = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return roster;
+    return roster.filter(
+      (agent) =>
+        (agent.title || agent.id).toLowerCase().includes(q) ||
+        (agent.description || '').toLowerCase().includes(q),
+    );
+  }, [roster, search]);
 
   const judgeNeedsTwo =
     ['vote', 'debate', 'consensus'].includes(process) && picked.length < 2;
@@ -108,7 +113,7 @@ const NewTeamDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[620px]">
+      <DialogContent className="max-w-[640px] rounded-2xl">
         <DialogHeader>
           <DialogTitle>{t('flow.agentTeam.page.newTeam')}</DialogTitle>
           <DialogDescription>
@@ -159,6 +164,7 @@ const NewTeamDialog = ({
               })}
             </div>
             <span className="nt-hint">
+              {t(`flow.agentTeam.process.${process}.description`)} ·{' '}
               {t('flow.agentTeam.page.newTeamProcessHint')}
             </span>
           </div>
@@ -172,8 +178,22 @@ const NewTeamDialog = ({
                 })}
               </em>
             </span>
+
+            {roster.length > 4 ? (
+              <div className="nt-search-wrap">
+                <Search size={13} className="nt-search-icon" />
+                <input
+                  type="text"
+                  className="nt-search-input"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="搜索已有智能体…"
+                />
+              </div>
+            ) : null}
+
             <div className="nt-roster">
-              {roster.map((agent) => {
+              {filteredRoster.map((agent) => {
                 const on = picked.includes(agent.id);
                 return (
                   <button
@@ -184,7 +204,11 @@ const NewTeamDialog = ({
                     aria-pressed={on}
                     onClick={() => toggle(agent.id)}
                   >
-                    <AgentAvatar seed={agent.id} size={36} className="nt-face" />
+                    <ChatMascotAvatar
+                      seed={agent.id}
+                      size={36}
+                      className="nt-face"
+                    />
                     <span className="nt-agent-text">
                       <span className="nt-agent-name">
                         {agent.title || agent.id}
@@ -204,6 +228,8 @@ const NewTeamDialog = ({
                 <p className="nt-hint">
                   {t('flow.agentTeam.page.newTeamNoAgents')}
                 </p>
+              ) : filteredRoster.length === 0 ? (
+                <p className="nt-hint">没有匹配的智能体</p>
               ) : null}
             </div>
             {touched && !crewOk ? (

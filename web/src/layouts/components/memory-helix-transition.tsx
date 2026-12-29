@@ -15,8 +15,18 @@ import {
   setMemoryTransitionPhase,
 } from '@/pages/memory/memory-helix-bridge';
 import { Routes } from '@/routes';
+import { disposeWebGLRenderer } from '@/utils/three-dispose';
+import {
+  MemoryHelixTransitionRequest,
+  notifyMemoryHelixActive,
+  registerMemoryHelixListener,
+  requestMemoryHelixTransition,
+} from './transition-bridges';
 
 import './memory-helix-transition.css';
+
+export { requestMemoryHelixTransition };
+export type { MemoryHelixTransitionRequest };
 
 /**
  * 记忆列表 (/memories) → 具体记忆 (/memory/...) 的 3D 散落汇聚螺旋转场：
@@ -24,28 +34,6 @@ import './memory-helix-transition.css';
  * 自上而下汇聚、伸展、同步旋转扭转成参考图中的双曲面螺旋雕塑背景，
  * 随后以像素级对齐的旋转相位平滑交接给详情页常驻的 MemoryHelixBackground。
  */
-
-export interface MemoryHelixTransitionRequest {
-  commit: () => void;
-  accentColor?: string;
-  stageRect?: { left: number; top: number; width: number; height: number };
-}
-
-type TransitionListener = (req: MemoryHelixTransitionRequest) => boolean;
-
-let activeListener: TransitionListener | null = null;
-
-export function requestMemoryHelixTransition(
-  req: MemoryHelixTransitionRequest,
-): boolean {
-  if (!activeListener) return false;
-  const reduced =
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (reduced) return false;
-  return activeListener(req);
-}
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
@@ -145,7 +133,7 @@ export function MemoryHelixTransition() {
       resize,
       dispose: () => {
         rig.dispose();
-        renderer.dispose();
+        disposeWebGLRenderer(renderer);
       },
     };
 
@@ -158,7 +146,7 @@ export function MemoryHelixTransition() {
   }, [warmed]);
 
   useEffect(() => {
-    const startTransition: TransitionListener = (req) => {
+    const startTransition = (req: MemoryHelixTransitionRequest) => {
       if (runningRef.current) return false;
       const engine = engineRef.current;
       const root = rootRef.current;
@@ -167,6 +155,7 @@ export function MemoryHelixTransition() {
 
       runningRef.current = true;
       setActive(true);
+      notifyMemoryHelixActive(true);
       setMemoryTransitionPhase('covering');
 
       // 对齐 .mem-stage / .memd-stage 的精确圆角舞台区域，保持顶部导航栏常驻清晰
@@ -265,6 +254,7 @@ export function MemoryHelixTransition() {
         } else {
           runningRef.current = false;
           setActive(false);
+          notifyMemoryHelixActive(false);
           setMemoryTransitionPhase('idle');
           root.style.opacity = '0';
         }
@@ -276,11 +266,10 @@ export function MemoryHelixTransition() {
       return true;
     };
 
-    activeListener = startTransition;
+    registerMemoryHelixListener(startTransition);
     return () => {
-      if (activeListener === startTransition) {
-        activeListener = null;
-      }
+      registerMemoryHelixListener(null);
+      notifyMemoryHelixActive(false);
     };
   }, []);
 

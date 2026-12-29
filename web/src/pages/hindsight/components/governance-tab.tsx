@@ -179,41 +179,43 @@ const GovernanceTab = ({ bank }: GovernanceTabProps) => {
           <CardTitle className="text-base">{t('hindsight.banksTitle')}</CardTitle>
           <CardDescription>{t('hindsight.banksHint')}</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-3">
-          <div className="flex gap-2">
-            <Input
-              value={bankName}
-              onChange={(event) => setBankName(event.target.value)}
-              placeholder={t('hindsight.bankNamePlaceholder')}
-            />
-            <Button
-              variant="outline"
-              onClick={() =>
-                createBank.mutate(bankName.trim(), {
-                  onSuccess: () => setBankName(''),
-                })
-              }
-              disabled={createBank.isPending || !bankName.trim()}
-            >
-              {t('hindsight.createBank')}
-            </Button>
+        <CardContent className="grid gap-4">
+          <div className="se-form-box">
+            <div className="flex gap-2">
+              <Input
+                value={bankName}
+                onChange={(event) => setBankName(event.target.value)}
+                placeholder={t('hindsight.bankNamePlaceholder')}
+              />
+              <Button
+                variant="outline"
+                onClick={() =>
+                  createBank.mutate(bankName.trim(), {
+                    onSuccess: () => setBankName(''),
+                  })
+                }
+                disabled={createBank.isPending || !bankName.trim()}
+              >
+                {t('hindsight.createBank')}
+              </Button>
+            </div>
           </div>
           {banksLoading ? (
             <Spin />
           ) : banks?.length ? (
-            <div className="grid gap-2">
+            <div className="grid gap-2.5">
               {banks.map((item) => {
                 const id = item.bank_id || item.id || item.name || '';
                 return (
                   <div
                     key={id}
-                    className="flex items-center justify-between gap-2 rounded-md bg-bg-base p-3 text-sm"
+                    className="se-item-card flex items-center justify-between gap-3 text-sm"
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-text-primary">
-                        {item.name || id}
+                      <p className="flex items-center gap-2 truncate font-medium text-text-primary">
+                        <span className="truncate">{item.name || id}</span>
                         {id === bank && (
-                          <Badge variant="secondary" className="ml-2">
+                          <Badge variant="secondary" className="shrink-0">
                             {t('hindsight.currentBank')}
                           </Badge>
                         )}
@@ -227,6 +229,7 @@ const GovernanceTab = ({ bank }: GovernanceTabProps) => {
                     <Button
                       variant="ghost"
                       size="sm"
+                      className="h-7 shrink-0 px-2.5 text-xs text-state-error hover:text-state-error"
                       onClick={() => deleteBank.mutate(id)}
                       disabled={deleteBank.isPending || id === bank}
                     >
@@ -237,7 +240,7 @@ const GovernanceTab = ({ bank }: GovernanceTabProps) => {
               })}
             </div>
           ) : (
-            <p className="text-sm text-text-secondary">{t('hindsight.empty')}</p>
+            <div className="se-empty-box">{t('hindsight.empty')}</div>
           )}
         </CardContent>
       </Card>
@@ -251,40 +254,43 @@ const GovernanceTab = ({ bank }: GovernanceTabProps) => {
           </CardTitle>
           <CardDescription>{t('hindsight.directivesHint')}</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-3">
-          <div className="flex gap-2">
-            <Input
-              value={directive}
-              onChange={(event) => setDirective(event.target.value)}
-              placeholder={t('hindsight.directivePlaceholder')}
-            />
-            <Button
-              variant="outline"
-              onClick={() =>
-                createDirective.mutate(directive.trim(), {
-                  onSuccess: () => setDirective(''),
-                })
-              }
-              disabled={createDirective.isPending || !directive.trim()}
-            >
-              {t('hindsight.addDirective')}
-            </Button>
+        <CardContent className="grid gap-4">
+          <div className="se-form-box">
+            <div className="flex gap-2">
+              <Input
+                value={directive}
+                onChange={(event) => setDirective(event.target.value)}
+                placeholder={t('hindsight.directivePlaceholder')}
+              />
+              <Button
+                variant="outline"
+                onClick={() =>
+                  createDirective.mutate(directive.trim(), {
+                    onSuccess: () => setDirective(''),
+                  })
+                }
+                disabled={createDirective.isPending || !directive.trim()}
+              >
+                {t('hindsight.addDirective')}
+              </Button>
+            </div>
           </div>
           {directivesLoading ? (
             <Spin />
           ) : directives?.length ? (
-            <div className="grid gap-2">
+            <div className="grid gap-2.5">
               {directives.map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-start justify-between gap-2 rounded-md bg-bg-base p-3 text-sm"
+                  className="se-item-card flex items-start justify-between gap-3 text-sm"
                 >
-                  <p className="min-w-0 whitespace-pre-wrap break-words text-text-primary">
+                  <p className="min-w-0 whitespace-pre-wrap break-words leading-relaxed text-text-primary">
                     {item.content || '-'}
                   </p>
                   <Button
                     variant="ghost"
                     size="sm"
+                    className="h-7 shrink-0 px-2.5 text-xs text-state-error hover:text-state-error"
                     onClick={() => deleteDirective.mutate(item.id)}
                     disabled={deleteDirective.isPending}
                   >
@@ -294,7 +300,7 @@ const GovernanceTab = ({ bank }: GovernanceTabProps) => {
               ))}
             </div>
           ) : (
-            <p className="text-sm text-text-secondary">{t('hindsight.empty')}</p>
+            <div className="se-empty-box">{t('hindsight.empty')}</div>
           )}
         </CardContent>
       </Card>
@@ -312,7 +318,7 @@ const GovernanceTab = ({ bank }: GovernanceTabProps) => {
           {documentsLoading ? (
             <Spin />
           ) : documents?.length ? (
-            <div className="grid gap-2">
+            <div className="grid gap-2.5">
               {documents.map((document, index) => {
                 const record = isRecord(document) ? document : {};
                 const id =
@@ -320,12 +326,15 @@ const GovernanceTab = ({ bank }: GovernanceTabProps) => {
                 return (
                   <div
                     key={id}
-                    className="flex items-center justify-between gap-2 rounded-md bg-bg-base p-3 text-sm"
+                    className="se-item-card flex items-center justify-between gap-3 text-sm"
                   >
-                    <span className="min-w-0 truncate text-text-primary" title={id}>
+                    <span
+                      className="min-w-0 truncate font-medium text-text-primary"
+                      title={id}
+                    >
                       {textOf(record, 'title', 'name') || id}
                     </span>
-                    <span className="text-xs text-text-secondary">
+                    <span className="shrink-0 font-mono text-[11px] text-text-secondary">
                       {formatTime(textOf(record, 'created_at', 'updated_at'))}
                     </span>
                   </div>
@@ -333,7 +342,7 @@ const GovernanceTab = ({ bank }: GovernanceTabProps) => {
               })}
             </div>
           ) : (
-            <p className="text-sm text-text-secondary">{t('hindsight.empty')}</p>
+            <div className="se-empty-box">{t('hindsight.empty')}</div>
           )}
         </CardContent>
       </Card>
@@ -351,14 +360,16 @@ const GovernanceTab = ({ bank }: GovernanceTabProps) => {
           {operationsLoading ? (
             <Spin />
           ) : operations?.length ? (
-            <div className="grid gap-2">
+            <div className="grid gap-2.5">
               {operations.map((operation) => (
                 <div
                   key={operation.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-bg-base p-3 text-sm"
+                  className="se-item-card flex flex-wrap items-center justify-between gap-3 text-sm"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-text-primary">{operation.id}</p>
+                    <p className="truncate font-mono text-xs font-medium text-text-primary">
+                      {operation.id}
+                    </p>
                     <p className="mt-1 text-xs text-text-secondary">
                       {[
                         operation.kind ||
@@ -370,10 +381,11 @@ const GovernanceTab = ({ bank }: GovernanceTabProps) => {
                         .join(' · ')}
                     </p>
                   </div>
-                  <div className="flex gap-1">
+                  <div className="flex gap-1.5">
                     <Button
                       variant="ghost"
                       size="sm"
+                      className="h-7 px-2.5 text-xs"
                       onClick={() => cancelOperation.mutate(operation.id)}
                       disabled={cancelOperation.isPending}
                     >
@@ -382,6 +394,7 @@ const GovernanceTab = ({ bank }: GovernanceTabProps) => {
                     <Button
                       variant="ghost"
                       size="sm"
+                      className="h-7 px-2.5 text-xs"
                       onClick={() => retryOperation.mutate(operation.id)}
                       disabled={retryOperation.isPending}
                     >
@@ -392,7 +405,7 @@ const GovernanceTab = ({ bank }: GovernanceTabProps) => {
               ))}
             </div>
           ) : (
-            <p className="text-sm text-text-secondary">{t('hindsight.empty')}</p>
+            <div className="se-empty-box">{t('hindsight.empty')}</div>
           )}
         </CardContent>
       </Card>
@@ -404,59 +417,91 @@ const GovernanceTab = ({ bank }: GovernanceTabProps) => {
           <CardTitle className="text-base">{t('hindsight.queueTitle')}</CardTitle>
           <CardDescription>{t('hindsight.queueHint')}</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-3">
+        <CardContent className="grid gap-4">
           {workerLoading ? (
             <Spin />
           ) : (
-            <div className="grid gap-1 text-sm text-text-secondary">
-              <p>
-                {t('hindsight.queueCounts', {
-                  queued: worker?.worker.queued ?? 0,
-                  running: worker?.worker.running ?? 0,
-                  done: worker?.worker.done ?? 0,
-                  failed: worker?.worker.failed ?? 0,
-                })}
-              </p>
-              <p>
-                {t('hindsight.schedulerLastRun')}:{' '}
-                {formatTime(worker?.scheduler.last_run) || '-'}
-              </p>
-              {!!worker?.scheduler.last_error && (
-                <p className="break-words text-state-error">
-                  {worker.scheduler.last_error}
+            <div className="grid gap-3">
+              <div className="se-kpi-grid">
+                <div className="se-kpi-card">
+                  <span className="text-[11px] font-medium text-text-secondary">
+                    Queued
+                  </span>
+                  <span className="font-mono text-lg font-semibold text-amber-500">
+                    {worker?.worker?.queued ?? 0}
+                  </span>
+                </div>
+                <div className="se-kpi-card">
+                  <span className="text-[11px] font-medium text-text-secondary">
+                    Running
+                  </span>
+                  <span className="font-mono text-lg font-semibold text-sky-500">
+                    {worker?.worker?.running ?? 0}
+                  </span>
+                </div>
+                <div className="se-kpi-card">
+                  <span className="text-[11px] font-medium text-text-secondary">
+                    Done
+                  </span>
+                  <span className="font-mono text-lg font-semibold text-emerald-500">
+                    {worker?.worker?.done ?? 0}
+                  </span>
+                </div>
+                <div className="se-kpi-card">
+                  <span className="text-[11px] font-medium text-text-secondary">
+                    Failed
+                  </span>
+                  <span className="font-mono text-lg font-semibold text-rose-500">
+                    {worker?.worker?.failed ?? 0}
+                  </span>
+                </div>
+              </div>
+              <div className="se-item-card grid gap-1 text-xs text-text-secondary">
+                <p>
+                  {t('hindsight.schedulerLastRun')}:{' '}
+                  <span className="font-mono text-text-primary">
+                    {formatTime(worker?.scheduler?.last_run) || '-'}
+                  </span>
                 </p>
-              )}
+                {!!worker?.scheduler?.last_error && (
+                  <p className="break-words text-state-error">
+                    {worker.scheduler.last_error}
+                  </p>
+                )}
+              </div>
             </div>
           )}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              onClick={() => startWorker.mutate()}
-              disabled={startWorker.isPending}
-            >
-              {t('hindsight.startWorker')}
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => maintenance.mutate()}
-              disabled={maintenance.isPending}
-            >
-              {t('hindsight.runMaintenance')}
-            </Button>
-          </div>
-          <div className="flex gap-2">
-            <Input
-              value={pruneDays}
-              onChange={(event) => setPruneDays(event.target.value)}
-              placeholder={t('hindsight.pruneDays')}
-            />
-            <Button
-              variant="outline"
-              onClick={() => prune.mutate(Number(pruneDays) || 90)}
-              disabled={prune.isPending}
-            >
-              {t('hindsight.pruneButton')}
-            </Button>
+          <div className="se-form-box">
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                onClick={() => startWorker.mutate()}
+                disabled={startWorker.isPending}
+              >
+                {t('hindsight.startWorker')}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => maintenance.mutate()}
+                disabled={maintenance.isPending}
+              >
+                {t('hindsight.runMaintenance')}
+              </Button>
+            </div>
+            <div className="flex gap-2">
+              <Input
+                value={pruneDays}
+                onChange={(event) => setPruneDays(event.target.value)}
+                placeholder={t('hindsight.pruneDays')}
+              />
+              <Button
+                variant="outline"
+                onClick={() => prune.mutate(Number(pruneDays) || 90)}
+                disabled={prune.isPending}
+              >
+                {t('hindsight.pruneButton')}
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -468,55 +513,64 @@ const GovernanceTab = ({ bank }: GovernanceTabProps) => {
           <CardTitle className="text-base">{t('hindsight.aliasesTitle')}</CardTitle>
           <CardDescription>{t('hindsight.aliasesHint')}</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-3">
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Input
-              value={alias}
-              onChange={(event) => setAlias(event.target.value)}
-              placeholder={t('hindsight.aliasPlaceholder')}
-            />
-            <Input
-              value={canonical}
-              onChange={(event) => setCanonical(event.target.value)}
-              placeholder={t('hindsight.canonicalPlaceholder')}
-            />
-          </div>
-          <div>
-            <Button
-              variant="outline"
-              onClick={() =>
-                createAlias.mutate(
-                  { alias: alias.trim(), canonical: canonical.trim() },
-                  {
-                    onSuccess: () => {
-                      setAlias('');
-                      setCanonical('');
+        <CardContent className="grid gap-4">
+          <div className="se-form-box">
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              <Input
+                value={alias}
+                onChange={(event) => setAlias(event.target.value)}
+                placeholder={t('hindsight.aliasPlaceholder')}
+              />
+              <Input
+                value={canonical}
+                onChange={(event) => setCanonical(event.target.value)}
+                placeholder={t('hindsight.canonicalPlaceholder')}
+              />
+            </div>
+            <div className="flex justify-end">
+              <Button
+                variant="outline"
+                onClick={() =>
+                  createAlias.mutate(
+                    { alias: alias.trim(), canonical: canonical.trim() },
+                    {
+                      onSuccess: () => {
+                        setAlias('');
+                        setCanonical('');
+                      },
                     },
-                  },
-                )
-              }
-              disabled={
-                createAlias.isPending || !alias.trim() || !canonical.trim()
-              }
-            >
-              {t('hindsight.addAlias')}
-            </Button>
+                  )
+                }
+                disabled={
+                  createAlias.isPending || !alias.trim() || !canonical.trim()
+                }
+              >
+                {t('hindsight.addAlias')}
+              </Button>
+            </div>
           </div>
           {aliasesLoading ? (
             <Spin />
           ) : aliases?.length ? (
-            <div className="grid gap-2">
+            <div className="grid gap-2.5">
               {aliases.map((item) => (
                 <div
                   key={item.alias}
-                  className="flex items-center justify-between gap-2 rounded-md bg-bg-base p-3 text-sm"
+                  className="se-item-card flex items-center justify-between gap-3 text-sm"
                 >
-                  <p className="min-w-0 truncate text-text-primary">
-                    {item.alias} → {item.canonical}
-                  </p>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="truncate rounded-md bg-bg-base px-2 py-0.5 font-mono text-xs text-text-primary">
+                      {item.alias}
+                    </span>
+                    <span className="shrink-0 text-xs text-text-secondary">→</span>
+                    <span className="truncate font-medium text-text-primary">
+                      {item.canonical}
+                    </span>
+                  </div>
                   <Button
                     variant="ghost"
                     size="sm"
+                    className="h-7 shrink-0 px-2.5 text-xs text-state-error hover:text-state-error"
                     onClick={() => deleteAlias.mutate(item.alias)}
                     disabled={deleteAlias.isPending}
                   >
@@ -526,7 +580,7 @@ const GovernanceTab = ({ bank }: GovernanceTabProps) => {
               ))}
             </div>
           ) : (
-            <p className="text-sm text-text-secondary">{t('hindsight.empty')}</p>
+            <div className="se-empty-box">{t('hindsight.empty')}</div>
           )}
         </CardContent>
       </Card>
@@ -540,104 +594,122 @@ const GovernanceTab = ({ bank }: GovernanceTabProps) => {
           </CardTitle>
           <CardDescription>{t('hindsight.webhooksHint')}</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-3">
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Input
-              value={webhookUrl}
-              onChange={(event) => setWebhookUrl(event.target.value)}
-              placeholder={t('hindsight.webhookUrlPlaceholder')}
-            />
-            <Input
-              value={webhookEvents}
-              onChange={(event) => setWebhookEvents(event.target.value)}
-              placeholder={t('hindsight.webhookEventsPlaceholder')}
-            />
-          </div>
-          <div>
-            <Button
-              variant="outline"
-              onClick={() =>
-                createWebhook.mutate(
-                  {
-                    url: webhookUrl.trim(),
-                    events: webhookEvents
-                      .split(',')
-                      .map((event) => event.trim())
-                      .filter(Boolean),
-                  },
-                  {
-                    onSuccess: () => {
-                      setWebhookUrl('');
-                      setWebhookEvents('');
+        <CardContent className="grid gap-4">
+          <div className="se-form-box">
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              <Input
+                value={webhookUrl}
+                onChange={(event) => setWebhookUrl(event.target.value)}
+                placeholder={t('hindsight.webhookUrlPlaceholder')}
+              />
+              <Input
+                value={webhookEvents}
+                onChange={(event) => setWebhookEvents(event.target.value)}
+                placeholder={t('hindsight.webhookEventsPlaceholder')}
+              />
+            </div>
+            <div className="flex justify-end">
+              <Button
+                variant="outline"
+                onClick={() =>
+                  createWebhook.mutate(
+                    {
+                      url: webhookUrl.trim(),
+                      events: webhookEvents
+                        .split(',')
+                        .map((event) => event.trim())
+                        .filter(Boolean),
                     },
-                  },
-                )
-              }
-              disabled={createWebhook.isPending || !webhookUrl.trim()}
-            >
-              {t('hindsight.addWebhook')}
-            </Button>
+                    {
+                      onSuccess: () => {
+                        setWebhookUrl('');
+                        setWebhookEvents('');
+                      },
+                    },
+                  )
+                }
+                disabled={createWebhook.isPending || !webhookUrl.trim()}
+              >
+                {t('hindsight.addWebhook')}
+              </Button>
+            </div>
           </div>
           {webhooksLoading ? (
             <Spin />
           ) : webhooks?.length ? (
-            <div className="grid gap-2">
+            <div className="grid gap-2.5">
               {webhooks.map((item) => (
-                <div
-                  key={item.id}
-                  className="rounded-md bg-bg-base p-3 text-sm"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="truncate text-text-primary" title={item.url}>
+                <div key={item.id} className="se-item-card grid gap-2.5 text-sm">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className="truncate font-mono text-xs font-medium text-text-primary"
+                        title={item.url}
+                      >
                         {item.url}
                       </p>
-                      <p className="mt-1 text-xs text-text-secondary">
-                        {[
-                          item.active ? t('hindsight.active') : t('hindsight.paused'),
-                          item.events?.length
+                      <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
+                        <Badge
+                          variant={item.active ? 'success' : 'secondary'}
+                          className="h-5 px-2 text-[10px]"
+                        >
+                          {item.active
+                            ? t('hindsight.active')
+                            : t('hindsight.paused')}
+                        </Badge>
+                        <span>
+                          {item.events?.length
                             ? item.events.join(', ')
-                            : t('hindsight.allEvents'),
-                        ].join(' · ')}
+                            : t('hindsight.allEvents')}
+                        </span>
                       </p>
                     </div>
-                    <div className="flex flex-wrap gap-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setOpenWebhook(openWebhook === item.id ? '' : item.id)}
-                      >
-                        {t('hindsight.deliveries')}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => testWebhook.mutate(item.id)}
-                        disabled={testWebhook.isPending}
-                      >
-                        {t('hindsight.testWebhook')}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() =>
-                          toggleWebhook.mutate({ id: item.id, active: !item.active })
-                        }
-                        disabled={toggleWebhook.isPending}
-                      >
-                        {item.active
-                          ? t('hindsight.pause')
-                          : t('hindsight.resume')}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => deleteWebhook.mutate(item.id)}
-                        disabled={deleteWebhook.isPending}
-                      >
-                        {t('hindsight.delete')}
-                      </Button>
-                    </div>
+                  </div>
+                  <div className="flex flex-wrap justify-end gap-1 border-t border-border-default/50 pt-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2.5 text-xs"
+                      onClick={() =>
+                        setOpenWebhook(openWebhook === item.id ? '' : item.id)
+                      }
+                    >
+                      {t('hindsight.deliveries')}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2.5 text-xs"
+                      onClick={() => testWebhook.mutate(item.id)}
+                      disabled={testWebhook.isPending}
+                    >
+                      {t('hindsight.testWebhook')}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2.5 text-xs"
+                      onClick={() =>
+                        toggleWebhook.mutate({
+                          id: item.id,
+                          active: !item.active,
+                        })
+                      }
+                      disabled={toggleWebhook.isPending}
+                    >
+                      {item.active
+                        ? t('hindsight.pause')
+                        : t('hindsight.resume')}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2.5 text-xs text-state-error hover:text-state-error"
+                      onClick={() => deleteWebhook.mutate(item.id)}
+                      disabled={deleteWebhook.isPending}
+                    >
+                      {t('hindsight.delete')}
+                    </Button>
                   </div>
                   {openWebhook === item.id && (
                     <WebhookDeliveries bank={bank} webhookId={item.id} />
@@ -646,7 +718,7 @@ const GovernanceTab = ({ bank }: GovernanceTabProps) => {
               ))}
             </div>
           ) : (
-            <p className="text-sm text-text-secondary">{t('hindsight.empty')}</p>
+            <div className="se-empty-box">{t('hindsight.empty')}</div>
           )}
         </CardContent>
       </Card>

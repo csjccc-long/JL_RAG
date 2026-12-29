@@ -14,6 +14,7 @@
  *  limitations under the License.
  */
 
+import { Maximize2, Minimize2, X } from 'lucide-react';
 import {
   CSSProperties,
   ReactNode,
@@ -200,6 +201,7 @@ const ScrollExpand = ({
   const restoreRef = useRef<HTMLButtonElement | null>(null);
 
   const [cardsInteractive, setCardsInteractive] = useState(false);
+  const [panelWide, setPanelWide] = useState(false);
   const interactiveRef = useRef(false);
 
   const propsRef = useRef({
@@ -487,7 +489,9 @@ const ScrollExpand = ({
           />
           <div
             className="scroll-expand__panel"
+            data-testid="hindsight-feature-panel"
             data-open={activeCardKey ? 'on' : 'off'}
+            data-wide={panelWide ? 'on' : 'off'}
             role="dialog"
             aria-modal="false"
             onWheel={(e) => e.stopPropagation()}
@@ -503,18 +507,29 @@ const ScrollExpand = ({
                     onClick={() => onSelectCard(c.key)}
                   >
                     <span className="scroll-expand__card-dot" />
-                    {c.label}
+                    <span>{c.label}</span>
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                className="scroll-expand__panel-close"
-                aria-label="Close"
-                onClick={() => onSelectCard(null)}
-              >
-                ×
-              </button>
+              <div className="scroll-expand__panel-actions">
+                <button
+                  type="button"
+                  className="scroll-expand__panel-icon-btn"
+                  title={panelWide ? '恢复标准宽度' : '展开宽屏视图'}
+                  aria-label={panelWide ? '恢复标准宽度' : '展开宽屏视图'}
+                  onClick={() => setPanelWide((v) => !v)}
+                >
+                  {panelWide ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                </button>
+                <button
+                  type="button"
+                  className="scroll-expand__panel-close"
+                  aria-label="Close"
+                  onClick={() => onSelectCard(null)}
+                >
+                  <X size={15} />
+                </button>
+              </div>
             </div>
             <div className="scroll-expand__panel-body">{children}</div>
           </div>

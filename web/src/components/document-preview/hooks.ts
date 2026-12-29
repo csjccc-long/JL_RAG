@@ -19,12 +19,10 @@ import { useGetKnowledgeSearchParams } from '@/hooks/route-hook';
 import { useGetPipelineResultSearchParams } from '@/pages/dataflow-result/hooks';
 import api, { restAPIv1 } from '@/utils/api';
 import { getAuthorization } from '@/utils/authorization-util';
-import jsPreviewExcel from '@js-preview/excel';
+import type jsPreviewExcelType from '@js-preview/excel';
 import { useDebounceFn, useSize } from 'ahooks';
 import axios from 'axios';
-import JSZip from 'jszip';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
 
 // ZIP file header bytes "PK"
 const ZIP_HEADER_0 = 0x50;
@@ -140,6 +138,7 @@ export const useFetchDocument = () => {
  * replacing them with a text placeholder so the rest of the sheet renders.
  */
 async function stripWpsDispImg(data: ArrayBuffer): Promise<ArrayBuffer> {
+  const { default: JSZip } = await import('jszip');
   const zip = await JSZip.loadAsync(data);
 
   const worksheetPaths = Object.keys(zip.files).filter((path) =>
@@ -189,6 +188,7 @@ async function stripWpsDispImg(data: ArrayBuffer): Promise<ArrayBuffer> {
  */
 async function normalizeXlsxForExcelJS(data: ArrayBuffer): Promise<ArrayBuffer> {
   try {
+    const { default: JSZip } = await import('jszip');
     const zip = await JSZip.loadAsync(data);
     const workbookFile = zip.file('xl/workbook.xml');
     if (!workbookFile) return data;
@@ -197,6 +197,7 @@ async function normalizeXlsxForExcelJS(data: ArrayBuffer): Promise<ArrayBuffer> 
     // Detect a namespace prefix on the root <workbook> element, e.g. <x:workbook>
     if (!/<\w+:workbook[\s>]/.test(xml)) return data;
 
+    const XLSX = await import('xlsx');
     const workbook = XLSX.read(data, { type: 'array' });
     return XLSX.write(workbook, {
       bookType: 'xlsx',
@@ -216,7 +217,7 @@ export const useFetchExcel = (filePath: string) => {
   const size = useSize(containerEl);
   const { error } = useCatchError(filePath);
 
-  const previewerRef = useRef<ReturnType<typeof jsPreviewExcel.init> | null>(
+  const previewerRef = useRef<ReturnType<typeof jsPreviewExcelType.init> | null>(
     null,
   );
   // Cache the fetched ArrayBuffer so we don't re-fetch on every resize.
@@ -234,6 +235,7 @@ export const useFetchExcel = (filePath: string) => {
       previewerRef.current = null;
     }
 
+    const { default: jsPreviewExcel } = await import('@js-preview/excel');
     const previewer = jsPreviewExcel.init(containerEl);
     previewerRef.current = previewer;
 

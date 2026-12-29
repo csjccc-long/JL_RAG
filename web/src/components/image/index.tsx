@@ -209,7 +209,14 @@ export const AuthenticatedImg = ({
   if (!authenticatedSrc) return fallback ?? null;
 
   return (
-    <img src={authenticatedSrc} alt={alt} className={className} {...props} />
+    <img
+      loading="lazy"
+      decoding="async"
+      src={authenticatedSrc}
+      alt={alt}
+      className={className}
+      {...props}
+    />
   );
 };
 
@@ -220,6 +227,8 @@ const Image = React.forwardRef<HTMLImageElement, IImage>(function Image(
   const src = useDocumentImageUrl(id, t);
   const imageElement = (
     <img
+      loading="lazy"
+      decoding="async"
       {...props}
       ref={ref}
       src={src || undefined}

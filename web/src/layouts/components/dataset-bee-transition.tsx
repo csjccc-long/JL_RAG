@@ -5,8 +5,19 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 import { Routes } from '@/routes';
+import { loadCachedGLB } from '@/utils/glb-cache';
+import { disposeThreeObject, disposeWebGLRenderer } from '@/utils/three-dispose';
+import {
+  DatasetBeeTransitionRequest,
+  notifyDatasetBeeActive,
+  registerDatasetBeeListener,
+  requestDatasetBeeTransition,
+} from './transition-bridges';
 
 import './dataset-bee-transition.css';
+
+export { requestDatasetBeeTransition };
+export type { DatasetBeeTransitionRequest };
 
 /**
  * 知识库列表 → 具体知识库 的 3D 蜜蜂贴镜遮挡转场：
@@ -25,28 +36,6 @@ const APPROACH_END = 0.56;
 const COMMIT_AT = 0.82;
 const WIPE_END = 1.12;
 const TOTAL_DURATION = 1.46;
-
-export interface DatasetBeeTransitionRequest {
-  commit: () => void;
-  originX?: number;
-  originY?: number;
-}
-
-type TransitionListener = (req: DatasetBeeTransitionRequest) => boolean;
-
-let activeListener: TransitionListener | null = null;
-
-export function requestDatasetBeeTransition(
-  req: DatasetBeeTransitionRequest,
-): boolean {
-  if (!activeListener) return false;
-  const reduced =
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (reduced) return false;
-  return activeListener(req);
-}
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
@@ -222,10 +211,14 @@ export function DatasetBeeTransition() {
     };
 
     const loader = new GLTFLoader();
-    loader.load(
+    loadCachedGLB(
+      loader,
       LOCAL_BEE_GLB,
       (gltf) => {
-        if (disposed) return;
+        if (disposed) {
+          disposeThreeObject(gltf.scene);
+          return;
+        }
         const model = gltf.scene;
         model.traverse((obj) => {
           const mesh = obj as THREE.Mesh;
@@ -258,7 +251,6 @@ export function DatasetBeeTransition() {
         createWings(anchor);
         loadedRef.current = true;
       },
-      undefined,
       (err) => {
         console.warn('DatasetBeeTransition: failed to load melli-bee.glb', err);
       },
@@ -387,16 +379,17 @@ export function DatasetBeeTransition() {
       resize,
       applyAt,
       dispose: () => {
+        disposeThreeObject(scene);
         disposables.forEach((d) => d.dispose());
         envTarget.dispose();
-        renderer.dispose();
+        disposeWebGLRenderer(renderer);
       },
     };
 
     window.addEventListener('resize', resize);
 
     let rafId = 0;
-    activeListener = (req) => {
+    const listener = (req: DatasetBeeTransitionRequest) => {
       if (runningRef.current || !loadedRef.current) {
         return false;
       }
@@ -406,6 +399,7 @@ export function DatasetBeeTransition() {
       runningRef.current = true;
       document.documentElement.classList.add('dataset-bee-transitioning');
       setActive(true);
+      notifyDatasetBeeActive(true);
       eng.resize();
 
       const w = Math.max(1, window.innerWidth);
@@ -437,6 +431,7 @@ export function DatasetBeeTransition() {
           runningRef.current = false;
           document.documentElement.classList.remove('dataset-bee-transitioning');
           setActive(false);
+          notifyDatasetBeeActive(false);
           if (scrimRef.current) scrimRef.current.style.opacity = '0';
           if (canvasRef.current) canvasRef.current.style.opacity = '0';
         }
@@ -446,10 +441,12 @@ export function DatasetBeeTransition() {
       rafId = window.requestAnimationFrame(tick);
       return true;
     };
+    registerDatasetBeeListener(listener);
 
     return () => {
       disposed = true;
-      activeListener = null;
+      registerDatasetBeeListener(null);
+      notifyDatasetBeeActive(false);
       runningRef.current = false;
       document.documentElement.classList.remove('dataset-bee-transitioning');
       loadedRef.current = false;

@@ -134,7 +134,7 @@ const MessageItem = ({
               {item.role === MessageType.User ? (
                 <RAGFlowAvatar
                   className="size-8 rounded-xl ring-1 ring-border-default/60"
-                  avatar={avatar ?? "/logo.svg?v=aperture"}
+                  avatar={avatar ?? "/logo.svg?v=zhiliurag"}
                   isPerson
                   name={nickname}
                 />

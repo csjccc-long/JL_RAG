@@ -72,6 +72,11 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       refetchOnWindowFocus: false,
+      refetchIntervalInBackground: false,
+      // 严禁在此设置全局 staleTime > 0：
+      // 项目中大量 Hook（文件列表、聊天记录等）使用 initialData 空值占位，
+      // TanStack Query 会把 initialData 视为在 staleTime 内“新鲜”，从而跳过首次请求导致数据读取不到。
+      gcTime: 3 * 60_000,
       retry: 2,
     },
   },

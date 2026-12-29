@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { disposeWebGLRenderer } from '@/utils/three-dispose';
 
 import {
   buildFlower,
@@ -245,8 +246,11 @@ export function HomeFlowerO() {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let frame = 0;
     let last = performance.now();
+    let inView = true;
+
     const tick = (now: number) => {
-      frame = window.requestAnimationFrame(tick);
+      frame = 0;
+      if (document.hidden || !inView) return;
       const delta = Math.min((now - last) / 1000, 0.05);
       last = now;
       if (!reduced) {
@@ -254,18 +258,57 @@ export function HomeFlowerO() {
         pivot.rotation.z = Math.sin(now * 0.0004) * 0.05;
       }
       renderer.render(scene, camera);
+      if (!reduced) {
+        frame = window.requestAnimationFrame(tick);
+      }
     };
-    frame = window.requestAnimationFrame(tick);
+
+    const startLoop = () => {
+      if (reduced) {
+        renderer.render(scene, camera);
+        return;
+      }
+      if (!frame && !document.hidden && inView) {
+        last = performance.now();
+        frame = window.requestAnimationFrame(tick);
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (frame) {
+          window.cancelAnimationFrame(frame);
+          frame = 0;
+        }
+      } else {
+        startLoop();
+      }
+    };
+
+    const io = new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting;
+      if (inView) {
+        startLoop();
+      } else if (frame) {
+        window.cancelAnimationFrame(frame);
+        frame = 0;
+      }
+    });
+    io.observe(host);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    startLoop();
 
     return () => {
       window.cancelAnimationFrame(frame);
+      io.disconnect();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       observer.disconnect();
       pmrem.dispose();
       envMap?.dispose();
       envTexture?.dispose();
       disposeFlower(flower);
       Object.values(materials).forEach((material) => material.dispose());
-      renderer.dispose();
+      disposeWebGLRenderer(renderer);
       renderer.domElement.remove();
     };
   }, [tone]);

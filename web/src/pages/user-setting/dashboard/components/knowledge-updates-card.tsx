@@ -125,14 +125,11 @@ export function KnowledgeUpdatesCard({
       'striped',
     ];
 
-    const demoHeights12 = [38, 56, 48, 66, 42, 64, 52, 44, 74, 58, 92, 82];
-    const demoPeak = 10; // 11月
-
     return monthly.map((p, idx) => {
       const ratio = p.value / maxVal;
       const heightPct = isZeroAll
-        ? demoHeights12[idx % demoHeights12.length]
-        : Math.max(30, Math.round(30 + ratio * 64));
+        ? 16
+        : Math.max(18, Math.round(18 + ratio * 76));
       return {
         key: `${p.start.year()}-${p.start.month() + 1}`,
         label: t('setting.dashboard.axis.month', {
@@ -142,25 +139,21 @@ export function KnowledgeUpdatesCard({
         heightPct,
         sharePct: 0,
         variant:
-          (isZeroAll ? idx === demoPeak : idx === peakIndex)
+          !isZeroAll && idx === peakIndex
             ? 'deep'
             : variants[idx % variants.length],
       };
     });
   }, [knowledgeBases, t]);
 
-  // 当前可见窗口切片并计算窗口内百分比占比
+  // 当前可见窗口切片并计算窗口内真实百分比占比
   const safeStart = Math.max(0, Math.min(windowStart, maxStart));
   const bars = useMemo<CapsuleBar[]>(() => {
     const slice = allMonthBars.slice(safeStart, safeStart + barCount);
     const sumVal = slice.reduce((s, b) => s + b.value, 0);
-    const sumH = slice.reduce((s, b) => s + b.heightPct, 0);
     return slice.map((b) => ({
       ...b,
-      sharePct:
-        sumVal > 0
-          ? Math.round((b.value / sumVal) * 100)
-          : Math.round((b.heightPct / Math.max(1, sumH)) * 100),
+      sharePct: sumVal > 0 ? Math.round((b.value / sumVal) * 100) : 0,
     }));
   }, [allMonthBars, safeStart, barCount]);
 

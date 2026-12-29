@@ -37,27 +37,35 @@ export const MemoryCard = ({
 }: MemoryCardProps) => (
   <article className={cn('mcard', className)}>
     <ParticleField />
-    <div className="mcard-foot">
-      <p className="mcard-heading">{heading}</p>
-      <p className="mcard-title">{title}</p>
-      <div className="mcard-row">
-        <span className="mcard-meta">{meta}</span>
+    <div className="mcard-head">
+      <div className="mcard-tags">
+        <span className="mcard-heading">{heading}</span>
         {badge ? <span className="mcard-badge">{badge}</span> : null}
       </div>
+      {onRemove && removeLabel ? (
+        <button
+          type="button"
+          className="mcard-remove"
+          disabled={removePending}
+          onClick={(event) => {
+            event.stopPropagation();
+            onRemove();
+          }}
+        >
+          {removeLabel}
+        </button>
+      ) : null}
     </div>
-    {onRemove && removeLabel ? (
-      <button
-        type="button"
-        className="mcard-remove"
-        disabled={removePending}
-        onClick={(event) => {
-          event.stopPropagation();
-          onRemove();
-        }}
-      >
-        {removeLabel}
-      </button>
-    ) : null}
+    <div className="mcard-foot">
+      <p className="mcard-title" title={title}>
+        {title}
+      </p>
+      {meta ? (
+        <div className="mcard-row">
+          <span className="mcard-meta">{meta}</span>
+        </div>
+      ) : null}
+    </div>
   </article>
 );
 

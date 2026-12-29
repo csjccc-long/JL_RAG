@@ -21,12 +21,12 @@ import { cn } from '@/lib/utils';
 
 function UserSetting() {
   return (
-    <section className="pt-8 size-full grid grid-cols-[4rem_minmax(0,1fr)] md:grid-cols-[303px_minmax(0,1fr)] grid-rows-1 min-w-0">
+    <section className="flex size-full min-w-0 min-h-0 overflow-hidden border-t border-black/[0.06] dark:border-white/[0.07] bg-bg-base">
       <SideBar />
 
       <div
         className={cn(
-          'pr-2 md:pr-6 pb-6 flex flex-1 min-w-0 rounded-lg overflow-hidden',
+          'flex flex-1 min-w-0 min-h-0 h-full overflow-hidden p-3 md:p-5 bg-bg-base',
         )}
       >
         <Outlet />

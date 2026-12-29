@@ -1,0 +1,546 @@
+/* ==========================================================================
+   知识库实例工作台专属 Bento 卡片质感与布局系统（亮/暗双主题自适应，极光青 #00BEB4 锚点）
+   ========================================================================== */
+
+.ds-workspace {
+  position: relative;
+  display: grid;
+  grid-template-columns: 268px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 16px;
+  width: 100%;
+  height: 100%;
+  padding: 8px 20px 20px 20px;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.ds-workspace::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(640px 320px at 8% 0%, rgba(0, 190, 180, 0.08), transparent 68%),
+    radial-gradient(560px 300px at 92% 100%, rgba(56, 189, 248, 0.06), transparent 65%);
+}
+
+.dark .ds-workspace::before {
+  background:
+    radial-gradient(680px 340px at 8% 0%, rgba(0, 190, 180, 0.11), transparent 68%),
+    radial-gradient(580px 320px at 94% 100%, rgba(56, 189, 248, 0.08), transparent 65%);
+}
+
+/* ---------- 左侧双卡 Bento 侧边栏 ---------- */
+.ds-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  width: 268px;
+}
+
+.ds-identity-card {
+  position: relative;
+  border-radius: 20px;
+  padding: 18px;
+  overflow: hidden;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  background: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(246, 252, 252, 0.92) 100%
+  );
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 10px 28px -12px rgba(15, 23, 42, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition:
+    border-color 220ms ease,
+    box-shadow 220ms ease;
+}
+
+.dark .ds-identity-card {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: linear-gradient(
+    155deg,
+    rgba(24, 30, 38, 0.92) 0%,
+    rgba(16, 21, 28, 0.94) 100%
+  );
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    0 14px 32px -14px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.ds-identity-card::after {
+  content: '';
+  position: absolute;
+  top: -36px;
+  right: -36px;
+  width: 112px;
+  height: 112px;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(0, 190, 180, 0.2) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+.ds-avatar-ring {
+  padding: 3px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(0, 190, 180, 0.45), rgba(56, 189, 248, 0.22));
+  box-shadow: 0 6px 16px -6px rgba(0, 190, 180, 0.35);
+}
+
+.ds-metric-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  background: rgba(255, 255, 255, 0.78);
+  color: rgb(var(--text-secondary));
+}
+
+.dark .ds-metric-pill {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.ds-nav-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  padding: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(14px);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.03),
+    0 10px 26px -14px rgba(15, 23, 42, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.dark .ds-nav-card {
+  border-color: rgba(255, 255, 255, 0.07);
+  background: rgba(20, 25, 32, 0.84);
+  box-shadow:
+    0 12px 28px -16px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.ds-nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 13px;
+  font-size: 14px;
+  font-weight: 500;
+  color: rgb(var(--text-secondary));
+  text-decoration: none;
+  transition:
+    background-color 180ms ease,
+    color 180ms ease,
+    transform 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.ds-nav-item:hover {
+  background: rgba(0, 190, 180, 0.07);
+  color: rgb(var(--text-primary));
+  transform: translateX(2px);
+}
+
+.ds-nav-item--active {
+  color: #008f88;
+  font-weight: 600;
+  background: linear-gradient(
+    90deg,
+    rgba(0, 190, 180, 0.14) 0%,
+    rgba(0, 190, 180, 0.05) 100%
+  );
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 190, 180, 0.22),
+    0 4px 12px -6px rgba(0, 190, 180, 0.28);
+}
+
+.dark .ds-nav-item--active {
+  color: #52efe4;
+  background: linear-gradient(
+    90deg,
+    rgba(0, 190, 180, 0.2) 0%,
+    rgba(0, 190, 180, 0.06) 100%
+  );
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 190, 180, 0.28),
+    0 6px 16px -8px rgba(0, 190, 180, 0.36);
+}
+
+.ds-nav-item--active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
+  width: 3.5px;
+  border-radius: 0 4px 4px 0;
+  background: linear-gradient(180deg, #00d4c8, #00a89f);
+  box-shadow: 0 0 10px rgba(0, 190, 180, 0.55);
+}
+
+.ds-nav-item__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.04);
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.dark .ds-nav-item__icon {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.ds-nav-item--active .ds-nav-item__icon {
+  background: rgba(0, 190, 180, 0.16);
+  color: #00a89f;
+}
+
+.dark .ds-nav-item--active .ds-nav-item__icon {
+  background: rgba(0, 190, 180, 0.22);
+  color: #5ef2e6;
+}
+
+/* ---------- 右侧主内容 Bento 瓷面卡片 ---------- */
+.ds-main-slot {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.ds-surface-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 1px solid rgba(15, 23, 42, 0.075);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.94) 0%,
+    rgba(250, 252, 253, 0.92) 100%
+  );
+  backdrop-filter: blur(16px);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 14px 36px -18px rgba(15, 23, 42, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+.dark .ds-surface-card {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: linear-gradient(
+    180deg,
+    rgba(21, 26, 34, 0.9) 0%,
+    rgba(15, 19, 26, 0.92) 100%
+  );
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.25),
+    0 18px 42px -18px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.055);
+}
+
+.ds-card-header {
+  padding: 20px 24px 18px 24px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+  background: linear-gradient(
+    180deg,
+    rgba(0, 190, 180, 0.035) 0%,
+    rgba(255, 255, 255, 0) 100%
+  );
+}
+
+.dark .ds-card-header {
+  border-bottom-color: rgba(255, 255, 255, 0.07);
+  background: linear-gradient(
+    180deg,
+    rgba(0, 190, 180, 0.06) 0%,
+    rgba(255, 255, 255, 0) 100%
+  );
+}
+
+.ds-title-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  color: #00a89f;
+  background: linear-gradient(
+    135deg,
+    rgba(0, 190, 180, 0.16) 0%,
+    rgba(56, 189, 248, 0.1) 100%
+  );
+  border: 1px solid rgba(0, 190, 180, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+.dark .ds-title-badge {
+  color: #5ef2e6;
+  background: linear-gradient(
+    135deg,
+    rgba(0, 190, 180, 0.22) 0%,
+    rgba(56, 189, 248, 0.12) 100%
+  );
+  border-color: rgba(0, 190, 180, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* ---------- 内嵌数据表格精致外壳 ---------- */
+.ds-table-shell {
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid rgba(15, 23, 42, 0.065);
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.dark .ds-table-shell {
+  border-color: rgba(255, 255, 255, 0.07);
+  background: rgba(13, 17, 23, 0.56);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.ds-table-shell thead tr {
+  background: rgba(15, 23, 42, 0.025);
+}
+
+.dark .ds-table-shell thead tr {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.ds-table-shell tbody tr {
+  transition: background-color 150ms ease;
+}
+
+.ds-table-shell tbody tr:hover {
+  background: rgba(0, 190, 180, 0.045);
+}
+
+.dark .ds-table-shell tbody tr:hover {
+  background: rgba(0, 190, 180, 0.08);
+}
+
+/* ---------- 概览 Bento 指标卡片 ---------- */
+.ds-stat-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  padding: 18px 20px;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  background: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(246, 251, 252, 0.92) 100%
+  );
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.03),
+    0 10px 24px -14px rgba(15, 23, 42, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms ease,
+    box-shadow 220ms ease;
+}
+
+.dark .ds-stat-card {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: linear-gradient(
+    155deg,
+    rgba(26, 32, 41, 0.9) 0%,
+    rgba(17, 22, 30, 0.92) 100%
+  );
+  box-shadow:
+    0 12px 26px -14px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.ds-stat-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(0, 190, 180, 0.32);
+  box-shadow:
+    0 14px 30px -14px rgba(0, 190, 180, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.dark .ds-stat-card:hover {
+  border-color: rgba(0, 190, 180, 0.38);
+  box-shadow:
+    0 16px 32px -14px rgba(0, 190, 180, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.ds-stat-card__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: linear-gradient(
+    135deg,
+    rgba(0, 190, 180, 0.12) 0%,
+    rgba(56, 189, 248, 0.08) 100%
+  );
+  border: 1px solid rgba(0, 190, 180, 0.18);
+}
+
+/* ---------- 检索测试 & 配置页左右内嵌分区 ---------- */
+.ds-split-pane {
+  background: rgba(248, 250, 252, 0.55);
+}
+
+.dark .ds-split-pane {
+  background: rgba(11, 15, 21, 0.42);
+}
+
+.ds-footer-bar {
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(12px);
+}
+
+.dark .ds-footer-bar {
+  border-top-color: rgba(255, 255, 255, 0.07);
+  background: rgba(17, 22, 30, 0.8);
+}
+
+/* ---------- 按钮物理按压手感与灵动微动效 ---------- */
+.ds-workspace button,
+.ds-workspace [role='button'] {
+  transition:
+    transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 200ms ease,
+    color 160ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ds-workspace button:not(:disabled):active,
+.ds-workspace [role='button']:not([aria-disabled='true']):active {
+  transform: scale(0.965);
+  transition-duration: 90ms;
+}
+
+.ds-nav-item:active {
+  transform: translateX(1px) scale(0.98);
+}
+
+.ds-nav-item:hover .ds-nav-item__icon {
+  transform: scale(1.08);
+}
+
+.ds-nav-item__icon {
+  transition:
+    transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 180ms ease,
+    color 180ms ease;
+}
+
+/* 极光青主行动按钮（带悬浮抬升 + 斜向流光掠过 + 清脆弹性按压） */
+.ds-btn-primary {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px !important;
+  border: 1px solid rgba(0, 190, 180, 0.35) !important;
+  background: linear-gradient(135deg, #00c9be 0%, #00a89f 100%) !important;
+  color: #ffffff !important;
+  font-weight: 500;
+  box-shadow:
+    0 1px 2px rgba(0, 140, 134, 0.18),
+    0 8px 20px -8px rgba(0, 190, 180, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+
+.ds-btn-primary::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.34) 48%,
+    transparent 76%
+  );
+  transform: translateX(-130%);
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.ds-btn-primary:hover:not(:disabled) {
+  transform: translateY(-1.5px);
+  box-shadow:
+    0 4px 10px -2px rgba(0, 168, 159, 0.28),
+    0 12px 26px -8px rgba(0, 190, 180, 0.68),
+    inset 0 1px 0 rgba(255, 255, 255, 0.42);
+}
+
+.ds-btn-primary:hover:not(:disabled)::after {
+  transform: translateX(130%);
+}
+
+.ds-btn-primary:active:not(:disabled) {
+  transform: translateY(0.5px) scale(0.96) !important;
+  box-shadow:
+    0 2px 6px -2px rgba(0, 168, 159, 0.35),
+    inset 0 2px 4px rgba(0, 74, 70, 0.22);
+}
+
+.ds-btn-ghost {
+  border-radius: 12px !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+  background: rgba(255, 255, 255, 0.72) !important;
+}
+
+.dark .ds-btn-ghost {
+  border-color: rgba(255, 255, 255, 0.1) !important;
+  background: rgba(255, 255, 255, 0.05) !important;
+}
+
+.ds-btn-ghost:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: rgba(0, 190, 180, 0.35) !important;
+  background: rgba(0, 190, 180, 0.08) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-workspace button,
+  .ds-workspace [role='button'],
+  .ds-stat-card,
+  .ds-nav-item,
+  .ds-btn-primary::after {
+    transition: none !important;
+    transform: none !important;
+  }
+}

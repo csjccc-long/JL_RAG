@@ -1,0 +1,88 @@
+/* 搜索页 3D 巴洛克深蓝烫金扑克牌迸发入场动画 */
+
+.search-poker-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  pointer-events: none;
+  overflow: hidden;
+  user-select: none;
+  isolation: isolate;
+}
+
+.search-poker-intro__canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+/* 爆发瞬间的暖金色聚能光晕（轻量纯 CSS，零回流） */
+.search-poker-intro__flash {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(68vw, 680px);
+  height: min(68vw, 680px);
+  transform: translate(-50%, -50%) scale(0.25);
+  border-radius: 9999px;
+  background: radial-gradient(
+    circle,
+    rgba(245, 211, 134, 0.42) 0%,
+    rgba(198, 152, 68, 0.18) 38%,
+    rgba(24, 42, 86, 0.06) 66%,
+    rgba(0, 0, 0, 0) 78%
+  );
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+/* 与聊天页一致的页面阶段编排：爆发前隐藏列表，落位阶段平滑浮现 */
+.search-page-stage--intro .search-page-header,
+.search-page-stage--intro .search-page-footer {
+  opacity: 0;
+  transform: translateY(-8px);
+  pointer-events: none;
+}
+
+.search-page-stage--landing .search-page-header,
+.search-page-stage--landing .search-page-footer,
+.search-page-stage--done .search-page-header,
+.search-page-stage--done .search-page-footer {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 460ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.search-card-slot {
+  transition:
+    opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+.search-card-slot--hidden {
+  opacity: 0;
+  transform: scale(0.92) translateY(10px);
+  pointer-events: none;
+}
+
+.search-card-slot--revealed {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-page-stage--intro .search-page-header,
+  .search-page-stage--intro .search-page-footer,
+  .search-card-slot--hidden {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
+}

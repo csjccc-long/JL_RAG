@@ -1,3 +1,4 @@
+import { releaseRawWebGLContext } from '@/utils/three-dispose';
 import { useEffect, useRef, useState } from 'react';
 
 import './search-paper-burn-transition.css';
@@ -767,6 +768,7 @@ export function SearchPaperBurnTransition() {
       gl.deleteTexture(pageTex);
       gl.deleteVertexArray(vao);
       gl.deleteProgram(program);
+      releaseRawWebGLContext(gl);
     };
   }, [active]);
 

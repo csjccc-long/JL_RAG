@@ -50,7 +50,7 @@ export function CommonHandle({
         {...props}
         isConnectable={isConnectable}
         className={cn(
-          'inline-flex justify-center items-center !bg-accent-primary !border-none group-hover:!size-4 group-hover:!rounded-sm',
+          'inline-flex justify-center items-center !size-2.5 !bg-[rgb(var(--accent-primary))] !border-2 !border-white dark:!border-[#141821] shadow-sm transition-all duration-150 group-hover:!size-4 group-hover:!rounded-full',
           className,
         )}
         onClick={(e) => {
@@ -92,7 +92,7 @@ export function LeftEndHandle({
   return (
     <Handle
       isConnectable={isConnectable}
-      className="!bg-accent-primary !size-2"
+      className="!bg-[rgb(var(--accent-primary))] !size-2.5 !border-2 !border-white dark:!border-[#141821] shadow-sm"
       id={NodeHandleId.End}
       type="target"
       position={Position.Left}

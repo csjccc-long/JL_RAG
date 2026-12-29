@@ -68,6 +68,7 @@ class HindsightBackend:
                 chunk_chars=base.chunk_chars,
                 vector_backend=base.vector_backend,
                 vector_index_prefix=base.vector_index_prefix,
+                pg_dsn=base.pg_dsn,
             )
 
     # -- engine --------------------------------------------------------

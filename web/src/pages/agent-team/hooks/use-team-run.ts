@@ -144,9 +144,20 @@ export const useTeamRun = () => {
     stopOutputMessage();
   }, [stopOutputMessage]);
 
+  const reset = useCallback(() => {
+    stopOutputMessage();
+    setTaskId(undefined);
+    setQuery('');
+    setSnapshot(undefined);
+    setAnswer('');
+    setError('');
+    resetAnswerList();
+  }, [stopOutputMessage, resetAnswerList]);
+
   return {
     run,
     stop,
+    reset,
     running: !done,
     taskId,
     query,

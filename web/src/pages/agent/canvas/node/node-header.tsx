@@ -20,10 +20,15 @@ const InnerNodeHeader = ({
   icon,
 }: IProps) => {
   return (
-    <section className={cn(wrapperClassName, 'pb-2')}>
-      <div className={cn(className, 'flex gap-2.5')}>
+    <section
+      className={cn(
+        'pb-2.5 mb-1 border-b border-black/[0.06] dark:border-white/[0.07]',
+        wrapperClassName,
+      )}
+    >
+      <div className={cn('flex items-center gap-2', className)}>
         {icon || <OperatorIcon name={label as Operator}></OperatorIcon>}
-        <span className="truncate text-center font-semibold text-sm">
+        <span className="truncate font-semibold text-[13px] tracking-[-0.01em] text-text-primary">
           {name}
         </span>
       </div>

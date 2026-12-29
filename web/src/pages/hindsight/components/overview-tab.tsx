@@ -48,15 +48,15 @@ const OverviewTab = ({ status, bank }: OverviewTabProps) => {
   const isDark = useIsDarkTheme();
   const [activeCard, setActiveCard] = useState<string | null>(null);
 
-  const rows: { label: string; value: string }[] = [
+  const rows: { label: string; value: string; wide?: boolean }[] = [
     { label: t('hindsight.backend'), value: status?.backend || '-' },
-    { label: t('hindsight.dbPath'), value: status?.db_path || '-' },
+    { label: t('hindsight.bank'), value: status?.bank || '-' },
+    { label: t('hindsight.dbPath'), value: status?.db_path || '-', wide: true },
     {
       label: t('hindsight.vectorBackend'),
       value: status?.vector_backend || '-',
     },
     { label: t('hindsight.vectorIndex'), value: status?.vector_index || '-' },
-    { label: t('hindsight.bank'), value: status?.bank || '-' },
     { label: t('hindsight.budget'), value: status?.budget || '-' },
     {
       label: t('hindsight.maxTokens'),
@@ -84,6 +84,15 @@ const OverviewTab = ({ status, bank }: OverviewTabProps) => {
       value: String(status?.chunk_chars ?? '-'),
     },
   ];
+
+  const statEntries =
+    stats && typeof stats === 'object' && !Array.isArray(stats)
+      ? Object.entries(stats as Record<string, unknown>).filter(
+          ([, val]) =>
+            typeof val === 'number' ||
+            (typeof val === 'string' && val.length <= 28),
+        )
+      : [];
 
   const handleConsolidate = useCallback(() => {
     consolidate.mutate();
@@ -119,7 +128,12 @@ const OverviewTab = ({ status, bank }: OverviewTabProps) => {
           <p className="memory-drawer__note">{t('hindsight.configHint')}</p>
           <dl className="memory-drawer__rows">
             {rows.map((row) => (
-              <div key={row.label} className="min-w-0">
+              <div
+                key={row.label}
+                className={
+                  row.wide ? 'min-w-0 memory-drawer__row--wide' : 'min-w-0'
+                }
+              >
                 <dt className="memory-drawer__label">{row.label}</dt>
                 <dd className="memory-drawer__value" title={row.value}>
                   {row.value}
@@ -141,7 +155,7 @@ const OverviewTab = ({ status, bank }: OverviewTabProps) => {
             <Button
               variant="outline"
               size="sm"
-              className="h-7 px-2 text-xs"
+              className="h-7 px-2.5 text-xs"
               onClick={handleConsolidate}
               disabled={consolidate.isPending || !status?.enabled}
             >
@@ -152,9 +166,29 @@ const OverviewTab = ({ status, bank }: OverviewTabProps) => {
           {isLoading ? (
             <Spin />
           ) : (
-            <pre className="memory-drawer__stats">
-              {stats ? prettyJson(stats) : t('hindsight.empty')}
-            </pre>
+            <div className="grid gap-3">
+              {statEntries.length > 0 && (
+                <div className="se-kpi-grid">
+                  {statEntries.slice(0, 8).map(([key, val]) => (
+                    <div key={key} className="se-kpi-card">
+                      <span className="truncate text-[11px] font-medium text-text-secondary">
+                        {key.replace(/_/g, ' ')}
+                      </span>
+                      <span className="truncate text-base font-semibold text-text-primary">
+                        {String(val)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {stats &&
+              (!Array.isArray(stats) || stats.length > 0) &&
+              (typeof stats !== 'object' || Object.keys(stats).length > 0) ? (
+                <pre className="memory-drawer__stats">{prettyJson(stats)}</pre>
+              ) : (
+                <div className="se-empty-box">{t('hindsight.empty')}</div>
+              )}
+            </div>
           )}
           {status && (
             <p className="memory-drawer__note">

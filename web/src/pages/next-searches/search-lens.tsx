@@ -10,7 +10,7 @@ import './search-lens.css';
  * The silhouette comes from the same mask the veil uses: the image's alpha is
  * sampled on a hex grid and a dot is kept wherever the logo is solid.
  */
-const MASK_SRC = '/logo-mask-soft.png';
+const MASK_SRC = '/logo-mask-soft.png?v=zhiliu';
 const DOT_STEP = 4.2;
 
 type Point = { x: number; y: number };

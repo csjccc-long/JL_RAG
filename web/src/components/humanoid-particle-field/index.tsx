@@ -16,6 +16,7 @@
 
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { disposeWebGLRenderer } from '@/utils/three-dispose';
 import {
   BustPointCloudData,
   createHumanoidBustPointCloud,
@@ -1062,7 +1063,8 @@ export const HumanoidParticleField = ({
     const DAMPING_C = 3.2;
 
     const tick = () => {
-      rafId = window.requestAnimationFrame(tick);
+      rafId = 0;
+      if (disposed || document.hidden || !isInView) return;
       const dt = Math.min(clock.getDelta(), 0.033);
       const damp = 1 - Math.exp(-dt * 8.0);
       const slowDamp = 1 - Math.exp(-dt * 4.8);
@@ -1436,12 +1438,48 @@ export const HumanoidParticleField = ({
       }
 
       renderer.render(scene, camera);
+      if (!document.hidden && isInView) {
+        rafId = window.requestAnimationFrame(tick);
+      } else {
+        rafId = 0;
+      }
     };
+
+    let isInView = true;
+    const resume = () => {
+      if (!disposed && !rafId && !document.hidden && isInView) {
+        clock.getDelta();
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else {
+        resume();
+      }
+    };
+    const io = new IntersectionObserver(([entry]) => {
+      isInView = entry.isIntersecting;
+      if (isInView) {
+        resume();
+      } else if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    });
+    io.observe(host);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     rafId = window.requestAnimationFrame(tick);
 
     return () => {
       disposed = true;
       window.cancelAnimationFrame(rafId);
+      io.disconnect();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       resizeObserver.disconnect();
       host.removeEventListener('pointerdown', onPointerDown);
       host.removeEventListener('pointermove', onPointerMove);
@@ -1475,7 +1513,7 @@ export const HumanoidParticleField = ({
       reflectBeadMat?.dispose();
       knowledgeMat?.dispose();
       knowledgeGlyphTex?.dispose();
-      renderer.dispose();
+      disposeWebGLRenderer(renderer);
       renderer.domElement.remove();
     };
   }, [mode]);

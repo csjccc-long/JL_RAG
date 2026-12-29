@@ -1,262 +1,315 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { GhostKeycap } from './ghost-keycap';
-import { GhostKeycapStage } from './ghost-keycap-stage';
+import { useEffect, useRef, useState } from 'react';
+import { loadKraftHandSprites, type HandSprite } from './kraft-hand-sprites';
 import { consumeSearchClothHandedOff } from './search-ghost-bridge';
 import './search-entrance.css';
 
 /**
- * RAG 搜索界面入场动效 + 常驻人体工学键帽交互背景：
- * 1. cloth：将当前页面视作一块柔软布料从四周褶皱收拢至正中心，凝结成幽灵键帽
- *    （亮模式白色 GHOST / 暗模式黑色 SHADOW）；
- * 2. typing：中心幽灵键帽依次按动 6 次，头顶逐字打出搜索拼音「s o u s u o」，
- *    同时周边按人体盲打指法习惯（基准行 F/J 食指 → 中指 → 无名指 → 小指与外围）
- *    涌现颜色相交的其他键帽；
- * 3. keyboard：颜色相交的键帽加速铺满整个屏幕；
- * 4. terrain：键帽矩阵退居为柔和常驻交互背景（鼠标滑过触发范围性键帽按压回弹）；
- * 5. rising / detailReveal：点击进入具体搜索页时流畅过渡并在详情页揭幕后卸载。
+ * RAG 搜索模块入场动效（原图级牛皮纸手绘剪纸手 · 自然有机拼贴多层遮挡旋转展开）：
+ * - 画布背景完全透明，不填充任何底色，纯粹依靠 6 层真实牛皮纸手绘剪纸手自然交错堆叠将整个屏幕严密遮挡；
+ * - 严格还原参考图的手工拼贴质感：非均匀角间距、前后参差的径向深度、自由交错的手部倾角、
+ *   相邻不重样手型、以及洗牌打乱的层内叠放顺序（彻底消除机械鱼鳞/扑克扇感）；
+ * - unfolding：从最内层到最外层依次由中心向外放射展开，每层以不同速度与方向持续旋转。
  */
 
-export const SEARCH_PINYIN = 'sousuo';
-export const SEARCH_PINYIN_LETTERS = SEARCH_PINYIN.split('');
-
-export const GRID_ROWS = 9;
-export const GRID_COLS = 15;
-export const CENTER_ROW = Math.floor(GRID_ROWS / 2); // 4
-export const CENTER_COL = Math.floor(GRID_COLS / 2); // 7
-
-export const MAX_KEY_PRESS = 16;
-export const HOVER_RADIUS_PX = 240;
-
 export type EntranceStage =
+  | 'gathering'
+  | 'unfolding'
+  | 'fading'
+  | 'done'
+  // 保留兼容类型供历史组件类型检查使用
   | 'cloth'
   | 'typing'
   | 'keyboard'
   | 'terrain'
   | 'rising'
   | 'detailCover'
-  | 'detailFadeOut'
-  | 'done';
+  | 'detailFadeOut';
 
 export type SearchEntranceMode = 'entrance' | 'detailReveal';
 
 export type KeyZone = 'center' | 'home' | 'index' | 'middle' | 'ring' | 'outer';
 
+/** 保留兼容接口供历史 3D 舞台组件类型检查使用 */
 export interface KeycapCell {
   key: string;
   row: number;
   col: number;
   label: string;
-  /** 相邻颜色交错的 2 种幽灵键帽交替索引 (0 = 白色 GHOST, 1 = 黑色 SHADOW) */
   tone: 0 | 1;
-  /** 该位置使用的幽灵键帽外观 */
   keyVariant: 'ghost' | 'shadow';
-  /** 键位所属人体工学打字波次 */
   zone: KeyZone;
-  /** 涌现优先级（越小越先出现，严格贴合双手盲打习惯） */
   typingOrder: number;
-  /** 相对于 typing 开始时的涌现延迟 (ms) */
   spawnDelayMs: number;
-  /** 是否为正中心幽灵键帽位置 */
   isCenterGhost: boolean;
-  /** 是否为 F / J 盲打定位凸点键 */
   isHomeBump: boolean;
-  /** 行交错偏移（真实机械键盘 stagger，单位：倍键宽） */
   rowStagger: number;
-  /** 是否与当前拼音「sousuo」相关的高亮键 */
   isPinyinKey: boolean;
 }
 
-/** 围绕中心 9x15 的标准 QWERTY + 外围延展键位标签 */
-const QWERTY_MAP: readonly (readonly string[])[] = [
-  ['', '', '', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', '', ''],
-  ['', '`', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', ''],
-  ['', 'TAB', 'Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', '[', ']', ''],
-  ['', 'CAPS', 'A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', ';', "'", '↵', ''],
-  ['', '⇧', 'Z', 'X', 'C', 'V', 'B', 'N', 'M', ',', '.', '/', '⇧', '', ''],
-  ['', 'CTRL', 'OPT', '⌘', ' ', ' ', ' ', ' ', ' ', '⌘', 'OPT', 'FN', '', '', ''],
+export interface HandRingLayerConfig {
+  /** 层索引：0 为最内层（最先展开、叠在最上方），5 为最外层（最后展开） */
+  layerIndex: number;
+  /** 该层剪纸手数量 */
+  handCount: number;
+  /** 初始指尖半径占视口对角线半长的比例（负值表示指尖越过中心交错封口） */
+  startRadiusRatio: number;
+  /** 展开结束时指尖半径占视口对角线半长的比例（>1 = 完全移出屏幕） */
+  endRadiusRatio: number;
+  /** 相对于基准手掌高度的缩放倍率 */
+  handScale: number;
+  /** 相对展开阶段起点的分层延迟 (ms) */
+  unfoldDelayMs: number;
+  /** 该层从中心展开到完全移出屏幕的持续时间 (ms) */
+  unfoldDurationMs: number;
+  /** 旋转角速度（度/秒），正数为顺时针、负数为逆时针，每层速度各不相同 */
+  rotationSpeedDegPerSec: number;
+  /** 初始相位偏移角度（度） */
+  initialAngleOffsetDeg: number;
+  /** 该层整体涡旋倾向基准角（度） */
+  swirlTiltDeg: number;
+  /** 纸板立体投影模糊度 */
+  shadowBlur: number;
+}
+
+export interface HandPlacement {
+  /** 该手在层内的基础极角（弧度，含非均匀自然扰动） */
+  baseAngleRad: number;
+  /** 径向参差偏移（占对角线半长比例，让同层指尖前后错落） */
+  radiusJitterRatio: number;
+  /** 独立手部倾斜角（度，自由交错、避免相邻手平行成鱼鳞） */
+  tiltDeg: number;
+  /** 独立尺寸倍率（0.86 ~ 1.16 自然起伏） */
+  scaleFactor: number;
+  /** 选用的高清剪纸手贴图索引（保证相邻两只手不重复同款） */
+  spriteIdx: number;
+}
+
+/** 6 层同心剪纸手配置：纯手部有机堆叠遮满全屏，从内到外分层展开，每层旋转速度严格不同 */
+export const HAND_RING_LAYERS: readonly HandRingLayerConfig[] = [
+  {
+    layerIndex: 0,
+    handCount: 11,
+    startRadiusRatio: -0.09,
+    endRadiusRatio: 1.32,
+    handScale: 0.94,
+    unfoldDelayMs: 0,
+    unfoldDurationMs: 1240,
+    rotationSpeedDegPerSec: 138,
+    initialAngleOffsetDeg: 6,
+    swirlTiltDeg: -10,
+    shadowBlur: 15,
+  },
+  {
+    layerIndex: 1,
+    handCount: 14,
+    startRadiusRatio: 0.08,
+    endRadiusRatio: 1.38,
+    handScale: 1.0,
+    unfoldDelayMs: 100,
+    unfoldDurationMs: 1320,
+    rotationSpeedDegPerSec: -102,
+    initialAngleOffsetDeg: 19,
+    swirlTiltDeg: 12,
+    shadowBlur: 14,
+  },
+  {
+    layerIndex: 2,
+    handCount: 18,
+    startRadiusRatio: 0.25,
+    endRadiusRatio: 1.44,
+    handScale: 1.08,
+    unfoldDelayMs: 200,
+    unfoldDurationMs: 1380,
+    rotationSpeedDegPerSec: 76,
+    initialAngleOffsetDeg: 11,
+    swirlTiltDeg: -9,
+    shadowBlur: 13,
+  },
+  {
+    layerIndex: 3,
+    handCount: 22,
+    startRadiusRatio: 0.43,
+    endRadiusRatio: 1.5,
+    handScale: 1.15,
+    unfoldDelayMs: 300,
+    unfoldDurationMs: 1440,
+    rotationSpeedDegPerSec: -54,
+    initialAngleOffsetDeg: 4,
+    swirlTiltDeg: 11,
+    shadowBlur: 12,
+  },
+  {
+    layerIndex: 4,
+    handCount: 26,
+    startRadiusRatio: 0.62,
+    endRadiusRatio: 1.56,
+    handScale: 1.22,
+    unfoldDelayMs: 400,
+    unfoldDurationMs: 1500,
+    rotationSpeedDegPerSec: 38,
+    initialAngleOffsetDeg: 15,
+    swirlTiltDeg: -8,
+    shadowBlur: 11,
+  },
+  {
+    layerIndex: 5,
+    handCount: 30,
+    startRadiusRatio: 0.81,
+    endRadiusRatio: 1.64,
+    handScale: 1.3,
+    unfoldDelayMs: 500,
+    unfoldDurationMs: 1560,
+    rotationSpeedDegPerSec: -24,
+    initialAngleOffsetDeg: 9,
+    swirlTiltDeg: 8,
+    shadowBlur: 10,
+  },
 ];
 
-const EXTRA_SYMBOLS = ['·', '○', '◇', '＋', '─', '⌘', '⌥', '⌃', '⇧'];
+export const GATHER_DURATION_MS = 280;
+export const UNFOLD_END_MS = 2360;
+export const TOTAL_ENTRANCE_MS = 2560;
 
-const FINGER_TIER_BY_LABEL: Record<string, number> = {
-  // 基准行双手食指（最先搭上键盘，出现最早）
-  G: 1,
-  H: 1,
-  F: 1,
-  J: 1,
-  // 基准行中指与拼音高频键
-  D: 2,
-  K: 2,
-  S: 2,
-  U: 2,
-  O: 2,
-  // 基准行与上行食指高频伸展
-  R: 3,
-  T: 3,
-  Y: 3,
-  E: 3,
-  I: 3,
-  V: 3,
-  B: 3,
-  N: 3,
-  M: 3,
-  // 无名指与下行常用键
-  L: 4,
-  A: 4,
-  W: 4,
-  X: 4,
-  C: 4,
-  Q: 5,
-  P: 5,
-  Z: 5,
-  ',': 5,
-  '.': 5,
-  '/': 6,
-  ';': 6,
-  "'": 6,
-};
-
-const PINYIN_LABEL_SET = new Set(['S', 'O', 'U']);
-
-/**
- * 确定按键的人体工学区域与出现优先级：
- * 先中心基准行（F/J/G/H）→ 左右食指/中指高频拼音区（S/O/U/D/K/E/I/R/T/Y）
- * → 无名指与下行（A/L/W/C/V/B/N/M）→ 小指、数字行与外围装饰键占满屏幕。
- */
-function resolveKeycapLabel(row: number, col: number): string {
-  // 将 6 行标准键盘居中映射到 9 行网格（row 2..7 对应 QWERTY 0..5）
-  const kbRow = row - 1;
-  if (kbRow >= 0 && kbRow < QWERTY_MAP.length) {
-    const label = QWERTY_MAP[kbRow]?.[col];
-    if (label && label !== ' ') return label;
-    if (label === ' ') return 'SPACE';
-  }
-  return EXTRA_SYMBOLS[(row * 7 + col * 3) % EXTRA_SYMBOLS.length];
-}
-
-function resolveZoneAndOrder(
-  row: number,
-  col: number,
-  label: string,
-  isCenterGhost: boolean,
-): { zone: KeyZone; typingOrder: number } {
-  if (isCenterGhost) {
-    return { zone: 'center', typingOrder: 0 };
-  }
-
-  const dx = Math.abs(col - CENTER_COL);
-  const dy = Math.abs(row - CENTER_ROW);
-  const dist = Math.hypot(dx * 0.88, dy * 1.12);
-
-  if (label === 'F' || label === 'J' || label === 'G' || label === 'H') {
-    return { zone: 'home', typingOrder: 1 + dist * 0.2 };
-  }
-
-  const tier = FINGER_TIER_BY_LABEL[label];
-  if (tier === 2) {
-    return { zone: 'index', typingOrder: 2.2 + dist * 0.35 };
-  }
-  if (tier === 3) {
-    return { zone: 'middle', typingOrder: 3.4 + dist * 0.38 };
-  }
-  if (tier === 4 || tier === 5 || tier === 6) {
-    return { zone: 'ring', typingOrder: 4.8 + dist * 0.42 };
-  }
-
-  return { zone: 'outer', typingOrder: 6.2 + dist * 0.72 };
-}
-
-/**
- * 构建颜色相交且符合人体大部分打字习惯的键帽矩阵。
- */
-export const buildErgonomicKeycapGrid = (seed?: number): KeycapCell[] => {
-  const cells: KeycapCell[] = [];
-  for (let row = 0; row < GRID_ROWS; row += 1) {
-    // 机械键盘真实交错偏移（stagger）
-    const rowStagger =
-      row === CENTER_ROW
-        ? 0
-        : row === CENTER_ROW - 1
-          ? -0.22
-          : row === CENTER_ROW + 1
-            ? 0.24
-            : row % 2 === 0
-              ? -0.1
-              : 0.14;
-
-    for (let col = 0; col < GRID_COLS; col += 1) {
-      const isCenterGhost = row === CENTER_ROW && col === CENTER_COL;
-      const label = isCenterGhost ? 'GHOST' : resolveKeycapLabel(row, col);
-      const isHomeBump = label === 'F' || label === 'J';
-      const isPinyinKey = PINYIN_LABEL_SET.has(label);
-
-      // 黑白两种幽灵键帽（GHOST 白色 / SHADOW 黑色）棋盘格严格交替出现
-      const tone = ((row + col) % 2) as 0 | 1;
-      const keyVariant: 'ghost' | 'shadow' = tone === 0 ? 'ghost' : 'shadow';
-
-      const { zone, typingOrder } = resolveZoneAndOrder(
-        row,
-        col,
-        label,
-        isCenterGhost,
-      );
-
-      const spawnDelayMs = isCenterGhost
-        ? 0
-        : Math.round(Math.min(1820, Math.max(90, typingOrder * 170)));
-
-      cells.push({
-        key: `${row}-${col}`,
-        row,
-        col,
-        label: label === 'SPACE' ? '⎵' : label,
-        tone,
-        keyVariant,
-        zone,
-        typingOrder,
-        spawnDelayMs,
-        isCenterGhost,
-        isHomeBump,
-        rowStagger,
-        isPinyinKey,
-      });
-    }
-  }
-
-  // 为非中心背景键帽分配随机依次出现的错落延迟（Fisher-Yates 洗牌）
-  const nonCenter = cells.filter((c) => !c.isCenterGhost);
-  let rngState = (seed ?? 20261221) >>> 0;
-  const nextRand = () => {
-    rngState = (rngState * 1664525 + 1013904223) >>> 0;
-    return rngState / 4294967296;
+function createRng(seed: number) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 4294967296;
   };
-  const orderIdx = nonCenter.map((_, i) => i);
-  for (let i = orderIdx.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(nextRand() * (i + 1));
-    const tmp = orderIdx[i];
-    orderIdx[i] = orderIdx[j];
-    orderIdx[j] = tmp;
-  }
-  orderIdx.forEach((slotPos, seq) => {
-    // 随机依次出现：每颗间隔约 14ms，带轻微随机节奏抖动
-    nonCenter[slotPos].spawnDelayMs = Math.round(80 + seq * 14 + nextRand() * 26);
-  });
-
-  return cells;
-};
+}
 
 /**
- * 鼠标经过常驻键帽背景时的范围按压衰减函数：越近按压越深，超出半径为 0。
+ * 为指定层生成自然手工拼贴排布：
+ * - 角度非均匀错落 + 径向前后参差 + 自由交错倾角 + 相邻不重样手型 + 洗牌打乱叠放顺序
  */
-export const computeKeycapPressDepth = (
-  distancePx: number,
-  radiusPx: number,
-  maxPressPx = MAX_KEY_PRESS,
-): number => {
-  if (radiusPx <= 0 || distancePx >= radiusPx) return 0;
-  const u = Math.max(0, distancePx / radiusPx);
-  return Math.pow(Math.cos((u * Math.PI) / 2), 1.65) * maxPressPx;
-};
+export function buildOrganicLayerPlacements(
+  layer: HandRingLayerConfig,
+  spriteCount = 10,
+): HandPlacement[] {
+  const rand = createRng(20261224 + layer.layerIndex * 7919);
+  const stepRad = (Math.PI * 2) / layer.handCount;
+  const placements: HandPlacement[] = [];
+  let prevBaseGroup = -1;
+
+  for (let i = 0; i < layer.handCount; i += 1) {
+    // 1. 非均匀角间距：打破机械等分
+    const angleJitter = (rand() - 0.5) * stepRad * 0.48;
+    const baseAngleRad = i * stepRad + angleJitter;
+
+    // 2. 径向前后参差：奇偶深浅交替 + 随机扰动
+    const altDepth = i % 2 === 0 ? -0.028 : 0.032;
+    const radiusJitterRatio = altDepth + (rand() - 0.5) * 0.052;
+
+    // 3. 自由交错倾角：模拟参考图中有的直指中心、有的斜切探入的有机姿态，避免相邻平行
+    const altSign = i % 2 === 0 ? 1 : -1;
+    const tiltDeg =
+      layer.swirlTiltDeg + altSign * (8 + rand() * 20) + (rand() - 0.5) * 16;
+
+    // 4. 自然尺寸起伏（0.86x ~ 1.16x）
+    const scaleFactor = 0.86 + rand() * 0.3;
+
+    // 5. 确保相邻手不选用同一原图变体（偶数/奇数配对为同图正/镜像）
+    let spriteIdx = Math.floor(rand() * spriteCount);
+    const groupCount = Math.max(1, Math.floor(spriteCount / 2));
+    if (groupCount > 1 && Math.floor(spriteIdx / 2) === prevBaseGroup) {
+      spriteIdx = (spriteIdx + 2 + (rand() > 0.5 ? 1 : 0)) % spriteCount;
+    }
+    prevBaseGroup = Math.floor(spriteIdx / 2);
+
+    placements.push({
+      baseAngleRad,
+      radiusJitterRatio,
+      tiltDeg,
+      scaleFactor,
+      spriteIdx,
+    });
+  }
+
+  // 6. Fisher-Yates 洗牌打乱同层绘制顺序：彻底消除“单向鱼鳞/扑克扇”叠压感，实现自然互压
+  for (let i = placements.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rand() * (i + 1));
+    const tmp = placements[i];
+    placements[i] = placements[j];
+    placements[j] = tmp;
+  }
+
+  return placements;
+}
+
+function easeInOutCubic(t: number): number {
+  const x = Math.min(1, Math.max(0, t));
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+}
+
+function easeOutQuart(t: number): number {
+  const x = Math.min(1, Math.max(0, t));
+  return 1 - Math.pow(1 - x, 4);
+}
+
+export interface ComputedLayerMotion {
+  unfoldProgress: number;
+  radiusRatio: number;
+  rotationDeg: number;
+  opacity: number;
+  handFlareDeg: number;
+}
+
+export function computeLayerMotion(
+  layer: HandRingLayerConfig,
+  elapsedMs: number,
+): ComputedLayerMotion {
+  const tSec = Math.max(0, elapsedMs) / 1000;
+
+  if (elapsedMs < GATHER_DURATION_MS) {
+    const gatherT = easeOutQuart(elapsedMs / GATHER_DURATION_MS);
+    const squeeze = Math.sin(gatherT * Math.PI) * 0.015;
+    const preRot = layer.rotationSpeedDegPerSec * 0.28 * tSec;
+    return {
+      unfoldProgress: 0,
+      radiusRatio: layer.startRadiusRatio - squeeze,
+      rotationDeg: layer.initialAngleOffsetDeg + preRot,
+      opacity: 1,
+      handFlareDeg: 0,
+    };
+  }
+
+  const unfoldElapsed = elapsedMs - GATHER_DURATION_MS - layer.unfoldDelayMs;
+  const rawProgress = Math.min(
+    1,
+    Math.max(0, unfoldElapsed / layer.unfoldDurationMs),
+  );
+  const eased = easeInOutCubic(rawProgress);
+
+  const radiusRatio =
+    layer.startRadiusRatio +
+    (layer.endRadiusRatio - layer.startRadiusRatio) * eased;
+
+  const preRotDeg =
+    layer.rotationSpeedDegPerSec * 0.28 * (GATHER_DURATION_MS / 1000);
+  const activeSec = Math.max(0, elapsedMs - GATHER_DURATION_MS) / 1000;
+  const spinBoost = 1 + 0.35 * eased;
+  const rotationDeg =
+    layer.initialAngleOffsetDeg +
+    preRotDeg +
+    layer.rotationSpeedDegPerSec * activeSec * spinBoost;
+
+  const rawOpacity =
+    rawProgress >= 1
+      ? 0
+      : rawProgress > 0.8
+        ? 1 - (rawProgress - 0.8) / 0.2
+        : 1;
+  const opacity = rawOpacity < 1e-6 ? 0 : Math.min(1, rawOpacity);
+  const handFlareDeg = eased * (layer.rotationSpeedDegPerSec > 0 ? 10 : -10);
+
+  return {
+    unfoldProgress: eased,
+    radiusRatio,
+    rotationDeg,
+    opacity,
+    handFlareDeg,
+  };
+}
 
 function detectDarkMode(): boolean {
   if (typeof document !== 'undefined') {
@@ -273,62 +326,46 @@ function detectDarkMode(): boolean {
 }
 
 export interface SearchEntranceProps {
-  /** 'entrance'：搜索列表页完整入场动效；'detailReveal'：具体搜索页揭幕过渡 */
   mode?: SearchEntranceMode;
-  /** 点击进入具体搜索时置为 true，键帽波浪弹升完成过渡 */
   rising?: boolean;
-  /** 外部可选强制指定主题（未传时自动读取文档亮/暗模式） */
   themeMode?: 'light' | 'dark';
   onComplete?: () => void;
 }
 
 export default function SearchEntrance({
   mode = 'entrance',
-  rising = false,
   themeMode,
   onComplete,
 }: SearchEntranceProps) {
-  const rootRef = useRef<HTMLDivElement>(null);
-  const keycapNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
 
-  // 检测是否由 RootLayout 跨页布料收缩转场交接而来
-  const handoffRef = useRef<{
-    skipCloth: boolean;
-    theme: 'light' | 'dark' | null;
-  } | null>(null);
-  if (handoffRef.current === null) {
-    handoffRef.current =
-      mode === 'entrance'
-        ? consumeSearchClothHandedOff()
-        : { skipCloth: false, theme: null };
+  const handoffThemeRef = useRef<'light' | 'dark' | null | undefined>(
+    undefined,
+  );
+  if (handoffThemeRef.current === undefined) {
+    handoffThemeRef.current =
+      mode === 'entrance' ? consumeSearchClothHandedOff().theme : null;
   }
 
   const [isDark, setIsDark] = useState<boolean>(() => {
     if (themeMode) return themeMode === 'dark';
-    if (handoffRef.current?.theme) return handoffRef.current.theme === 'dark';
+    if (handoffThemeRef.current) return handoffThemeRef.current === 'dark';
     return detectDarkMode();
   });
 
-  const [stage, setStage] = useState<EntranceStage>(() => {
-    if (mode === 'detailReveal') return 'detailCover';
-    return handoffRef.current?.skipCloth ? 'typing' : 'cloth';
-  });
+  const [stage, setStage] = useState<EntranceStage>(() =>
+    mode === 'detailReveal' ? 'done' : 'gathering',
+  );
 
-  // 中心幽灵键帽当前已按出几个拼音字母 (0..6)
-  const [typedCount, setTypedCount] = useState<number>(0);
-  // 当前瞬间是否处于按下回弹状态
-  const [isPressing, setIsPressing] = useState<boolean>(false);
-
-  const cells = useMemo(() => buildErgonomicKeycapGrid(), []);
-
-  // 动态响应亮/暗主题切换（挂载时尊重外部 themeMode 与跨页交接传入的主题）
   useEffect(() => {
     if (themeMode) {
       setIsDark(themeMode === 'dark');
       return;
     }
     const syncTheme = () => setIsDark(detectDarkMode());
-    if (!handoffRef.current?.theme) {
+    if (!handoffThemeRef.current) {
       syncTheme();
     }
     if (typeof MutationObserver === 'undefined') return;
@@ -341,22 +378,20 @@ export default function SearchEntrance({
   }, [themeMode]);
 
   useEffect(() => {
-    if (rising) {
-      setStage('rising');
+    if (mode === 'detailReveal') {
+      setStage('done');
+      onCompleteRef.current?.();
+      return;
     }
-  }, [rising]);
 
-  // 主时间轴调度
-  useEffect(() => {
     const reduceMotion =
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     if (reduceMotion) {
-      setTypedCount(SEARCH_PINYIN_LETTERS.length);
-      setStage(mode === 'detailReveal' ? 'done' : 'terrain');
-      onComplete?.();
+      setStage('done');
+      onCompleteRef.current?.();
       return;
     }
 
@@ -365,296 +400,171 @@ export default function SearchEntrance({
       timers.push(window.setTimeout(fn, ms));
     };
 
-    if (mode === 'detailReveal') {
-      schedule(() => setStage('terrain'), 40);
-      schedule(() => setStage('detailFadeOut'), 560);
-      schedule(() => {
-        setStage('done');
-        onComplete?.();
-      }, 880);
-      return () => {
-        timers.forEach((id) => window.clearTimeout(id));
-      };
-    }
-
-    const skipCloth = Boolean(handoffRef.current?.skipCloth);
-    const typingStart = skipCloth ? 60 : 880;
-    const stepMs = 260;
-
-    if (!skipCloth) {
-      schedule(() => setStage('typing'), typingStart);
-    }
-
-    // 中心幽灵键帽依次按动 6 次，每次按动在头顶打出拼音「s o u s u o」
-    SEARCH_PINYIN_LETTERS.forEach((_, idx) => {
-      const pressAt = typingStart + 140 + idx * stepMs;
-      schedule(() => {
-        setIsPressing(true);
-        setTypedCount(idx + 1);
-      }, pressAt);
-      schedule(() => {
-        setIsPressing(false);
-      }, pressAt + 125);
-    });
-
-    const keyboardAt =
-      typingStart + 140 + SEARCH_PINYIN_LETTERS.length * stepMs + 220;
-    schedule(() => setStage('keyboard'), keyboardAt);
-
-    const terrainAt = keyboardAt + 1080;
+    schedule(() => setStage('unfolding'), GATHER_DURATION_MS);
+    schedule(() => setStage('fading'), UNFOLD_END_MS);
     schedule(() => {
-      setStage('terrain');
-      onComplete?.();
-    }, terrainAt);
+      setStage('done');
+      onCompleteRef.current?.();
+    }, TOTAL_ENTRANCE_MS);
 
     return () => {
       timers.forEach((id) => window.clearTimeout(id));
     };
-  }, [mode, onComplete]);
+  }, [mode]);
 
-  // 常驻键帽背景阶段：鼠标悬停范围性按压与平滑回弹
+  const isDone = stage === 'done';
+
   useEffect(() => {
-    if (stage !== 'terrain') return;
+    if (isDone) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
 
-    const pointer = { x: -9999, y: -9999, active: false };
-    const centers = new Map<string, { x: number; y: number }>();
-    const currentPress = new Map<string, number>();
+    let ctx: CanvasRenderingContext2D | null = null;
+    try {
+      ctx = canvas.getContext('2d');
+    } catch {
+      return;
+    }
+    if (!ctx) return;
 
-    const measureCenters = () => {
-      centers.clear();
-      keycapNodesRef.current.forEach((el, key) => {
-        const rect = el.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
-          centers.set(key, {
-            x: rect.left + rect.width * 0.5,
-            y: rect.top + rect.height * 0.5,
-          });
-        }
-      });
-    };
-
-    measureCenters();
-    const measureTimer = window.setTimeout(measureCenters, 220);
-
-    const handlePointerMove = (e: PointerEvent) => {
-      pointer.x = e.clientX;
-      pointer.y = e.clientY;
-      pointer.active = true;
-    };
-    const handlePointerLeave = () => {
-      pointer.active = false;
-    };
-
-    window.addEventListener('pointermove', handlePointerMove, { passive: true });
-    window.addEventListener('pointerleave', handlePointerLeave);
-    window.addEventListener('blur', handlePointerLeave);
-    window.addEventListener('resize', measureCenters);
-
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    let width = Math.max(1, window.innerWidth);
+    let height = Math.max(1, window.innerHeight);
+    let sprites: HandSprite[] = [];
+    let layerPlacements: HandPlacement[][] = [];
+    let cancelled = false;
     let rafId = 0;
-    const tick = () => {
-      for (const cell of cells) {
-        const el = keycapNodesRef.current.get(cell.key);
-        if (!el) continue;
 
-        let target = 0;
-        if (pointer.active) {
-          const center = centers.get(cell.key);
-          if (center) {
-            const dist = Math.hypot(pointer.x - center.x, pointer.y - center.y);
-            target = computeKeycapPressDepth(dist, HOVER_RADIUS_PX);
+    const resize = () => {
+      width = Math.max(1, window.innerWidth);
+      height = Math.max(1, window.innerHeight);
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+    };
+
+    resize();
+    window.addEventListener('resize', resize);
+
+    const startTime = performance.now();
+
+    const renderFrame = (now: number) => {
+      if (cancelled) return;
+      const elapsedMs = now - startTime;
+      const cx = width * 0.5;
+      const cy = height * 0.5;
+      const diagRadius = Math.hypot(cx, cy);
+      const minDim = Math.min(width, height);
+      // 贴近参考图比例：完整展现手掌、手腕与手指交错关系，不显拥挤糊团
+      const baseHandHeight = Math.max(220, Math.min(410, minDim * 0.43));
+
+      ctx!.save();
+      ctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx!.clearRect(0, 0, width, height);
+
+      if (sprites.length > 0) {
+        const globalFade =
+          elapsedMs > UNFOLD_END_MS
+            ? Math.max(
+                0,
+                1 -
+                  (elapsedMs - UNFOLD_END_MS) /
+                    (TOTAL_ENTRANCE_MS - UNFOLD_END_MS),
+              )
+            : 1;
+
+        const shadowColor = isDark
+          ? 'rgba(8, 4, 1, 0.66)'
+          : 'rgba(18, 10, 3, 0.56)';
+
+        for (let idx = HAND_RING_LAYERS.length - 1; idx >= 0; idx -= 1) {
+          const layer = HAND_RING_LAYERS[idx];
+          const motion = computeLayerMotion(layer, elapsedMs);
+          if (motion.opacity <= 0.005) continue;
+
+          const placements = layerPlacements[idx] ?? [];
+          const rotRad = (motion.rotationDeg * Math.PI) / 180;
+          const drawH = baseHandHeight * layer.handScale;
+
+          ctx!.save();
+          ctx!.globalAlpha = globalFade * motion.opacity;
+          ctx!.shadowColor = shadowColor;
+          ctx!.shadowBlur = layer.shadowBlur;
+          ctx!.shadowOffsetX = 7;
+          ctx!.shadowOffsetY = 11;
+
+          for (const item of placements) {
+            const sprite = sprites[item.spriteIdx % sprites.length];
+            if (!sprite) continue;
+
+            const handAngle = rotRad + item.baseAngleRad;
+            const handRadius =
+              (motion.radiusRatio + item.radiusJitterRatio) * diagRadius;
+            const finalH = drawH * item.scaleFactor;
+            const finalW = finalH * (sprite.width / sprite.height);
+            const tipOffset = sprite.tipYRatio * finalH;
+            const swirlRad =
+              ((item.tiltDeg + motion.handFlareDeg) * Math.PI) / 180;
+
+            ctx!.save();
+            ctx!.translate(cx, cy);
+            ctx!.rotate(handAngle - Math.PI / 2);
+            ctx!.translate(0, handRadius);
+            ctx!.rotate(swirlRad);
+            ctx!.drawImage(
+              sprite.source,
+              -finalW * 0.5,
+              -tipOffset,
+              finalW,
+              finalH,
+            );
+            ctx!.restore();
           }
-        }
 
-        const prev = currentPress.get(cell.key) ?? 0;
-        const next = prev + (target - prev) * 0.16;
-        if (Math.abs(next - prev) > 0.05) {
-          currentPress.set(cell.key, next);
-          el.style.setProperty('--se-press', `${next.toFixed(2)}px`);
+          ctx!.restore();
         }
       }
-      rafId = window.requestAnimationFrame(tick);
+
+      ctx!.restore();
+
+      if (elapsedMs < TOTAL_ENTRANCE_MS) {
+        rafId = window.requestAnimationFrame(renderFrame);
+      }
     };
-    rafId = window.requestAnimationFrame(tick);
+
+    loadKraftHandSprites().then((loaded) => {
+      if (cancelled) return;
+      sprites = loaded;
+      layerPlacements = HAND_RING_LAYERS.map((layer) =>
+        buildOrganicLayerPlacements(layer, Math.max(1, sprites.length)),
+      );
+      rafId = window.requestAnimationFrame(renderFrame);
+    });
 
     return () => {
-      window.clearTimeout(measureTimer);
+      cancelled = true;
       window.cancelAnimationFrame(rafId);
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerleave', handlePointerLeave);
-      window.removeEventListener('blur', handlePointerLeave);
-      window.removeEventListener('resize', measureCenters);
+      window.removeEventListener('resize', resize);
     };
-  }, [stage, cells]);
+  }, [isDark, isDone]);
 
   if (stage === 'done') return null;
 
-  const variant: 'ghost' | 'shadow' = isDark ? 'shadow' : 'ghost';
-  const typedText = SEARCH_PINYIN.slice(0, typedCount);
-  const typingComplete = typedCount >= SEARCH_PINYIN_LETTERS.length;
-  const showKeyboardField =
-    stage === 'typing' ||
-    stage === 'keyboard' ||
-    stage === 'terrain' ||
-    stage === 'rising' ||
-    stage === 'detailCover' ||
-    stage === 'detailFadeOut';
-
-  const isDetailMode = mode === 'detailReveal';
-  const rootClassName = [
-    'search-entrance',
-    `search-entrance--${variant}`,
-    `search-entrance--${stage}`,
-    isDetailMode ? 'search-entrance--detailMode' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
+  const themeVariant = isDark ? 'dark' : 'light';
 
   return (
     <div
-      ref={rootRef}
       data-testid="search-entrance"
       data-stage={stage}
-      data-theme={variant}
-      data-typed={typedText}
+      data-theme={themeVariant}
+      data-layers={HAND_RING_LAYERS.length}
       aria-hidden="true"
-      className={rootClassName}
+      className={`search-entrance search-entrance--${themeVariant} search-entrance--${stage}`}
     >
-      {/* 实时 3D WebGL 舞台：整张 3D 布料逐顶点收缩塑形成中心幽灵键帽 + 黑白 3D 幽灵键帽交替涌现 */}
-      {!isDetailMode && (
-        <GhostKeycapStage
-          variant={variant}
-          stage={stage}
-          isPressing={isPressing}
-          typedCount={typedCount}
-          cells={cells}
-          skipCloth={Boolean(handoffRef.current?.skipCloth)}
-        />
-      )}
-
-      {/* 阶段 1：布料收缩语义层（支持无 WebGL 环境降级与单元测试校验） */}
-      {!isDetailMode && stage === 'cloth' && (
-        <div
-          data-testid="search-entrance-cloth"
-          className="search-entrance__cloth-stage"
-        >
-          <div className="search-entrance__cloth-sheet">
-            <div className="search-entrance__cloth-folds" />
-            <div className="search-entrance__cloth-sheen" />
-          </div>
-        </div>
-      )}
-
-      {/* 阶段 2-4：符合人体大部分打字习惯涌现的颜色相交键帽海洋 */}
-      {showKeyboardField && (
-        <div
-          data-testid="search-entrance-keyboard"
-          className="search-entrance__keyboard"
-        >
-          {cells.map((cell) => {
-            if (cell.isCenterGhost) {
-              return (
-                <div
-                  key={cell.key}
-                  data-testid="search-entrance-cell"
-                  data-zone={cell.zone}
-                  data-center="true"
-                  className="search-entrance__keyslot search-entrance__keyslot--center-slot"
-                  style={
-                    {
-                      '--se-row': cell.row,
-                      '--se-col': cell.col,
-                      '--se-stagger': cell.rowStagger,
-                    } as React.CSSProperties
-                  }
-                />
-              );
-            }
-
-            // 在 typing 阶段先让基准行和核心拼音键顺着按动节奏逐步现身；
-            // 到 keyboard 阶段加速铺满整屏
-            const isRevealedEarly =
-              stage === 'typing' &&
-              cell.spawnDelayMs <= typedCount * 260 + 200;
-            const isVisible =
-              stage !== 'typing' || isRevealedEarly || isDetailMode;
-
-            return (
-              <div
-                key={cell.key}
-                ref={(node) => {
-                  if (node) {
-                    keycapNodesRef.current.set(cell.key, node);
-                  } else {
-                    keycapNodesRef.current.delete(cell.key);
-                  }
-                }}
-                data-testid="search-entrance-cell"
-                data-zone={cell.zone}
-                data-tone={cell.tone}
-                data-variant={cell.keyVariant}
-                data-label={cell.label}
-                data-order={cell.typingOrder.toFixed(2)}
-                className={[
-                  'search-entrance__keyslot',
-                  `search-entrance__tone-${cell.tone}`,
-                  cell.isHomeBump ? 'is-home-bump' : '',
-                  cell.isPinyinKey ? 'is-pinyin-key' : '',
-                  isVisible ? 'is-visible' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                style={
-                  {
-                    '--se-row': cell.row,
-                    '--se-col': cell.col,
-                    '--se-stagger': cell.rowStagger,
-                    '--se-spawn-delay': `${cell.spawnDelayMs}ms`,
-                    '--se-wave-order': cell.typingOrder,
-                  } as React.CSSProperties
-                }
-              >
-                <div className="search-entrance__keycap">
-                  <GhostKeycap variant={cell.keyVariant} />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* 主角：正中心幽灵键帽（亮模式白色 GHOST / 暗模式黑色 SHADOW）+ 头顶拼音输出 */}
-      {!isDetailMode && (
-        <div
-          data-testid="search-entrance-ghost"
-          className={`search-entrance__ghost-wrap ${isPressing ? 'is-pressing' : ''}`}
-        >
-          {/* 头顶拼音显示气泡：紧贴键帽顶缘上方，只显示拼音，不显示中文 */}
-          <div
-            data-testid="search-entrance-pinyin"
-            className={`search-entrance__pinyin ${typedCount > 0 ? 'has-text' : ''} ${typingComplete ? 'is-complete' : ''}`}
-          >
-            <div className="search-entrance__pinyin-row">
-              {SEARCH_PINYIN_LETTERS.slice(0, typedCount).map((ch, idx) => (
-                <span key={`${ch}-${idx}`} className="search-entrance__pinyin-char">
-                  {ch}
-                </span>
-              ))}
-              {typedCount > 0 && !typingComplete && (
-                <span className="search-entrance__pinyin-cursor" />
-              )}
-            </div>
-          </div>
-
-          {/* 幽灵键帽本体 + 按动光晕涟漪 */}
-          <div className="search-entrance__ghost-body">
-            <span
-              key={`pulse-${typedCount}`}
-              className={`search-entrance__ghost-ripple ${typedCount > 0 ? 'is-active' : ''}`}
-            />
-            <GhostKeycap variant={variant} pressed={isPressing} />
-          </div>
-        </div>
-      )}
+      <canvas
+        ref={canvasRef}
+        data-testid="search-entrance-canvas"
+        className="search-entrance__canvas"
+      />
     </div>
   );
 }

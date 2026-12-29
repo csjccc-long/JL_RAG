@@ -608,12 +608,6 @@ const FRONT_PATH =
 
 const MAX_VISIBLE = 4;
 
-const SAMPLE_FILES: FolderFile[] = [
-  { name: 'Cover - final', meta: 'PNG - 4.8 MB', art: 'ember' },
-  { name: 'Moodboard', meta: '24 images', art: 'dusk' },
-  { name: 'Brief.pdf', meta: 'PDF - 1.2 MB' },
-];
-
 type SheetCommon = {
   className: string;
   style: React.CSSProperties;
@@ -627,7 +621,7 @@ export default function GlassFolder({
   art = 'aurora',
   seed = 3,
   image,
-  files: initialFiles = SAMPLE_FILES,
+  files: initialFiles = [],
   action = 'add',
   onAdd,
   onFilesChange,

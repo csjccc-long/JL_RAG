@@ -99,41 +99,48 @@ export function OverviewCard({
         </button>
 
         <div className="ks-recent">
-          <span className="ks-recent__label">各知识库切块进度</span>
+          <span className="ks-recent__label">最近更新知识库</span>
           {recent.length ? (
-            recent.map((dataset) => {
-              const docs = countOf(dataset.document_count);
-              const chks = countOf(dataset.chunk_count);
-              const pct =
-                docs > 0
-                  ? Math.min(100, Math.round((chks / Math.max(docs * 12, chks, 1)) * 100))
-                  : chks > 0
-                    ? 100
-                    : 0;
-              return (
-                <div className="ks-recent__item ks-recent__item--progress" key={dataset.id}>
-                  <span className="ks-recent__glyph">
-                    <Database />
-                  </span>
-                  <span className="ks-recent__text">
-                    <span className="ks-recent__row">
-                      <span className="ks-recent__name">{dataset.name}</span>
-                      <span className="ks-recent__pct">{pct}%</span>
-                    </span>
-                    <span className="ks-recent__bar">
-                      <span
-                        className="ks-recent__bar-fill"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </span>
-                    <span className="ks-recent__meta">
-                      {formatCount(chks, i18n.language)} 切块 · {formatCount(docs, i18n.language)} 文档
-                    </span>
-                  </span>
-                  <Check className="ks-recent__check" />
-                </div>
+            (() => {
+              const maxChunks = recent.reduce(
+                (m, ds) => Math.max(m, countOf(ds.chunk_count)),
+                0,
               );
-            })
+              return recent.map((dataset) => {
+                const docs = countOf(dataset.document_count);
+                const chks = countOf(dataset.chunk_count);
+                const barPct =
+                  maxChunks > 0 ? Math.round((chks / maxChunks) * 100) : 0;
+                return (
+                  <div
+                    className="ks-recent__item ks-recent__item--progress"
+                    key={dataset.id}
+                  >
+                    <span className="ks-recent__glyph">
+                      <Database />
+                    </span>
+                    <span className="ks-recent__text">
+                      <span className="ks-recent__row">
+                        <span className="ks-recent__name">{dataset.name}</span>
+                        <span className="ks-recent__pct">
+                          {formatCount(chks, i18n.language)} 块
+                        </span>
+                      </span>
+                      <span className="ks-recent__bar">
+                        <span
+                          className="ks-recent__bar-fill"
+                          style={{ width: `${barPct}%` }}
+                        />
+                      </span>
+                      <span className="ks-recent__meta">
+                        {formatCount(docs, i18n.language)} 文档
+                      </span>
+                    </span>
+                    <Check className="ks-recent__check" />
+                  </div>
+                );
+              });
+            })()
           ) : (
             <span className="ks-recent__meta">
               {t('datasetStudio.recentEmpty')}

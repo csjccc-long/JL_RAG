@@ -22,6 +22,7 @@ export function GeneralSavingButton() {
   return (
     <ButtonLoading
       type="button"
+      className="ds-btn-primary px-5"
       loading={submitLoading}
       data-testid="ds-settings-basic-save-btn"
       onClick={() => {
@@ -56,6 +57,7 @@ export function SavingButton() {
 
   return (
     <ButtonLoading
+      className="ds-btn-primary px-5"
       loading={submitLoading}
       data-testid="ds-settings-page-save-btn"
       onClick={() => {

@@ -1,76 +1,93 @@
 import { act, render, screen } from '@testing-library/react';
-jest.mock('./ghost-keycap-stage', () => ({
-  GhostKeycapStage: () => null,
-}));
 import SearchEntrance, {
-  CENTER_COL,
-  CENTER_ROW,
-  GRID_COLS,
-  GRID_ROWS,
-  SEARCH_PINYIN,
-  buildErgonomicKeycapGrid,
-  computeKeycapPressDepth,
+  GATHER_DURATION_MS,
+  HAND_RING_LAYERS,
+  TOTAL_ENTRANCE_MS,
+  UNFOLD_END_MS,
+  computeLayerMotion,
 } from './search-entrance';
-import { markSearchClothHandedOff } from './search-ghost-bridge';
 
-describe('buildErgonomicKeycapGrid', () => {
-  it('相邻幽灵键帽黑白（ghost/shadow）交替不撞色，且正中心位置保留给中心幽灵键帽', () => {
-    const cells = buildErgonomicKeycapGrid();
-    expect(cells).toHaveLength(GRID_ROWS * GRID_COLS);
+describe('HAND_RING_LAYERS & computeLayerMotion', () => {
+  it('包含多层同心剪纸手，从内到外分层依次展开且每层旋转速度各不相同', () => {
+    expect(HAND_RING_LAYERS.length).toBeGreaterThanOrEqual(4);
 
-    const byPos = new Map(cells.map((c) => [`${c.row}-${c.col}`, c]));
-    for (const cell of cells) {
-      const right = byPos.get(`${cell.row}-${cell.col + 1}`);
-      if (right) expect(right.keyVariant).not.toBe(cell.keyVariant);
-      const down = byPos.get(`${cell.row + 1}-${cell.col}`);
-      if (down) expect(down.keyVariant).not.toBe(cell.keyVariant);
+    // 1. 初始半径从内到外严格递增，内层紧贴中心、外层铺满至屏幕边缘
+    for (let i = 1; i < HAND_RING_LAYERS.length; i += 1) {
+      expect(HAND_RING_LAYERS[i].startRadiusRatio).toBeGreaterThan(
+        HAND_RING_LAYERS[i - 1].startRadiusRatio,
+      );
+      expect(HAND_RING_LAYERS[i].unfoldDelayMs).toBeGreaterThan(
+        HAND_RING_LAYERS[i - 1].unfoldDelayMs,
+      );
     }
+    expect(HAND_RING_LAYERS[0].startRadiusRatio).toBeLessThan(0.05);
+    expect(
+      HAND_RING_LAYERS[HAND_RING_LAYERS.length - 1].endRadiusRatio,
+    ).toBeGreaterThan(1.2);
 
-    const center = byPos.get(`${CENTER_ROW}-${CENTER_COL}`);
-    expect(center?.isCenterGhost).toBe(true);
-    expect(center?.typingOrder).toBe(0);
+    // 2. 每层旋转速度均非零，且绝对速度两两不同
+    const absSpeeds = HAND_RING_LAYERS.map((l) =>
+      Math.abs(l.rotationSpeedDegPerSec),
+    );
+    expect(absSpeeds.every((v) => v > 0)).toBe(true);
+    expect(new Set(absSpeeds).size).toBe(HAND_RING_LAYERS.length);
   });
 
-  it('背景键帽采用随机依次出现的错落延迟分布', () => {
-    const cells = buildErgonomicKeycapGrid();
-    const nonCenter = cells.filter((c) => !c.isCenterGhost);
-    const delays = nonCenter.map((c) => c.spawnDelayMs);
-    expect(new Set(delays).size).toBeGreaterThan(nonCenter.length * 0.7);
-    expect(Math.min(...delays)).toBeGreaterThanOrEqual(80);
-  });
+  it('展开过程中内层先于外层启动，且每层旋转角度变化速率不同', () => {
+    const inner = HAND_RING_LAYERS[0];
+    const outer = HAND_RING_LAYERS[HAND_RING_LAYERS.length - 1];
 
-  it('鼠标按压衰减函数越靠近越深、超出半径为 0', () => {
-    const r = 240;
-    const atCenter = computeKeycapPressDepth(0, r);
-    const near = computeKeycapPressDepth(60, r);
-    const far = computeKeycapPressDepth(180, r);
-    const outside = computeKeycapPressDepth(260, r);
+    // 展开初期：内层已开始向外移动，最外层尚处于延迟等待状态
+    const earlyMs = GATHER_DURATION_MS + 180;
+    const innerEarly = computeLayerMotion(inner, earlyMs);
+    const outerEarly = computeLayerMotion(outer, earlyMs);
+    expect(innerEarly.unfoldProgress).toBeGreaterThan(0);
+    expect(outerEarly.unfoldProgress).toBe(0);
 
-    expect(atCenter).toBeGreaterThan(near);
-    expect(near).toBeGreaterThan(far);
-    expect(far).toBeGreaterThan(0);
-    expect(outside).toBe(0);
+    // 展开中段：每层均在持续旋转且旋转角位移大小各异
+    const midMs = GATHER_DURATION_MS + 900;
+    const rotDeltas = HAND_RING_LAYERS.map((layer) => {
+      const m0 = computeLayerMotion(layer, 0);
+      const mMid = computeLayerMotion(layer, midMs);
+      return Math.abs(mMid.rotationDeg - m0.rotationDeg);
+    });
+    expect(rotDeltas.every((d) => d > 10)).toBe(true);
+    expect(new Set(rotDeltas.map((d) => Math.round(d))).size).toBe(
+      HAND_RING_LAYERS.length,
+    );
+
+    // 展开结束：全部层均已移出视口外（radiusRatio > 1.2）
+    for (const layer of HAND_RING_LAYERS) {
+      const endMotion = computeLayerMotion(layer, TOTAL_ENTRANCE_MS);
+      expect(endMotion.radiusRatio).toBeGreaterThan(1.2);
+      expect(endMotion.opacity).toBe(0);
+    }
   });
 });
 
 describe('SearchEntrance', () => {
   beforeEach(() => {
     jest.useFakeTimers();
+    jest
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue(null);
     document.documentElement.classList.remove('dark', 'light');
   });
 
   afterEach(() => {
+    jest.restoreAllMocks();
     jest.useRealTimers();
     document.documentElement.classList.remove('dark', 'light');
   });
 
-  it('亮模式生成白色 ghost 幽灵键帽，暗模式生成黑色 shadow 幽灵键帽', () => {
+  it('自动响应亮/暗主题并渲染全屏剪纸展开画布', () => {
     document.documentElement.classList.add('light');
     const { unmount } = render(<SearchEntrance />);
     expect(screen.getByTestId('search-entrance')).toHaveAttribute(
       'data-theme',
-      'ghost',
+      'light',
     );
+    expect(screen.getByTestId('search-entrance-canvas')).toBeInTheDocument();
     unmount();
 
     document.documentElement.classList.remove('light');
@@ -78,59 +95,35 @@ describe('SearchEntrance', () => {
     render(<SearchEntrance />);
     expect(screen.getByTestId('search-entrance')).toHaveAttribute(
       'data-theme',
-      'shadow',
+      'dark',
     );
   });
 
-  it('依次完成布料收缩 → 中心幽灵键帽按动逐字打出 sousuo → 键帽涌现占满屏幕 → 常驻背景', () => {
+  it('依次完成 gathering 围满蓄力 → unfolding 分层旋转展开 → fading 淡出 → 卸载并触发 onComplete', () => {
     const onComplete = jest.fn();
     render(<SearchEntrance themeMode="light" onComplete={onComplete} />);
 
     const root = screen.getByTestId('search-entrance');
-    expect(root).toHaveAttribute('data-stage', 'cloth');
-    expect(screen.getByTestId('search-entrance-cloth')).toBeInTheDocument();
-
-    act(() => {
-      jest.advanceTimersByTime(1060);
-    });
-    expect(root).toHaveAttribute('data-stage', 'typing');
-    expect(root).toHaveAttribute('data-typed', 's');
-
-    act(() => {
-      jest.advanceTimersByTime(260 * 5 + 40);
-    });
-    expect(root).toHaveAttribute('data-typed', SEARCH_PINYIN);
-    expect(screen.getByTestId('search-entrance-pinyin')).toHaveTextContent(
-      SEARCH_PINYIN,
-    );
-    expect(screen.getByTestId('search-entrance-pinyin')).not.toHaveTextContent(
-      '搜',
+    expect(root).toHaveAttribute('data-stage', 'gathering');
+    expect(root).toHaveAttribute(
+      'data-layers',
+      String(HAND_RING_LAYERS.length),
     );
 
     act(() => {
-      jest.advanceTimersByTime(450);
+      jest.advanceTimersByTime(GATHER_DURATION_MS + 20);
     });
-    expect(root).toHaveAttribute('data-stage', 'keyboard');
-    expect(screen.getAllByTestId('search-entrance-cell')).toHaveLength(
-      GRID_ROWS * GRID_COLS,
-    );
+    expect(root).toHaveAttribute('data-stage', 'unfolding');
 
     act(() => {
-      jest.advanceTimersByTime(1200);
+      jest.advanceTimersByTime(UNFOLD_END_MS - GATHER_DURATION_MS);
     });
-    expect(root).toHaveAttribute('data-stage', 'terrain');
+    expect(root).toHaveAttribute('data-stage', 'fading');
+
+    act(() => {
+      jest.advanceTimersByTime(TOTAL_ENTRANCE_MS - UNFOLD_END_MS + 20);
+    });
+    expect(screen.queryByTestId('search-entrance')).not.toBeInTheDocument();
     expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-
-  it('跨页布料收缩交接后直接从 typing 阶段衔接幽灵键帽按动打拼音', () => {
-    markSearchClothHandedOff('dark');
-    render(<SearchEntrance />);
-
-    const root = screen.getByTestId('search-entrance');
-    expect(root).toHaveAttribute('data-stage', 'typing');
-    expect(root).toHaveAttribute('data-theme', 'shadow');
-    expect(
-      screen.queryByTestId('search-entrance-cloth'),
-    ).not.toBeInTheDocument();
   });
 });

@@ -1,0 +1,38 @@
+@keyframes header-logo-bounce {
+  0% {
+    transform: translateY(0) scale(1, 1);
+  }
+  18% {
+    transform: translateY(2px) scale(1.12, 0.88);
+  }
+  44% {
+    transform: translateY(-9px) scale(0.92, 1.1);
+  }
+  64% {
+    transform: translateY(1.5px) scale(1.07, 0.93);
+  }
+  80% {
+    transform: translateY(-3.5px) scale(0.97, 1.03);
+  }
+  92% {
+    transform: translateY(0.5px) scale(1.02, 0.98);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+.header-logo-mark {
+  transform-origin: center bottom;
+  will-change: transform;
+}
+
+.group:hover .header-logo-mark {
+  animation: header-logo-bounce 0.68s cubic-bezier(0.28, 0.84, 0.42, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .group:hover .header-logo-mark {
+    animation: none;
+  }
+}

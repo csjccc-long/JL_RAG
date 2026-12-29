@@ -44,29 +44,31 @@ const StatCard: FC<StatCardProps> = ({
 }) => {
   return (
     <Card
-      className="px-5 py-2.5 rounded-lg border-border-default grid grid-cols-[1fr_auto] grid-rows-[1fr_auto]"
+      className="ds-stat-card grid grid-cols-[1fr_auto] grid-rows-[1fr_auto]"
       style={{
         gridTemplateAreas: '"data icon" "footer footer"',
       }}
     >
-      <span style={{ gridArea: 'icon' }}>{icon}</span>
+      <span className="ds-stat-card__icon" style={{ gridArea: 'icon' }}>
+        {icon}
+      </span>
 
       <div style={{ gridArea: 'data' }}>
         <CardHeader className="p-0">
-          <h3 className="flex items-center gap-1 text-sm font-medium text-text-secondary">
+          <h3 className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-text-secondary">
             {title}
 
             {tooltip && <WhatIsThis>{tooltip}</WhatIsThis>}
           </h3>
         </CardHeader>
 
-        <CardDescription className="text-text-primary text-2xl font-medium leading-9">
+        <CardDescription className="mt-1 text-text-primary text-3xl font-semibold tabular-nums leading-tight tracking-tight">
           <data value={value}>{value}</data>
         </CardDescription>
       </div>
 
       <CardFooter
-        className="p-0 mt-1.5 h-8 w-full flex items-end"
+        className="p-0 mt-3 min-h-8 w-full flex items-end"
         style={{ gridArea: 'footer' }}
       >
         <div className="flex-1">{children}</div>
@@ -253,13 +255,9 @@ const FileLogsPage: FC = () => {
   const isDark = useIsDarkTheme();
 
   return (
-    <Card
-      className="
-      p-5 min-w-[880px] mr-5 mb-5 bg-transparent shadow-none
-      flex flex-col overflow-y-auto scrollbar-auto"
-    >
+    <Card className="ds-surface-card p-6 overflow-y-auto scrollbar-auto">
       {/* Stats Cards */}
-      <div className="grid grid-cols-3 md:grid-cols-3 gap-7 mb-6">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mb-6">
         <StatCard
           title={t('datasetOverview.totalFiles')}
           value={topAllData.totalFiles.value}

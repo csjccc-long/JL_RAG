@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 import { animate, motion, useMotionValue } from 'framer-motion';
 import { FolderOpen, HardDrive } from 'lucide-react';
 import {
@@ -10,22 +11,23 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { IDataset } from '@/interfaces/database/dataset';
+import fileManagerService from '@/services/file-manager-service';
 
 import './file-storage-card.css';
 import { RollingNumber } from './rolling-number';
 
 const CH = 104; // 基线以上：各类文件占用高度
-const BH = 22; // 基线以下：索引缓存占用高度
+const BH = 22; // 基线以下：其他类型文件占用高度
 const SEG_GAP = 2;
 const LIFT = 2;
-const TIP_W = 142;
+const TIP_W = 148;
 const SPRING = { type: 'spring' as const, stiffness: 380, damping: 34 };
 
 const FILE_CATS = [
   { key: 'pdf', zh: 'PDF 文档', en: 'PDF', color: 'var(--stb-c1)' },
   { key: 'doc', zh: 'Word / Doc', en: 'Word', color: 'var(--stb-c2)' },
   { key: 'sheet', zh: '表格 / CSV', en: 'Sheet', color: 'var(--stb-c3)' },
-  { key: 'md', zh: 'Markdown', en: 'MD / Txt', color: 'var(--stb-c4)' },
+  { key: 'md', zh: 'Markdown / 文本', en: 'MD / Txt', color: 'var(--stb-c4)' },
 ] as const;
 
 const MONTHS = [
@@ -59,80 +61,206 @@ const MONTHS_EN = [
 const DAY_MS = 86400000;
 
 type Mode = 'Day' | 'Week';
-type Bar = { vals: number[]; esc: number; label: string; short: string };
+type Bar = {
+  /** 各类别精确字节数 [pdf, doc, sheet, md] */
+  vals: number[];
+  /** 其他类型精确字节数 */
+  esc: number;
+  /** 该时间桶内文件数 */
+  count: number;
+  label: string;
+  short: string;
+};
 
-function mulberry(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+type RealFileRecord = {
+  id?: string;
+  name?: string;
+  size?: number;
+  type?: string;
+  create_time?: number | string;
+};
 
 const fmtDate = (ms: number, isZh: boolean) => {
   const d = new Date(ms);
   return isZh
-    ? `${MONTHS[d.getUTCMonth()]}${d.getUTCDate()}日`
-    : `${MONTHS_EN[d.getUTCMonth()]} ${d.getUTCDate()}`;
+    ? `${MONTHS[d.getMonth()]}${d.getDate()}日`
+    : `${MONTHS_EN[d.getMonth()]} ${d.getDate()}`;
 };
 
-function makeFileBars(
+function parseFileTimestamp(raw?: number | string): number | null {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+    return raw < 1e12 ? raw * 1000 : raw;
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    const asNum = Number(raw);
+    if (Number.isFinite(asNum) && asNum > 0) {
+      return asNum < 1e12 ? asNum * 1000 : asNum;
+    }
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+function classifyFileExt(name = ''): number {
+  const ext = name.split('.').pop()?.toLowerCase() ?? '';
+  if (ext === 'pdf') return 0;
+  if (ext === 'doc' || ext === 'docx' || ext === 'rtf' || ext === 'ppt' || ext === 'pptx')
+    return 1;
+  if (ext === 'xls' || ext === 'xlsx' || ext === 'csv' || ext === 'tsv')
+    return 2;
+  if (
+    ext === 'md' ||
+    ext === 'markdown' ||
+    ext === 'txt' ||
+    ext === 'json' ||
+    ext === 'html' ||
+    ext === 'htm'
+  )
+    return 3;
+  return -1; // 图片/音视频/其他类型归入下方 esc 轨
+}
+
+/**
+ * 递归抓取文件管理根目录及所有子目录（包含 .knowledgebase 下的知识库文档目录）的真实文件列表，
+ * 避免仅查根目录时只看到文件夹而漏掉子目录内的全部真实文件。
+ */
+async function fetchAllRealFiles(): Promise<RealFileRecord[]> {
+  const collected = new Map<string, RealFileRecord>();
+  const visitedFolders = new Set<string>();
+  const MAX_DEPTH = 3;
+  const MAX_FOLDER_REQUESTS = 30;
+  let folderReqCount = 0;
+
+  const listDir = async (parentId?: string): Promise<RealFileRecord[]> => {
+    try {
+      const params: Record<string, unknown> = { page: 1, page_size: 100 };
+      if (parentId) params.parent_id = parentId;
+      const res = await fileManagerService.listFile(params);
+      const payload = res?.data?.data ?? res?.data;
+      return Array.isArray(payload?.files)
+        ? (payload.files as RealFileRecord[])
+        : [];
+    } catch {
+      return [];
+    }
+  };
+
+  let frontier: Array<{ id?: string; depth: number }> = [{ depth: 0 }];
+
+  while (frontier.length > 0) {
+    const batch = frontier;
+    frontier = [];
+    const results = await Promise.all(batch.map((item) => listDir(item.id)));
+
+    results.forEach((items, idx) => {
+      const depth = batch[idx].depth;
+      for (const item of items) {
+        const isFolder = item.type === 'folder';
+        if (isFolder) {
+          if (
+            item.id &&
+            depth < MAX_DEPTH &&
+            !visitedFolders.has(item.id) &&
+            folderReqCount < MAX_FOLDER_REQUESTS
+          ) {
+            visitedFolders.add(item.id);
+            folderReqCount += 1;
+            frontier.push({ id: item.id, depth: depth + 1 });
+          }
+        } else {
+          const key = item.id || `${item.name}-${item.create_time}-${item.size}`;
+          if (!collected.has(key)) {
+            collected.set(key, item);
+          }
+        }
+      }
+    });
+  }
+
+  return Array.from(collected.values());
+}
+
+function buildRealFileBars(
+  files: RealFileRecord[],
   mode: Mode,
   n: number,
-  scaleFactor: number,
   isZh: boolean,
 ): Bar[] {
-  const rnd = mulberry(mode === 'Day' ? 4396 : 9117);
-  // 各类文件单日基准增量（MB）：PDF、Word、表格、Markdown
-  const base = [42, 28, 16, 20].map((v) => v * scaleFactor);
-  const lastMs = Date.now();
-  const out: Bar[] = [];
-  for (let i = 0; i < 30; i++) {
-    const back = 29 - i;
-    if (mode === 'Day') {
-      const ms = lastMs - back * DAY_MS;
-      const wd = new Date(ms).getUTCDay();
-      const quiet = wd === 0 || wd === 6 ? 0.58 : 1;
-      const surge = rnd() < 0.14 ? 1.48 : 1;
-      const vals = base.map((b, k) =>
-        Math.max(
-          2,
-          Math.round(
-            b * quiet * (0.62 + rnd() * 0.78) * (k === 0 ? surge : 1),
-          ),
-        ),
-      );
-      const esc = Math.max(2, Math.round((4 + rnd() * 10) * quiet * surge));
-      out.push({
-        vals,
-        esc,
-        label: fmtDate(ms, isZh),
-        short: fmtDate(ms, isZh),
-      });
+  const stepMs = mode === 'Day' ? DAY_MS : 7 * DAY_MS;
+
+  // 若最近窗口内没有文件，但历史有真实文件，则将终点锚定到最新文件的创建时间，确保真实数据完整可见
+  const now = Date.now();
+  const timestamps = files
+    .map((f) => parseFileTimestamp(f.create_time))
+    .filter((ts): ts is number => ts !== null);
+  const latestFileTs = timestamps.length > 0 ? Math.max(...timestamps) : now;
+  const hasRecent = timestamps.some((ts) => ts >= now - n * stepMs);
+  const anchorEnd = hasRecent ? now : latestFileTs;
+
+  // 对齐到当天结束，使同一天上传的文件稳稳落入最后一个柱子
+  const endDate = new Date(anchorEnd);
+  endDate.setHours(23, 59, 59, 999);
+  const windowEnd = endDate.getTime();
+  const windowStart = windowEnd - n * stepMs + 1;
+
+  const buckets: Bar[] = Array.from({ length: n }, (_, i) => {
+    const start = windowStart + i * stepMs;
+    const end = Math.min(windowEnd, start + stepMs - 1);
+    return {
+      vals: [0, 0, 0, 0],
+      esc: 0,
+      count: 0,
+      label:
+        mode === 'Day'
+          ? fmtDate(end, isZh)
+          : `${fmtDate(start, isZh)} – ${fmtDate(end, isZh)}`,
+      short: fmtDate(start, isZh),
+    };
+  });
+
+  for (const f of files) {
+    if (f.type === 'folder') continue;
+    const sizeBytes = Math.max(0, Number(f.size) || 0);
+    const ts = parseFileTimestamp(f.create_time) ?? windowEnd;
+    if (ts < windowStart || ts > windowEnd) continue;
+    const idx = Math.max(
+      0,
+      Math.min(n - 1, Math.floor((ts - windowStart) / stepMs)),
+    );
+    const cat = classifyFileExt(f.name);
+    if (cat >= 0) {
+      buckets[idx].vals[cat] += sizeBytes;
     } else {
-      const end = lastMs - back * 7 * DAY_MS;
-      const start = end - 6 * DAY_MS;
-      const vals = base.map((b) =>
-        Math.max(10, Math.round(b * 4.8 * (0.72 + rnd() * 0.56))),
-      );
-      const esc = Math.max(8, Math.round((24 + rnd() * 38) * scaleFactor));
-      const label = `${fmtDate(start, isZh)} – ${fmtDate(end, isZh)}`;
-      out.push({ vals, esc, label, short: fmtDate(start, isZh) });
+      buckets[idx].esc += sizeBytes;
     }
+    buckets[idx].count += 1;
   }
-  return out.slice(30 - n);
+
+  return buckets;
 }
 
 const sum = (a: number[]) => a.reduce((s, v) => s + v, 0);
 
-const formatSizeMB = (mb: number) => {
-  if (mb >= 1024) {
-    return { num: (mb / 1024).toFixed(1), unit: 'GB' };
+const formatBytesParts = (bytes: number) => {
+  if (bytes >= 1024 * 1024 * 1024) {
+    return { num: (bytes / (1024 * 1024 * 1024)).toFixed(2), unit: 'GB' };
   }
-  return { num: Math.round(mb).toLocaleString('en-US'), unit: 'MB' };
+  if (bytes >= 1024 * 1024) {
+    return { num: (bytes / (1024 * 1024)).toFixed(1), unit: 'MB' };
+  }
+  if (bytes >= 1024) {
+    return { num: (bytes / 1024).toFixed(1), unit: 'KB' };
+  }
+  if (bytes > 0) {
+    return { num: String(Math.round(bytes)), unit: 'B' };
+  }
+  return { num: '0', unit: 'MB' };
+};
+
+const formatBytesText = (bytes: number) => {
+  const { num, unit } = formatBytesParts(bytes);
+  return `${num} ${unit}`;
 };
 
 /** 生成右上区域平滑下凹的文件/文件夹卡片 SVG 路径 */
@@ -226,19 +354,22 @@ export function FileStorageCard({
     return () => io.disconnect();
   }, [seen]);
 
-  // 根据知识库文档总量计算缩放系数（离线或空账号时使用默认演示比例）
+  // 递归拉取当前账号文件管理根目录及所有子目录（含 .knowledgebase 知识库文件）的真实文件列表
+  const { data: realFiles = [] } = useQuery({
+    queryKey: ['dashboard-real-files-recursive'],
+    queryFn: fetchAllRealFiles,
+    staleTime: 60_000,
+  });
+
+  const realFileCount = realFiles.length;
   const totalDocs = useMemo(
     () => knowledgeBases.reduce((s, kb) => s + (kb.document_count || 0), 0),
     [knowledgeBases],
   );
-  const scaleFactor = useMemo(
-    () => (totalDocs > 0 ? Math.max(0.6, Math.min(3.5, totalDocs / 80)) : 1),
-    [totalDocs],
-  );
 
   const data = useMemo(
-    () => makeFileBars(mode, n, scaleFactor, isZh),
-    [mode, n, scaleFactor, isZh],
+    () => buildRealFileBars(realFiles, mode, n, isZh),
+    [realFiles, mode, n, isZh],
   );
 
   const CW = Math.max(180, plotWidth);
@@ -246,36 +377,32 @@ export function FileStorageCard({
   const bw = (CW - g * (n - 1)) / n;
   const r = Math.min(4, bw / 2);
 
-  const totals = data.map((b) => sum(b.vals));
-  const maxT = Math.max(1, ...totals);
+  const totals = data.map((b) => sum(b.vals) + b.esc);
+  const maxT = Math.max(1, ...data.map((b) => sum(b.vals)));
   const maxE = Math.max(1, ...data.map((b) => b.esc));
   const scale = (CH - LIFT - 2 - SEG_GAP * (FILE_CATS.length - 1)) / maxT;
 
   const layout = data.map((b) => {
     let y = 0;
     const segs = b.vals.map((v) => {
-      const h = Math.max(3, v * scale);
+      const h = v > 0 ? Math.max(4, v * scale) : 0;
       const s = { bottom: y, h };
-      y += h + SEG_GAP;
+      if (h > 0) y += h + SEG_GAP;
       return s;
     });
     return {
       segs,
-      top: y - SEG_GAP,
-      esc: Math.max(3, (b.esc / maxE) * (BH - LIFT - 2)),
+      top: Math.max(0, y - SEG_GAP),
+      esc: b.esc > 0 ? Math.max(4, (b.esc / maxE) * (BH - LIFT - 2)) : 0,
     };
   });
 
-  const totalMB = sum(totals);
-  const formattedTotal = formatSizeMB(totalMB);
-
-  // 磁盘总容量与占用（右上角独立胶囊展示）
-  const diskTotalGB = 256;
-  const diskUsedGB = Math.min(
-    diskTotalGB - 4,
-    Number((totalMB / 1024 + 42.6).toFixed(1)),
+  const allRealSizeBytes = useMemo(
+    () => realFiles.reduce((acc, f) => acc + (Number(f.size) || 0), 0),
+    [realFiles],
   );
-  const diskPct = Math.round((diskUsedGB / diskTotalGB) * 100);
+  const formattedTotal = formatBytesParts(allRealSizeBytes);
+  const totalCountBadge = Math.max(realFileCount, totalDocs);
 
   const ringX = useMotionValue(0);
   const ringY = useMotionValue(0);
@@ -337,13 +464,13 @@ export function FileStorageCard({
       ref={cardRef}
       className="fsc-wrap col-span-12 lg:col-span-5"
     >
-      {/* 右上角平滑下凹区域内的独立胶囊态磁盘占用卡片 */}
+      {/* 右上角平滑下凹区域内的独立胶囊态真实文件统计卡片 */}
       <div
         className="fsc-disk-pill"
         title={
           isZh
-            ? `磁盘占用 ${diskUsedGB} GB / ${diskTotalGB} GB (${diskPct}%)`
-            : `Disk usage ${diskUsedGB} / ${diskTotalGB} GB (${diskPct}%)`
+            ? `已存储 ${formattedTotal.num} ${formattedTotal.unit} · 共 ${totalCountBadge} 个文件`
+            : `Stored ${formattedTotal.num} ${formattedTotal.unit} · ${totalCountBadge} files`
         }
       >
         <span className="fsc-disk-icon">
@@ -352,9 +479,12 @@ export function FileStorageCard({
         <div className="fsc-disk-info">
           <div className="fsc-disk-text">
             <span className="fsc-disk-used">
-              <RollingNumber value={diskUsedGB} delay={0.1} /> GB
+              <RollingNumber value={formattedTotal.num} delay={0.1} />{' '}
+              {formattedTotal.unit}
             </span>
-            <span className="fsc-disk-total">/ {diskTotalGB} GB</span>
+            <span className="fsc-disk-total">
+              · {totalCountBadge} {isZh ? '文件' : 'files'}
+            </span>
           </div>
           <div className="fsc-disk-track">
             <motion.div
@@ -363,7 +493,7 @@ export function FileStorageCard({
               animate={{ scaleX: seen ? 1 : 0 }}
               transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
               style={{
-                width: `${diskPct}%`,
+                width: `${allRealSizeBytes > 0 ? 100 : 0}%`,
                 transformOrigin: 'left center',
               }}
             />
@@ -512,26 +642,35 @@ export function FileStorageCard({
               <>
                 <div className="stb-tip-head">
                   <span>{cur.label}</span>
-                  <b>{totals[at]} MB</b>
+                  <b>{formatBytesText(totals[at])}</b>
                 </div>
-                {top2.map(({ v, k }) => (
-                  <div className="stb-tip-row" key={FILE_CATS[k].key}>
-                    <i
-                      style={
-                        {
-                          ['--c' as string]: FILE_CATS[k].color,
-                        } as CSSProperties
-                      }
-                    />
-                    <span>{isZh ? FILE_CATS[k].zh : FILE_CATS[k].en}</span>
-                    <b>{v} MB</b>
+                {top2
+                  .filter(({ v }) => v > 0)
+                  .map(({ v, k }) => (
+                    <div className="stb-tip-row" key={FILE_CATS[k].key}>
+                      <i
+                        style={
+                          {
+                            ['--c' as string]: FILE_CATS[k].color,
+                          } as CSSProperties
+                        }
+                      />
+                      <span>{isZh ? FILE_CATS[k].zh : FILE_CATS[k].en}</span>
+                      <b>{formatBytesText(v)}</b>
+                    </div>
+                  ))}
+                {cur.esc > 0 && (
+                  <div className="stb-tip-row" data-esc="">
+                    <i />
+                    <span>{isZh ? '其他文件' : 'Other Files'}</span>
+                    <b>{formatBytesText(cur.esc)}</b>
                   </div>
-                ))}
-                <div className="stb-tip-row" data-esc="">
-                  <i />
-                  <span>{isZh ? '索引缓存' : 'Index Cache'}</span>
-                  <b>{cur.esc} MB</b>
-                </div>
+                )}
+                {totals[at] === 0 && (
+                  <div className="stb-tip-row">
+                    <span>{isZh ? '该时段无新增文件' : 'No files added'}</span>
+                  </div>
+                )}
               </>
             )}
           </motion.div>

@@ -387,75 +387,86 @@ function MarkdownContent({
   const dir = getDirAttribute(content.replace(citationMarkerReg, ''));
   const showLoadingDots = useLoadingPause(loading, content);
 
+  const rehypePlugins = useMemo(
+    () => [rehypeRaw, rehypeWrapReference, rehypeKatex],
+    [],
+  );
+
+  const urlTransform = useCallback((url: string, key: string) => {
+    if (
+      key === 'src' &&
+      /^data:image\/(png|jpe?g|gif|webp|svg\+xml);base64,/.test(url)
+    ) {
+      return url;
+    }
+    return defaultUrlTransform(url);
+  }, []);
+
+  const markdownComponents = useMemo(
+    () =>
+      ({
+        p: ({ children, ...props }: any) => <p {...props}>{children}</p>,
+        'custom-typography': ({ children }: { children: string }) =>
+          renderReference(children),
+        a({ href, children, ...props }: any) {
+          if (isArtifactUrl(href)) {
+            return (
+              <ArtifactLink href={href} className={styles.artifactDownload}>
+                {children}
+              </ArtifactLink>
+            );
+          }
+          return (
+            <a href={href} {...omit(props, 'node')}>
+              {children}
+            </a>
+          );
+        },
+        img({ src, alt, title }: any) {
+          if (isArtifactUrl(src)) {
+            return (
+              <ArtifactImage
+                src={src}
+                alt={alt || ''}
+                downloadLabel={t('common.download')}
+              />
+            );
+          }
+          return <SafeImg src={src} alt={alt} title={title} />;
+        },
+        code(props: any) {
+          const { children, className, ...rest } = props;
+          const restProps = omit(rest, 'node');
+          const match = /language-(\w+)/.exec(className || '');
+          return match ? (
+            <SyntaxHighlighter
+              {...restProps}
+              PreTag="div"
+              language={match[1]}
+              wrapLongLines
+            >
+              {String(children).replace(/\n$/, '')}
+            </SyntaxHighlighter>
+          ) : (
+            <code
+              {...restProps}
+              className={classNames(className, 'text-wrap')}
+            >
+              {children}
+            </code>
+          );
+        },
+      }) as any,
+    [renderReference, t],
+  );
+
   return (
     <div dir={dir} className={styles.markdownContentWrapper}>
       <Markdown
-        rehypePlugins={[rehypeRaw, rehypeWrapReference, rehypeKatex]}
+        rehypePlugins={rehypePlugins}
         remarkPlugins={MarkdownRemarkPlugins}
-        urlTransform={(url, key) => {
-          if (
-            key === 'src' &&
-            /^data:image\/(png|jpe?g|gif|webp|svg\+xml);base64,/.test(url)
-          ) {
-            return url;
-          }
-          return defaultUrlTransform(url);
-        }}
-        components={
-          {
-            p: ({ children, ...props }: any) => <p {...props}>{children}</p>,
-            'custom-typography': ({ children }: { children: string }) =>
-              renderReference(children),
-            a({ href, children, ...props }: any) {
-              if (isArtifactUrl(href)) {
-                return (
-                  <ArtifactLink href={href} className={styles.artifactDownload}>
-                    {children}
-                  </ArtifactLink>
-                );
-              }
-              return (
-                <a href={href} {...omit(props, 'node')}>
-                  {children}
-                </a>
-              );
-            },
-            img({ src, alt, title }: any) {
-              if (isArtifactUrl(src)) {
-                return (
-                  <ArtifactImage
-                    src={src}
-                    alt={alt || ''}
-                    downloadLabel={t('common.download')}
-                  />
-                );
-              }
-              return <SafeImg src={src} alt={alt} title={title} />;
-            },
-            code(props: any) {
-              const { children, className, ...rest } = props;
-              const restProps = omit(rest, 'node');
-              const match = /language-(\w+)/.exec(className || '');
-              return match ? (
-                <SyntaxHighlighter
-                  {...restProps}
-                  PreTag="div"
-                  language={match[1]}
-                  wrapLongLines
-                >
-                  {String(children).replace(/\n$/, '')}
-                </SyntaxHighlighter>
-              ) : (
-                <code
-                  {...restProps}
-                  className={classNames(className, 'text-wrap')}
-                >
-                  {children}
-                </code>
-              );
-            },
-          } as any
-        }
+        urlTransform={urlTransform}
+        components={markdownComponents}
       >
         {contentWithCursor}
       </Markdown>

@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RAG 搜索模块入场动画展示 — 原图级牛皮纸剪纸手分层异速旋转展开</title>
+    <style>
+      :root {
+        --bg: #f4f6fa;
+        --card-bg: #ffffff;
+        --card-border: rgba(15, 23, 42, 0.08);
+        --text-main: #0f172a;
+        --text-sub: #64748b;
+        --accent: #2563eb;
+        --ctrl-bg: rgba(255, 255, 255, 0.9);
+        --ctrl-border: rgba(15, 23, 42, 0.14);
+      }
+      html.dark {
+        --bg: #0c0e13;
+        --card-bg: #151922;
+        --card-border: rgba(255, 255, 255, 0.09);
+        --text-main: #f1f5f9;
+        --text-sub: #94a3b8;
+        --accent: #60a5fa;
+        --ctrl-bg: rgba(20, 24, 34, 0.9);
+        --ctrl-border: rgba(255, 255, 255, 0.16);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--text-main);
+        font-family:
+          'Inter', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+        transition:
+          background-color 240ms ease,
+          color 240ms ease;
+      }
+
+      .rag-page {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        padding: 28px 40px;
+        max-width: 1360px;
+        margin: 0 auto;
+      }
+
+      .rag-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 28px;
+      }
+
+      .rag-title {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-size: 24px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+
+      .rag-badge {
+        font-size: 12px;
+        font-weight: 600;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: rgba(37, 99, 235, 0.12);
+        color: var(--accent);
+      }
+
+      .rag-toolbar {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+      }
+
+      .rag-search-input {
+        width: 260px;
+        height: 38px;
+        border-radius: 10px;
+        border: 1px solid var(--card-border);
+        background: var(--card-bg);
+        color: var(--text-main);
+        padding: 0 14px;
+        font-size: 14px;
+        outline: none;
+      }
+
+      .rag-create-btn {
+        height: 38px;
+        padding: 0 16px;
+        border-radius: 10px;
+        border: none;
+        background: var(--accent);
+        color: #fff;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .rag-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+        gap: 20px;
+      }
+
+      .rag-card {
+        background: var(--card-bg);
+        border: 1px solid var(--card-border);
+        border-radius: 16px;
+        padding: 20px;
+        box-shadow: 0 6px 24px rgba(15, 23, 42, 0.05);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .rag-card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .rag-card-icon {
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+        background: linear-gradient(135deg, #d7b78f, #a67f54);
+        display: grid;
+        place-items: center;
+        color: #1a140f;
+        font-weight: 800;
+        font-size: 16px;
+      }
+
+      .rag-card-title {
+        font-size: 16px;
+        font-weight: 600;
+      }
+
+      .rag-card-desc {
+        font-size: 13px;
+        line-height: 1.55;
+        color: var(--text-sub);
+      }
+
+      .rag-card-meta {
+        margin-top: 6px;
+        font-size: 12px;
+        color: var(--text-sub);
+        display: flex;
+        justify-content: space-between;
+      }
+
+      .search-entrance {
+        position: fixed;
+        inset: 0;
+        z-index: 50;
+        overflow: hidden;
+        pointer-events: none;
+        background: transparent;
+        transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .search-entrance.is-hidden {
+        opacity: 0;
+      }
+
+      .search-entrance canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+
+      .demo-controls {
+        position: fixed;
+        right: 20px;
+        bottom: 20px;
+        z-index: 80;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 14px 16px;
+        border-radius: 16px;
+        background: var(--ctrl-bg);
+        border: 1px solid var(--ctrl-border);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+        min-width: 325px;
+      }
+
+      .demo-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .demo-btn {
+        height: 32px;
+        padding: 0 12px;
+        border-radius: 8px;
+        border: 1px solid var(--ctrl-border);
+        background: transparent;
+        color: var(--text-main);
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .demo-btn:hover {
+        background: rgba(128, 128, 128, 0.14);
+      }
+
+      .demo-btn.primary {
+        background: #b88e5e;
+        border-color: #9b7346;
+        color: #17130f;
+      }
+
+      .demo-btn.active {
+        background: rgba(37, 99, 235, 0.18);
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+
+      .demo-scrub {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 12px;
+        color: var(--text-sub);
+      }
+
+      .demo-scrub input[type='range'] {
+        flex: 1;
+        accent-color: #b88e5e;
+        cursor: pointer;
+      }
+
+      .demo-speeds {
+        font-size: 11px;
+        color: var(--text-sub);
+        line-height: 1.5;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="rag-page">
+      <header class="rag-header">
+        <div class="rag-title">
+          <span>RAG 搜索应用</span>
+          <span class="rag-badge">Search Module</span>
+        </div>
+        <div class="rag-toolbar">
+          <input
+            class="rag-search-input"
+            type="text"
+            placeholder="搜索应用名称..."
+            readonly
+          />
+          <button class="rag-create-btn" type="button">+ 创建搜索</button>
+        </div>
+      </header>
+
+      <section class="rag-grid">
+        <article class="rag-card">
+          <div class="rag-card-head">
+            <div class="rag-card-icon">财</div>
+            <span class="rag-badge">混合检索</span>
+          </div>
+          <div class="rag-card-title">金流财务制度知识检索</div>
+          <div class="rag-card-desc">
+            关联企业报销规范、资金审批流与财务合规手册，支持多文档引用溯源与语义重排。
+          </div>
+          <div class="rag-card-meta">
+            <span>知识库：4 个</span>
+            <span>更新于 刚刚</span>
+          </div>
+        </article>
+
+        <article class="rag-card">
+          <div class="rag-card-head">
+            <div class="rag-card-icon">供</div>
+            <span class="rag-badge">语义增强</span>
+          </div>
+          <div class="rag-card-title">供应链 ERP 单据智能搜索</div>
+          <div class="rag-card-desc">
+            快速检索采购合同、出入库流水、对账单与异常审批记录，毫秒级定位关键条款。
+          </div>
+          <div class="rag-card-meta">
+            <span>知识库：7 个</span>
+            <span>更新于 2 小时前</span>
+          </div>
+        </article>
+
+        <article class="rag-card">
+          <div class="rag-card-head">
+            <div class="rag-card-icon">法</div>
+            <span class="rag-badge">精准溯源</span>
+          </div>
+          <div class="rag-card-title">法务风控条款问答检索</div>
+          <div class="rag-card-desc">
+            聚合历史合同模板、风控审查清单与行业监管政策，输出带页码定位的原文摘要。
+          </div>
+          <div class="rag-card-meta">
+            <span>知识库：3 个</span>
+            <span>更新于 昨天</span>
+          </div>
+        </article>
+
+        <article class="rag-card">
+          <div class="rag-card-head">
+            <div class="rag-card-icon">研</div>
+            <span class="rag-badge">多模态</span>
+          </div>
+          <div class="rag-card-title">研发架构与 API 文档检索</div>
+          <div class="rag-card-desc">
+            覆盖接口规范、系统设计方案与故障复盘记录，帮助研发快速定位历史决策与方案。
+          </div>
+          <div class="rag-card-meta">
+            <span>知识库：9 个</span>
+            <span>更新于 3 天前</span>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <!-- 透明画布：无任何背景填充，纯靠 6 层原图高清剪纸手遮挡并分层异速旋转展开 -->
+    <div id="entrance-root" class="search-entrance" aria-hidden="true">
+      <canvas id="entrance-canvas"></canvas>
+    </div>
+
+    <aside class="demo-controls">
+      <div class="demo-row">
+        <button id="btn-replay" class="demo-btn primary" type="button">
+          重播入场动画
+        </button>
+        <button id="btn-pause" class="demo-btn" type="button">暂停</button>
+        <button id="btn-slow" class="demo-btn" type="button">慢放 0.4×</button>
+        <button id="btn-theme" class="demo-btn" type="button">暗色模式</button>
+      </div>
+      <div class="demo-scrub">
+        <span>进度</span>
+        <input id="scrub-range" type="range" min="0" max="2560" value="0" />
+        <span id="scrub-label">0ms</span>
+      </div>
+      <div class="demo-speeds">
+        6 层纯手部异速旋转：+138°/s · -102°/s · +76°/s · -54°/s · +38°/s · -24°/s
+      </div>
+    </aside>
+
+    <script>
+      const HAND_URLS = [
+        './kraft-hands/hand-0.png',
+        './kraft-hands/hand-1.png',
+        './kraft-hands/hand-2.png',
+        './kraft-hands/hand-3.png',
+        './kraft-hands/hand-4.png',
+      ];
+
+      const HAND_RING_LAYERS = [
+        { layerIndex: 0, handCount: 11, startRadiusRatio: -0.09, endRadiusRatio: 1.32, handScale: 0.94, unfoldDelayMs: 0, unfoldDurationMs: 1240, rotationSpeedDegPerSec: 138, initialAngleOffsetDeg: 6, swirlTiltDeg: -10, shadowBlur: 15 },
+        { layerIndex: 1, handCount: 14, startRadiusRatio: 0.08, endRadiusRatio: 1.38, handScale: 1.0, unfoldDelayMs: 100, unfoldDurationMs: 1320, rotationSpeedDegPerSec: -102, initialAngleOffsetDeg: 19, swirlTiltDeg: 12, shadowBlur: 14 },
+        { layerIndex: 2, handCount: 18, startRadiusRatio: 0.25, endRadiusRatio: 1.44, handScale: 1.08, unfoldDelayMs: 200, unfoldDurationMs: 1380, rotationSpeedDegPerSec: 76, initialAngleOffsetDeg: 11, swirlTiltDeg: -9, shadowBlur: 13 },
+        { layerIndex: 3, handCount: 22, startRadiusRatio: 0.43, endRadiusRatio: 1.5, handScale: 1.15, unfoldDelayMs: 300, unfoldDurationMs: 1440, rotationSpeedDegPerSec: -54, initialAngleOffsetDeg: 4, swirlTiltDeg: 11, shadowBlur: 12 },
+        { layerIndex: 4, handCount: 26, startRadiusRatio: 0.62, endRadiusRatio: 1.56, handScale: 1.22, unfoldDelayMs: 400, unfoldDurationMs: 1500, rotationSpeedDegPerSec: 38, initialAngleOffsetDeg: 15, swirlTiltDeg: -8, shadowBlur: 11 },
+        { layerIndex: 5, handCount: 30, startRadiusRatio: 0.81, endRadiusRatio: 1.64, handScale: 1.3, unfoldDelayMs: 500, unfoldDurationMs: 1560, rotationSpeedDegPerSec: -24, initialAngleOffsetDeg: 9, swirlTiltDeg: 8, shadowBlur: 10 },
+      ];
+
+      function createRng(seed) {
+        let state = seed >>> 0;
+        return () => {
+          state = (state * 1664525 + 1013904223) >>> 0;
+          return state / 4294967296;
+        };
+      }
+
+      function buildOrganicLayerPlacements(layer, spriteCount) {
+        const rand = createRng(20261224 + layer.layerIndex * 7919);
+        const stepRad = (Math.PI * 2) / layer.handCount;
+        const placements = [];
+        let prevBaseGroup = -1;
+        const groupCount = Math.max(1, Math.floor(spriteCount / 2));
+
+        for (let i = 0; i < layer.handCount; i += 1) {
+          const angleJitter = (rand() - 0.5) * stepRad * 0.48;
+          const baseAngleRad = i * stepRad + angleJitter;
+          const altDepth = i % 2 === 0 ? -0.028 : 0.032;
+          const radiusJitterRatio = altDepth + (rand() - 0.5) * 0.052;
+          const altSign = i % 2 === 0 ? 1 : -1;
+          const tiltDeg = layer.swirlTiltDeg + altSign * (8 + rand() * 20) + (rand() - 0.5) * 16;
+          const scaleFactor = 0.86 + rand() * 0.3;
+          let spriteIdx = Math.floor(rand() * spriteCount);
+          if (groupCount > 1 && Math.floor(spriteIdx / 2) === prevBaseGroup) {
+            spriteIdx = (spriteIdx + 2 + (rand() > 0.5 ? 1 : 0)) % spriteCount;
+          }
+          prevBaseGroup = Math.floor(spriteIdx / 2);
+          placements.push({ baseAngleRad, radiusJitterRatio, tiltDeg, scaleFactor, spriteIdx });
+        }
+
+        for (let i = placements.length - 1; i > 0; i -= 1) {
+          const j = Math.floor(rand() * (i + 1));
+          const tmp = placements[i];
+          placements[i] = placements[j];
+          placements[j] = tmp;
+        }
+        return placements;
+      }
+
+      const GATHER_DURATION_MS = 280;
+      const UNFOLD_END_MS = 2360;
+      const TOTAL_ENTRANCE_MS = 2560;
+
+      function easeInOutCubic(t) {
+        const x = Math.min(1, Math.max(0, t));
+        return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+      }
+
+      function easeOutQuart(t) {
+        const x = Math.min(1, Math.max(0, t));
+        return 1 - Math.pow(1 - x, 4);
+      }
+
+      function computeLayerMotion(layer, elapsedMs) {
+        const tSec = Math.max(0, elapsedMs) / 1000;
+        if (elapsedMs < GATHER_DURATION_MS) {
+          const gatherT = easeOutQuart(elapsedMs / GATHER_DURATION_MS);
+          const squeeze = Math.sin(gatherT * Math.PI) * 0.015;
+          const preRot = layer.rotationSpeedDegPerSec * 0.28 * tSec;
+          return {
+            unfoldProgress: 0,
+            radiusRatio: layer.startRadiusRatio - squeeze,
+            rotationDeg: layer.initialAngleOffsetDeg + preRot,
+            opacity: 1,
+            handFlareDeg: 0,
+          };
+        }
+        const unfoldElapsed = elapsedMs - GATHER_DURATION_MS - layer.unfoldDelayMs;
+        const rawProgress = Math.min(1, Math.max(0, unfoldElapsed / layer.unfoldDurationMs));
+        const eased = easeInOutCubic(rawProgress);
+        const radiusRatio = layer.startRadiusRatio + (layer.endRadiusRatio - layer.startRadiusRatio) * eased;
+        const preRotDeg = layer.rotationSpeedDegPerSec * 0.28 * (GATHER_DURATION_MS / 1000);
+        const activeSec = Math.max(0, elapsedMs - GATHER_DURATION_MS) / 1000;
+        const spinBoost = 1 + 0.35 * eased;
+        const rotationDeg = layer.initialAngleOffsetDeg + preRotDeg + layer.rotationSpeedDegPerSec * activeSec * spinBoost;
+        const rawOpacity = rawProgress >= 1 ? 0 : rawProgress > 0.8 ? 1 - (rawProgress - 0.8) / 0.2 : 1;
+        const opacity = rawOpacity < 1e-6 ? 0 : Math.min(1, rawOpacity);
+        const handFlareDeg = eased * (layer.rotationSpeedDegPerSec > 0 ? 10 : -10);
+        return { unfoldProgress: eased, radiusRatio, rotationDeg, opacity, handFlareDeg };
+      }
+
+      function loadImage(url) {
+        return new Promise((resolve, reject) => {
+          const img = new Image();
+          img.decoding = 'async';
+          img.onload = () => resolve(img);
+          img.onerror = reject;
+          img.src = url;
+        });
+      }
+
+      function mirrorCanvas(img) {
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth || img.width;
+        c.height = img.naturalHeight || img.height;
+        const cctx = c.getContext('2d');
+        cctx.translate(c.width, 0);
+        cctx.scale(-1, 1);
+        cctx.drawImage(img, 0, 0);
+        return c;
+      }
+
+      const rootEl = document.getElementById('entrance-root');
+      const canvas = document.getElementById('entrance-canvas');
+      const ctx = canvas.getContext('2d');
+      const btnReplay = document.getElementById('btn-replay');
+      const btnPause = document.getElementById('btn-pause');
+      const btnSlow = document.getElementById('btn-slow');
+      const btnTheme = document.getElementById('btn-theme');
+      const scrubRange = document.getElementById('scrub-range');
+      const scrubLabel = document.getElementById('scrub-label');
+
+      let isDark = false;
+      let speedMultiplier = 1;
+      let isPaused = false;
+      let elapsedMs = 0;
+      let lastNow = performance.now();
+      let dpr = Math.min(2, window.devicePixelRatio || 1);
+      let width = window.innerWidth;
+      let height = window.innerHeight;
+      let sprites = [];
+      let layerPlacements = [];
+
+      function resize() {
+        dpr = Math.min(2, window.devicePixelRatio || 1);
+        width = Math.max(1, window.innerWidth);
+        height = Math.max(1, window.innerHeight);
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+      }
+
+      function drawAt(ms) {
+        const cx = width * 0.5;
+        const cy = height * 0.5;
+        const diagRadius = Math.hypot(cx, cy);
+        const minDim = Math.min(width, height);
+        const baseHandHeight = Math.max(220, Math.min(410, minDim * 0.43));
+
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, width, height);
+
+        if (ms >= TOTAL_ENTRANCE_MS || sprites.length === 0) {
+          if (ms >= TOTAL_ENTRANCE_MS) rootEl.classList.add('is-hidden');
+          ctx.restore();
+          return;
+        }
+        rootEl.classList.remove('is-hidden');
+
+        const globalFade =
+          ms > UNFOLD_END_MS
+            ? Math.max(0, 1 - (ms - UNFOLD_END_MS) / (TOTAL_ENTRANCE_MS - UNFOLD_END_MS))
+            : 1;
+        const shadowColor = isDark ? 'rgba(8, 4, 1, 0.66)' : 'rgba(18, 10, 3, 0.56)';
+
+        for (let idx = HAND_RING_LAYERS.length - 1; idx >= 0; idx -= 1) {
+          const layer = HAND_RING_LAYERS[idx];
+          const motion = computeLayerMotion(layer, ms);
+          if (motion.opacity <= 0.005) continue;
+
+          const placements = layerPlacements[idx] || [];
+          const rotRad = (motion.rotationDeg * Math.PI) / 180;
+          const drawH = baseHandHeight * layer.handScale;
+
+          ctx.save();
+          ctx.globalAlpha = globalFade * motion.opacity;
+          ctx.shadowColor = shadowColor;
+          ctx.shadowBlur = layer.shadowBlur;
+          ctx.shadowOffsetX = 7;
+          ctx.shadowOffsetY = 11;
+
+          for (const item of placements) {
+            const sprite = sprites[item.spriteIdx % sprites.length];
+            const handAngle = rotRad + item.baseAngleRad;
+            const handRadius = (motion.radiusRatio + item.radiusJitterRatio) * diagRadius;
+            const finalH = drawH * item.scaleFactor;
+            const finalW = finalH * (sprite.width / sprite.height);
+            const tipOffset = sprite.tipYRatio * finalH;
+            const swirlRad = ((item.tiltDeg + motion.handFlareDeg) * Math.PI) / 180;
+
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.rotate(handAngle - Math.PI / 2);
+            ctx.translate(0, handRadius);
+            ctx.rotate(swirlRad);
+            ctx.drawImage(sprite.source, -finalW * 0.5, -tipOffset, finalW, finalH);
+            ctx.restore();
+          }
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      function tick(now) {
+        const dt = now - lastNow;
+        lastNow = now;
+        if (!isPaused && elapsedMs < TOTAL_ENTRANCE_MS) {
+          elapsedMs = Math.min(TOTAL_ENTRANCE_MS, elapsedMs + dt * speedMultiplier);
+          scrubRange.value = String(Math.round(elapsedMs));
+          scrubLabel.textContent = `${Math.round(elapsedMs)}ms`;
+          drawAt(elapsedMs);
+        }
+        requestAnimationFrame(tick);
+      }
+
+      btnReplay.addEventListener('click', () => {
+        elapsedMs = 0;
+        isPaused = false;
+        btnPause.textContent = '暂停';
+        lastNow = performance.now();
+        drawAt(0);
+      });
+
+      btnPause.addEventListener('click', () => {
+        isPaused = !isPaused;
+        btnPause.textContent = isPaused ? '继续' : '暂停';
+        lastNow = performance.now();
+      });
+
+      btnSlow.addEventListener('click', () => {
+        speedMultiplier = speedMultiplier === 1 ? 0.4 : 1;
+        btnSlow.classList.toggle('active', speedMultiplier !== 1);
+      });
+
+      btnTheme.addEventListener('click', () => {
+        isDark = !isDark;
+        document.documentElement.classList.toggle('dark', isDark);
+        btnTheme.textContent = isDark ? '亮色模式' : '暗色模式';
+        drawAt(elapsedMs);
+      });
+
+      scrubRange.addEventListener('input', (e) => {
+        isPaused = true;
+        btnPause.textContent = '继续';
+        elapsedMs = Number(e.target.value);
+        scrubLabel.textContent = `${Math.round(elapsedMs)}ms`;
+        drawAt(elapsedMs);
+      });
+
+      window.addEventListener('resize', () => {
+        resize();
+        drawAt(elapsedMs);
+      });
+
+      resize();
+      Promise.all(HAND_URLS.map(loadImage)).then((imgs) => {
+        sprites = [];
+        for (const img of imgs) {
+          const w = img.naturalWidth || img.width;
+          const h = img.naturalHeight || img.height;
+          sprites.push({ source: img, width: w, height: h, tipYRatio: 0.04 });
+          sprites.push({ source: mirrorCanvas(img), width: w, height: h, tipYRatio: 0.04 });
+        }
+        layerPlacements = HAND_RING_LAYERS.map((layer) =>
+          buildOrganicLayerPlacements(layer, sprites.length),
+        );
+        lastNow = performance.now();
+        drawAt(0);
+        requestAnimationFrame(tick);
+      });
+    </script>
+  </body>
+</html>

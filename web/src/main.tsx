@@ -15,21 +15,32 @@
  */
 
 import React from 'react';
-import { Inspector } from 'react-dev-inspector';
 import ReactDOM from 'react-dom/client';
 import '../tailwind.css';
 import App from './app';
-import { installDemo } from './demo/install';
 import './global.less';
 import { initLanguage } from './locales/config';
 
-// 演示构建（VITE_DEMO=1）下启用离线数据，正常构建为空操作。
-installDemo();
+const DevInspector = import.meta.env.DEV
+  ? React.lazy(() =>
+      import('react-dev-inspector').then((m) => ({ default: m.Inspector })),
+    )
+  : null;
 
-initLanguage().then(() => {
+// 仅在演示构建（VITE_DEMO=1）下动态加载离线数据，生产构建彻底剔除 fixtures.json（~357 KB）
+const demoReady =
+  import.meta.env.VITE_DEMO === '1'
+    ? import('./demo/install').then((m) => m.installDemo())
+    : Promise.resolve();
+
+Promise.all([demoReady, initLanguage()]).then(() => {
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
-      <Inspector keys={['alt', 'c']} />
+      {DevInspector ? (
+        <React.Suspense fallback={null}>
+          <DevInspector keys={['alt', 'c']} />
+        </React.Suspense>
+      ) : null}
       <App />
     </React.StrictMode>,
   );

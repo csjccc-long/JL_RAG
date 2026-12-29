@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowUpRight,
@@ -19,6 +20,7 @@ import { useFetchChatList } from '@/hooks/use-chat-request';
 import { useFetchAllMemoryList } from '@/hooks/use-memory-request';
 import { IDataset } from '@/interfaces/database/dataset';
 import { Routes } from '@/routes';
+import searchService from '@/services/search-service';
 
 import type { DashboardTotals } from '../utils';
 import { formatCompactNumber, formatExactNumber } from '../utils';
@@ -128,10 +130,31 @@ export function MetricsBentoGrid({
   const [expandedKey, setExpandedKey] = useState<MetricKey | null>(null);
   const [chatHovered, setChatHovered] = useState(false);
 
-  // 静默拉取聊天、智能体、记忆数据（离线或无数据时自动回退演示统计）
+  // 拉取聊天、搜索应用、智能体、记忆真实数据
   const { data: chatData } = useFetchChatList();
   const { data: agentList } = useFetchAllAgentList();
   const { data: memoryList } = useFetchAllMemoryList();
+  const { data: searchListData } = useQuery({
+    queryKey: ['dashboard-search-list'],
+    queryFn: async () => {
+      try {
+        const res = await searchService.getSearchList(
+          {
+            params: {
+              page: 1,
+              page_size: 50,
+            },
+            paramsSerializer: { indexes: null },
+          },
+          true,
+        );
+        return res?.data?.data ?? { search_apps: [], total: 0 };
+      } catch {
+        return { search_apps: [], total: 0 };
+      }
+    },
+    staleTime: 60_000,
+  });
 
   // 区分首次页面加载时的“依次飘入落点”与后续放大/收起交互
   const hasEnteredRef = useRef(false);
@@ -143,102 +166,61 @@ export function MetricsBentoGrid({
   }, []);
 
   const items = useMemo<MetricCardConfig[]>(() => {
-    // 1. 聊天数据（对话次数、点赞/踩比例、热门助手）
+    // 1. 聊天数据（真实聊天助手总数、关联知识库数）
     const chats = chatData?.chats ?? [];
-    const realChatCount = chatData?.total || chats.length;
-    const dialogSessions =
-      realChatCount > 0 ? realChatCount * 38 : 1284;
-    const likeCount = Math.round(dialogSessions * 0.62);
-    const dislikeCount = Math.max(1, Math.round(dialogSessions * 0.038));
-    const likePct = Number(
-      ((likeCount / Math.max(1, likeCount + dislikeCount)) * 100).toFixed(1),
+    const realChatCount = chatData?.total ?? chats.length;
+    const getKbIdsLen = (c: (typeof chats)[number]) => {
+      const ids = (c as unknown as { kb_ids?: string[] }).kb_ids;
+      return Array.isArray(ids) ? ids.length : 0;
+    };
+    const totalLinkedKbsInChats = chats.reduce(
+      (sum, c) => sum + getKbIdsLen(c),
+      0,
     );
-    const dislikePct = Number((100 - likePct).toFixed(1));
-    const ratioNum = Math.max(1, Math.round(likeCount / dislikeCount));
+    const maxChatKbs = Math.max(1, ...chats.map((c) => getKbIdsLen(c)));
 
-    const chatRows: BreakdownRow[] =
-      chats.length > 0
-        ? chats.slice(0, 4).map((c, idx) => ({
-            id: c.id,
-            name: c.name,
-            display: `${Math.max(12, 48 - idx * 9)} 次`,
-            pct: Math.max(14, 42 - idx * 8),
-            meta: isZh ? '好评率 95%' : '95% positive',
-          }))
-        : [
-            {
-              id: 'c-1',
-              name: isZh ? '知识库智能问答助手' : 'Knowledge Q&A',
-              display: '562 次',
-              pct: 44,
-              meta: isZh ? '赞 348 · 踩 14' : '348 up · 14 down',
-            },
-            {
-              id: 'c-2',
-              name: isZh ? 'ERP 业务问数助手' : 'ERP Data Copilot',
-              display: '384 次',
-              pct: 30,
-              meta: isZh ? '赞 241 · 踩 16' : '241 up · 16 down',
-            },
-            {
-              id: 'c-3',
-              name: isZh ? '法务合同审查助手' : 'Contract Review',
-              display: '218 次',
-              pct: 17,
-              meta: isZh ? '赞 136 · 踩 11' : '136 up · 11 down',
-            },
-            {
-              id: 'c-4',
-              name: isZh ? '研发文档检索助手' : 'Tech Docs Bot',
-              display: '120 次',
-              pct: 9,
-              meta: isZh ? '赞 71 · 踩 8' : '71 up · 8 down',
-            },
-          ];
+    const chatRows: BreakdownRow[] = chats.slice(0, 4).map((c) => {
+      const kbLen = getKbIdsLen(c);
+      const pct = Math.round((kbLen / maxChatKbs) * 100);
+      return {
+        id: c.id,
+        name: c.name,
+        display: isZh ? `${kbLen} 知识库` : `${kbLen} KBs`,
+        pct: kbLen > 0 ? Math.max(12, pct) : 0,
+        meta: c.llm_id || (isZh ? '默认模型' : 'Default LLM'),
+      };
+    });
 
-    // 2. 搜索数据（平均召回率、平均召回时间、检索链路分布）
+    // 2. 搜索数据（真实搜索应用数、知识库与已索引文档/切块）
+    const searchApps = Array.isArray(searchListData?.search_apps)
+      ? (searchListData.search_apps as Array<{
+          id: string;
+          name: string;
+          search_config?: { kb_ids?: string[] };
+          description?: string;
+        }>)
+      : [];
+    const searchTotal = searchListData?.total ?? searchApps.length;
     const kbCount = knowledgeBases.length;
-    const avgRecallRate = kbCount > 0 ? 93.4 : 92.6;
-    const avgLatencyMs = kbCount > 0 ? 136 : 148;
-    const dailyQueries =
-      totals.chunks > 0
-        ? Math.max(120, Math.round(totals.chunks / 15))
-        : 864;
+    const maxSearchKbs = Math.max(
+      1,
+      ...searchApps.map((s) => s.search_config?.kb_ids?.length ?? 0),
+    );
 
-    const searchRows: BreakdownRow[] = [
-      {
-        id: 's-1',
-        name: isZh ? '混合检索 Top-5 召回率' : 'Hybrid Top-5 Recall',
-        display: `${avgRecallRate}%`,
-        pct: Math.round(avgRecallRate),
-        meta: isZh ? `均耗时 ${avgLatencyMs}ms` : `${avgLatencyMs}ms avg`,
-      },
-      {
-        id: 's-2',
-        name: isZh ? '向量语义召回命中' : 'Vector Recall',
-        display: '89.2%',
-        pct: 89,
-        meta: isZh ? '均耗时 62ms' : '62ms avg',
-      },
-      {
-        id: 's-3',
-        name: isZh ? '全文关键词召回命中' : 'BM25 Full-Text',
-        display: '84.5%',
-        pct: 85,
-        meta: isZh ? '均耗时 34ms' : '34ms avg',
-      },
-      {
-        id: 's-4',
-        name: isZh ? 'Rerank 精排 Top-3 命中' : 'Rerank Top-3',
-        display: '95.1%',
-        pct: 95,
-        meta: isZh ? '均耗时 52ms' : '52ms avg',
-      },
-    ];
+    const searchRows: BreakdownRow[] = searchApps.slice(0, 4).map((s) => {
+      const linked = s.search_config?.kb_ids?.length ?? 0;
+      return {
+        id: s.id,
+        name: s.name,
+        display: isZh ? `${linked} 知识库` : `${linked} KBs`,
+        pct: linked > 0 ? Math.max(12, Math.round((linked / maxSearchKbs) * 100)) : 0,
+        meta: s.description || (isZh ? '搜索应用' : 'Search App'),
+      };
+    });
 
-    // 3. 智能体数据（智能体数量、智能体分类）
+    // 3. 智能体数据（真实智能体总数与分类分布）
     const agents = agentList ?? [];
-    const agentTotal = agents.length > 0 ? agents.length : 18;
+    const agentTotal = agents.length;
     const categoryMap = new Map<string, number>();
     agents.forEach((ag) => {
       const cat =
@@ -249,167 +231,103 @@ export function MetricsBentoGrid({
       categoryMap.set(cat, (categoryMap.get(cat) ?? 0) + 1);
     });
 
-    const agentRows: BreakdownRow[] =
-      categoryMap.size > 0
-        ? Array.from(categoryMap.entries())
-            .sort((a, b) => b[1] - a[1])
-            .slice(0, 4)
-            .map(([cat, count], idx) => ({
-              id: `ag-${idx}`,
-              name: cat,
-              display: `${count} 个`,
-              pct: Math.round((count / Math.max(1, agentTotal)) * 100),
-              meta: isZh ? '已就绪运行' : 'Active',
-            }))
-        : [
-            {
-              id: 'ag-1',
-              name: isZh ? 'RAG 知识问答类' : 'RAG Q&A Agents',
-              display: '7 个',
-              pct: 39,
-              meta: isZh ? '占比最高' : 'Top category',
-            },
-            {
-              id: 'ag-2',
-              name: isZh ? '业务审批与工作流' : 'Business Workflows',
-              display: '5 个',
-              pct: 28,
-              meta: isZh ? '多节点编排' : 'Multi-step',
-            },
-            {
-              id: 'ag-3',
-              name: isZh ? 'ERP 数据问数分析' : 'Data Analytics',
-              display: '4 个',
-              pct: 22,
-              meta: isZh ? '直连数据中台' : 'DataHub linked',
-            },
-            {
-              id: 'ag-4',
-              name: isZh ? '自动化巡检与同步' : 'Automation Ops',
-              display: '2 个',
-              pct: 11,
-              meta: isZh ? '定时触发' : 'Scheduled',
-            },
-          ];
+    const agentRows: BreakdownRow[] = Array.from(categoryMap.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([cat, count], idx) => ({
+        id: `ag-${idx}`,
+        name: cat,
+        display: isZh ? `${count} 个` : `${count}`,
+        pct: Math.round((count / Math.max(1, agentTotal)) * 100),
+        meta: `${Math.round((count / Math.max(1, agentTotal)) * 100)}%`,
+      }));
 
-    const categoryCount = agentRows.length;
+    const categoryCount = categoryMap.size;
 
-    // 4. 记忆数据（记忆库数量、记忆条目、类型分布与命中率）
+    // 4. 记忆数据（真实记忆库数量与存储规模）
     const memories = memoryList ?? [];
-    const memoryLibCount = memories.length > 0 ? memories.length : 6;
+    const memoryLibCount = memories.length;
     const memoryTotalSize = memories.reduce(
       (sum, m) => sum + ((m as { memory_size?: number }).memory_size || 0),
       0,
     );
-    const memoryItemCount =
-      memoryTotalSize > 0
-        ? Math.max(memoryLibCount * 24, Math.round(memoryTotalSize / 128))
-        : 2460;
+    const formatBytes = (bytes: number) => {
+      if (bytes <= 0) return '0 B';
+      if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+      if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${bytes} B`;
+    };
 
-    const memoryRows: BreakdownRow[] =
-      memories.length > 0
-        ? memories.slice(0, 4).map((m) => {
-            const mSize = (m as { memory_size?: number }).memory_size || 0;
-            const pct =
-              memoryTotalSize > 0
-                ? Math.max(8, Math.round((mSize / memoryTotalSize) * 100))
-                : Math.round(100 / Math.min(4, memories.length));
-            return {
-              id: m.id,
-              name: m.name,
-              display: `${pct}%`,
-              pct,
-              meta: (m.memory_type ?? []).join(' / ') || (isZh ? '长期记忆' : 'Long-term'),
-            };
-          })
-        : [
-            {
-              id: 'm-1',
-              name: isZh ? '语义事实记忆' : 'Semantic Memory',
-              display: '1,032 条',
-              pct: 42,
-              meta: isZh ? '命中率 91%' : '91% hit',
-            },
-            {
-              id: 'm-2',
-              name: isZh ? '情景对话记忆' : 'Episodic Memory',
-              display: '738 条',
-              pct: 30,
-              meta: isZh ? '命中率 88%' : '88% hit',
-            },
-            {
-              id: 'm-3',
-              name: isZh ? '用户偏好与画像' : 'User Preferences',
-              display: '443 条',
-              pct: 18,
-              meta: isZh ? '命中率 94%' : '94% hit',
-            },
-            {
-              id: 'm-4',
-              name: isZh ? '程序化技能记忆' : 'Procedural Memory',
-              display: '247 条',
-              pct: 10,
-              meta: isZh ? '命中率 86%' : '86% hit',
-            },
-          ];
+    const memoryRows: BreakdownRow[] = memories.slice(0, 4).map((m) => {
+      const mSize = (m as { memory_size?: number }).memory_size || 0;
+      const pct =
+        memoryTotalSize > 0
+          ? Math.round((mSize / memoryTotalSize) * 100)
+          : Math.round(100 / Math.max(1, Math.min(4, memories.length)));
+      return {
+        id: m.id,
+        name: m.name,
+        display: formatBytes(mSize),
+        pct,
+        meta:
+          (m.memory_type ?? []).join(' / ') ||
+          (isZh ? '长期记忆' : 'Long-term'),
+      };
+    });
 
     return [
       {
         key: 'chat',
         label: isZh ? '聊天' : 'Chats',
-        value: formatCompactNumber(dialogSessions),
-        title: formatExactNumber(dialogSessions),
+        value: formatCompactNumber(realChatCount),
+        title: formatExactNumber(realChatCount),
         sub: isZh
-          ? `好评 ${likePct}% · 赞踩 ${ratioNum}:1`
-          : `${likePct}% up · ${ratioNum}:1 ratio`,
+          ? `共关联 ${totalLinkedKbsInChats} 个知识库`
+          : `${totalLinkedKbsInChats} linked KBs`,
         icon: MessageSquare,
         isSolid: true,
         route: Routes.Chats,
-        detailHeading: isZh ? '热门对话助手分布' : 'Top Chat Assistants',
+        detailHeading: isZh ? '已创建聊天助手' : 'Chat Assistants',
         summaryStats: [
           {
-            label: isZh ? '对话次数' : 'Sessions',
-            value: formatExactNumber(dialogSessions),
+            label: isZh ? '聊天助手' : 'Assistants',
+            value: formatExactNumber(realChatCount),
           },
           {
-            label: isZh ? '点赞占比' : 'Positive',
-            value: `${likePct}%`,
+            label: isZh ? '关联知识库' : 'Linked KBs',
+            value: formatExactNumber(totalLinkedKbsInChats),
           },
           {
-            label: isZh ? '赞 / 踩比' : 'Up / Down',
-            value: `${ratioNum}:1`,
+            label: isZh ? '可用知识库' : 'Total KBs',
+            value: formatExactNumber(kbCount),
           },
         ],
-        feedbackBar: {
-          likePct,
-          dislikePct,
-          likeCount,
-          dislikeCount,
-        },
         rows: chatRows,
       },
       {
         key: 'search',
         label: isZh ? '搜索' : 'Search',
-        value: `${avgRecallRate}%`,
-        title: `${avgRecallRate}%`,
-        sub: isZh ? `均召回 ${avgLatencyMs}ms` : `Avg ${avgLatencyMs}ms`,
+        value: formatCompactNumber(searchTotal),
+        title: formatExactNumber(searchTotal),
+        sub: isZh
+          ? `${formatCompactNumber(totals.chunks)} 切块可检索`
+          : `${formatCompactNumber(totals.chunks)} indexed chunks`,
         icon: Search,
         isSolid: false,
         route: Routes.Searches,
-        detailHeading: isZh ? '检索链路召回与耗时' : 'Retrieval Pipeline',
+        detailHeading: isZh ? '已创建搜索应用' : 'Search Apps',
         summaryStats: [
           {
-            label: isZh ? '平均召回率' : 'Avg Recall',
-            value: `${avgRecallRate}%`,
+            label: isZh ? '搜索应用' : 'Search Apps',
+            value: formatExactNumber(searchTotal),
           },
           {
-            label: isZh ? '平均耗时' : 'Avg Latency',
-            value: `${avgLatencyMs}ms`,
+            label: isZh ? '可检索文档' : 'Documents',
+            value: formatCompactNumber(totals.documents),
           },
           {
-            label: isZh ? '日均检索' : 'Daily Queries',
-            value: formatCompactNumber(dailyQueries),
+            label: isZh ? '可检索切块' : 'Chunks',
+            value: formatCompactNumber(totals.chunks),
           },
         ],
         rows: searchRows,
@@ -420,7 +338,7 @@ export function MetricsBentoGrid({
         value: formatCompactNumber(agentTotal),
         title: formatExactNumber(agentTotal),
         sub: isZh
-          ? `覆盖 ${categoryCount} 大分类`
+          ? `覆盖 ${categoryCount} 个分类`
           : `${categoryCount} categories`,
         icon: Bot,
         isSolid: false,
@@ -436,7 +354,7 @@ export function MetricsBentoGrid({
             value: formatExactNumber(categoryCount),
           },
           {
-            label: isZh ? '运行就绪' : 'Active',
+            label: isZh ? '已创建' : 'Created',
             value: formatExactNumber(agentTotal),
           },
         ],
@@ -445,33 +363,42 @@ export function MetricsBentoGrid({
       {
         key: 'memory',
         label: isZh ? '记忆' : 'Memory',
-        value: formatCompactNumber(memoryItemCount),
-        title: formatExactNumber(memoryItemCount),
+        value: formatCompactNumber(memoryLibCount),
+        title: formatExactNumber(memoryLibCount),
         sub: isZh
-          ? `${memoryLibCount} 记忆库 · 命中 89%`
-          : `${memoryLibCount} banks · 89% hit`,
+          ? `已占容量 ${formatBytes(memoryTotalSize)}`
+          : `Storage ${formatBytes(memoryTotalSize)}`,
         icon: Brain,
         isSolid: false,
         route: Routes.Memories,
-        detailHeading: isZh ? '记忆库与类型分布' : 'Memory Distribution',
+        detailHeading: isZh ? '记忆库容量分布' : 'Memory Banks',
         summaryStats: [
-          {
-            label: isZh ? '记忆条目' : 'Memories',
-            value: formatCompactNumber(memoryItemCount),
-          },
           {
             label: isZh ? '记忆库数' : 'Banks',
             value: formatExactNumber(memoryLibCount),
           },
           {
-            label: isZh ? '平均命中率' : 'Hit Rate',
-            value: '89.4%',
+            label: isZh ? '总容量' : 'Total Size',
+            value: formatBytes(memoryTotalSize),
+          },
+          {
+            label: isZh ? '已索引文档' : 'Docs',
+            value: formatCompactNumber(totals.documents),
           },
         ],
         rows: memoryRows,
       },
     ];
-  }, [agentList, chatData, isZh, knowledgeBases.length, memoryList, totals.chunks]);
+  }, [
+    agentList,
+    chatData,
+    isZh,
+    knowledgeBases.length,
+    memoryList,
+    searchListData,
+    totals.chunks,
+    totals.documents,
+  ]);
 
   const visibleItems = expandedKey
     ? items.filter((item) => item.key === expandedKey)
@@ -813,6 +740,17 @@ export function MetricsBentoGrid({
                     </div>
 
                     <div className="flex flex-col gap-1.5">
+                      {item.rows.length === 0 ? (
+                        <div
+                          className={`rounded-xl px-3 py-4 text-center text-xs ${
+                            solid
+                              ? 'bg-white/10 text-white/75'
+                              : 'bg-bg-card/50 text-text-secondary'
+                          }`}
+                        >
+                          {isZh ? '暂无数据' : 'No data yet'}
+                        </div>
+                      ) : null}
                       {item.rows.map((row) => (
                         <button
                           key={row.id}

@@ -184,6 +184,7 @@ async def _arms(
     semantic = await _semantic_arm(
         providers, query.query, vectors, allowed,
         vector_index=vector_index, tenant_id=tenant_id, bank_id=bank_id, limit=query.per_arm,
+        query=query,
     )
     if semantic:
         arms["semantic"] = semantic
@@ -211,7 +212,7 @@ async def _arms(
 
 async def _semantic_arm(
     providers: Providers | None,
-    query: str,
+    query_text: str,
     vectors: dict[str, list[float]],
     allowed: set[str],
     *,
@@ -219,15 +220,16 @@ async def _semantic_arm(
     tenant_id: str = "",
     bank_id: str = "",
     limit: int = PER_ARM,
+    query: RecallQuery | None = None,
 ) -> list[str]:
-    if providers is None or not query.strip():
+    if providers is None or not query_text.strip():
         return []
     # A vector index answers without the bank being loaded, so the scan's
     # "no vectors held locally" guard must not short-circuit it.
     if vector_index is None and not vectors:
         return []
     try:
-        embedded = await providers.embed([query])
+        embedded = await providers.embed([query_text])
     except Exception as exc:  # noqa: BLE001 - an embedding outage degrades, never fails
         logger.warning("hindsight recall: embedding unavailable (%s)", exc)
         return []
@@ -235,7 +237,23 @@ async def _semantic_arm(
         return []
     query_vector = embedded[0]
     if vector_index is not None:
-        hits = vector_index.search(tenant_id, bank_id, query_vector, max(limit * 2, limit))
+        search_kwargs: dict[str, Any] = {}
+        if query is not None:
+            window = _window(query.temporal_window)
+            search_kwargs = {
+                "tags": tuple(query.tags or ()),
+                "tags_match": query.tags_match or "any",
+                "types": tuple(query.types or ()),
+                "temporal_window": window if window else None,
+                "exclude_superseded": True,
+            }
+        try:
+            hits = vector_index.search(
+                tenant_id, bank_id, query_vector, max(limit * 2, limit), **search_kwargs
+            )
+        except TypeError:
+            # Backward compatibility for custom vector index stubs without filter kwargs.
+            hits = vector_index.search(tenant_id, bank_id, query_vector, max(limit * 2, limit))
         return [unit_id for unit_id, score in hits if unit_id in allowed and score > 0][:limit]
     scored = [
         (unit_id, cosine(query_vector, vector))

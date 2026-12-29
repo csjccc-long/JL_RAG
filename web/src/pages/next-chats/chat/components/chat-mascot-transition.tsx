@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import {
   ChatMascotAvatar,
+  getMascotPaletteHex,
   MASCOT_CHARACTERS,
   MascotCharacter,
 } from './chat-mascot-avatar';
@@ -46,20 +47,11 @@ interface DissolveParticle {
   kind: 'dot' | 'spark' | 'pill';
 }
 
-/** Signature glossy 3D clay palettes for each of the 11 mascots */
-const MASCOT_PALETTES: Record<MascotCharacter, readonly string[]> = {
-  navigator: ['#FF6B78', '#FF4D62', '#FFB3BA', '#FFFFFF'],
-  chatting: ['#5CA8FF', '#3B82F6', '#93C5FD', '#FFFFFF'],
-  ideation: ['#FDE047', '#F59E0B', '#FEF08A', '#FFFFFF'],
-  listening: ['#34D399', '#14B8A6', '#5EEAD4', '#FFFFFF'],
-  thinking: ['#A78BFA', '#8B5CF6', '#DDD6FE', '#FFFFFF'],
-  assistant: ['#FB923C', '#F97316', '#FED7AA', '#FFFFFF'],
-  'ai-magic': ['#F472B6', '#EC4899', '#FBCFE8', '#FFFFFF'],
-  exploring: ['#4ADE80', '#22C55E', '#BBF7D0', '#FFFFFF'],
-  ghost: ['#E2E8F0', '#CBD5E1', '#F8FAFC', '#FFFFFF'],
-  cat: ['#FB7185', '#F97316', '#FECDD3', '#FFFFFF'],
-  circle: ['#F5F0E6', '#E5DCCB', '#FFFBEB', '#FFFFFF'],
-};
+/** Signature particle-matrix palettes for each of the 16 mascots */
+const MASCOT_PALETTES: Record<MascotCharacter, readonly string[]> =
+  Object.fromEntries(
+    MASCOT_CHARACTERS.map((kind) => [kind, getMascotPaletteHex(kind)]),
+  ) as Record<MascotCharacter, readonly string[]>;
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 

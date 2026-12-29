@@ -61,15 +61,15 @@ const MarkFlower = () => {
           <img
             className="mark-flower__fallback"
             src="/mark-3d.png"
-            alt="金流 RAG 花瓣"
+            alt="智流RAG 花瓣"
           />
         )}
       </div>
 
       <header className="mark-flower__brand">
-        <img className="mark-flower__logo dark:invert" src="/logo.svg?v=aperture" alt="" />
+        <img className="mark-flower__logo dark:invert" src="/logo.svg?v=zhiliurag" alt="" />
         <div className="mark-flower__brand-text">
-          <span className="mark-flower__wordmark">金流 RAG</span>
+          <span className="mark-flower__wordmark">智流RAG</span>
           <span className="mark-flower__subtitle">花瓣 · 3D</span>
         </div>
       </header>

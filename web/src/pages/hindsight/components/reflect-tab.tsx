@@ -115,20 +115,22 @@ const ReflectTab = ({ bank }: ReflectTabProps) => {
           </CardTitle>
           <CardDescription>{t('hindsight.reflectHint')}</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-3">
-          <Textarea
-            rows={3}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={t('hindsight.reflectPlaceholder')}
-          />
-          <div>
-            <Button
-              onClick={handleReflect}
-              disabled={reflect.isPending || !query.trim()}
-            >
-              {t('hindsight.reflectButton')}
-            </Button>
+        <CardContent className="grid gap-4">
+          <div className="se-form-box">
+            <Textarea
+              rows={4}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={t('hindsight.reflectPlaceholder')}
+            />
+            <div className="flex justify-end">
+              <Button
+                onClick={handleReflect}
+                disabled={reflect.isPending || !query.trim()}
+              >
+                {t('hindsight.reflectButton')}
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -144,25 +146,25 @@ const ReflectTab = ({ bank }: ReflectTabProps) => {
         <CardContent className="grid gap-4">
           {reflect.isPending && <Spin />}
           {reflect.isError && (
-            <p className="text-sm text-state-error">
+            <p className="rounded-xl border border-state-error/30 bg-state-error/10 p-3 text-sm text-state-error">
               {(reflect.error as Error).message}
             </p>
           )}
           {!reflect.isPending && !answer && (
-            <p className="text-sm text-text-secondary">
-              {t('hindsight.reflectEmpty')}
-            </p>
+            <div className="se-empty-box">{t('hindsight.reflectEmpty')}</div>
           )}
           {answer && (
-            <p className="whitespace-pre-wrap break-words text-sm text-text-primary">
-              {answer}
-            </p>
+            <div className="se-item-card border-l-2 border-l-amber-500/80">
+              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-text-primary">
+                {answer}
+              </p>
+            </div>
           )}
           {citations.length > 0 && (
-            <div className="grid gap-2">
+            <div className="grid gap-2.5">
               <div>
-                <p className="text-xs uppercase text-text-secondary">
-                  {t('hindsight.reflectCitations')}
+                <p className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
+                  {t('hindsight.reflectCitations')} ({citations.length})
                 </p>
                 <p className="mt-1 text-xs text-text-secondary">
                   {t('hindsight.evidenceHint')}
@@ -171,25 +173,27 @@ const ReflectTab = ({ bank }: ReflectTabProps) => {
               {citations.map((citation, index) => (
                 <div
                   key={citation.id || index}
-                  className="rounded-md bg-bg-base p-3 text-sm"
+                  className="se-item-card grid gap-2 text-sm"
                 >
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-text-primary">[{index + 1}]</span>
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500/15 px-1.5 font-mono text-[11px] font-semibold text-amber-600 dark:text-amber-300">
+                      {index + 1}
+                    </span>
                     {citedIds.has(String(citation.id)) && (
                       <Badge variant="secondary">
                         {t('hindsight.citedBadge')}
                       </Badge>
                     )}
-                  </div>
-                  <p className="mt-1 whitespace-pre-wrap break-words text-text-secondary">
-                    {memoryText(citation) || '-'}
-                  </p>
-                  <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-text-secondary">
                     {citation.type ? (
-                      <span>
-                        {t('hindsight.evidenceType')}: {citation.type}
+                      <span className="rounded-full border border-border-default px-2 py-0.5 font-mono text-[10px] uppercase text-text-secondary">
+                        {citation.type}
                       </span>
                     ) : null}
+                  </div>
+                  <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-text-primary/90">
+                    {memoryText(citation) || '-'}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-border-default/50 pt-2 text-xs text-text-secondary">
                     {citation.mentioned_at ? (
                       <span>
                         {t('hindsight.evidenceTime')}:{' '}
@@ -199,7 +203,7 @@ const ReflectTab = ({ bank }: ReflectTabProps) => {
                     {citation.document_id ? (
                       <button
                         type="button"
-                        className="underline decoration-dotted"
+                        className="rounded-md border border-border-default px-2 py-0.5 text-xs text-text-primary transition-colors hover:bg-bg-base"
                         onClick={() =>
                           setDocumentId(citation.document_id || '')
                         }

@@ -19,7 +19,7 @@ import {
   useSelectedIds,
 } from '@/hooks/logic-hooks/use-row-selection';
 import { useFetchDocumentList } from '@/hooks/use-document-request';
-import { LucidePlus } from 'lucide-react';
+import { LucideFolderOpen, LucidePlus } from 'lucide-react';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MetadataType } from '../components/metedata/constant';
@@ -137,9 +137,9 @@ export default function Dataset() {
   return (
     <Card
       as="article"
-      className="mb-5 mr-5 min-w-[880px] bg-transparent shadow-none"
+      className="ds-surface-card"
     >
-      <CardHeader as="header" className="p-5 space-y-0">
+      <CardHeader as="header" className="ds-card-header space-y-0">
         <ListFilterBar
           onSearchChange={handleInputChange}
           searchString={searchString}
@@ -148,26 +148,36 @@ export default function Dataset() {
           onChange={handleFilterSubmit}
           onOpenChange={onOpenChange}
           filters={filters}
-          className="items-end"
+          className="items-center"
           leftPanel={
-            <div>
-              <h1 className="leading-normal font-medium">
-                {t('knowledgeDetails.subbarFiles')}
-              </h1>
-              <p className="text-text-secondary text-sm font-normal">
-                {t('knowledgeDetails.datasetDescription')}
-              </p>
+            <div className="flex items-center gap-3.5">
+              <span className="ds-title-badge shrink-0">
+                <LucideFolderOpen className="size-[18px]" />
+              </span>
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <h1 className="text-lg font-semibold leading-tight tracking-tight text-text-primary">
+                    {t('knowledgeDetails.subbarFiles')}
+                  </h1>
+                  <span className="inline-flex items-center rounded-full border border-[#00beb4]/25 bg-[#00beb4]/10 px-2.5 py-0.5 text-xs font-medium tabular-nums text-[#00968e] dark:text-[#5ef2e6]">
+                    {pagination.total ?? documents.length}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs font-normal text-text-secondary">
+                  {t('knowledgeDetails.datasetDescription')}
+                </p>
+              </div>
             </div>
           }
         >
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button size="default">
-                <LucidePlus />
+              <Button size="default" className="ds-btn-primary gap-1.5 px-4">
+                <LucidePlus className="size-4" />
                 {t('knowledgeDetails.addFile')}
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent className="w-auto min-w-40" align="end">
+            <DropdownMenuContent className="w-auto min-w-40 rounded-xl" align="end">
               <DropdownMenuItem onClick={showDocumentUploadModal}>
                 {t('fileManager.uploadFile')}
               </DropdownMenuItem>
@@ -181,14 +191,14 @@ export default function Dataset() {
 
         {rowSelectionIsEmpty || (
           <BulkOperateBar
-            className="!mt-2.5 !-mb-2.5"
+            className="!mt-3 !mb-0 rounded-xl border border-[#00beb4]/20 bg-[#00beb4]/[0.06] px-3 py-1.5"
             list={updatedList as BulkOperateItemType[]}
             count={selectedCount}
           />
         )}
       </CardHeader>
 
-      <CardContent className="px-5 py-0">
+      <CardContent className="flex min-h-0 flex-1 flex-col p-5 pt-4">
         <DatasetTable
           documents={documents}
           pagination={pagination}

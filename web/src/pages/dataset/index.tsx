@@ -2,6 +2,7 @@ import { useFetchKnowledgeBaseConfiguration } from '@/hooks/use-knowledge-reques
 import { KnowledgeBaseProvider } from '@/pages/dataset/contexts/knowledge-base-context';
 
 import { Outlet } from 'react-router';
+import './dataset-studio.css';
 import { SideBar } from './sidebar';
 
 export default function DatasetWrapper() {
@@ -9,10 +10,12 @@ export default function DatasetWrapper() {
 
   return (
     <KnowledgeBaseProvider knowledgeBase={data} loading={loading}>
-      <article className="pt-3 size-full grid grid-cols-[auto_1fr] grid-rows-1">
+      <article className="ds-workspace">
         <SideBar dataset={data} />
 
-        <Outlet />
+        <div className="ds-main-slot">
+          <Outlet />
+        </div>
       </article>
     </KnowledgeBaseProvider>
   );

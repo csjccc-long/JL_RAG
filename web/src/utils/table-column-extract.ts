@@ -15,7 +15,6 @@
  */
 
 import Papa from 'papaparse';
-import * as XLSX from 'xlsx';
 
 /**
  * Extracts column headers from a CSV or Excel file.
@@ -52,7 +51,8 @@ function extractCsvColumns(file: File): Promise<string[]> {
   });
 }
 
-function extractExcelColumns(file: File): Promise<string[]> {
+async function extractExcelColumns(file: File): Promise<string[]> {
+  const XLSX = await import('xlsx');
   return new Promise((resolve) => {
     const reader = new FileReader();
     reader.onload = (e) => {

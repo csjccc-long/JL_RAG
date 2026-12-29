@@ -30,10 +30,18 @@ logger = logging.getLogger(__name__)
 
 BACKEND_AUTO = "auto"
 BACKEND_ELASTICSEARCH = "elasticsearch"
+BACKEND_PGVECTOR = "pgvector"
 BACKEND_SQLITE = "sqlite"
-VECTOR_BACKENDS = (BACKEND_AUTO, BACKEND_ELASTICSEARCH, BACKEND_SQLITE)
+VECTOR_BACKENDS = (BACKEND_AUTO, BACKEND_PGVECTOR, BACKEND_ELASTICSEARCH, BACKEND_SQLITE)
+_BACKEND_ALIASES = {
+    "pg": BACKEND_PGVECTOR,
+    "postgres": BACKEND_PGVECTOR,
+    "postgresql": BACKEND_PGVECTOR,
+    "es": BACKEND_ELASTICSEARCH,
+}
 
 DEFAULT_INDEX_PREFIX = "hindsight"
+DEFAULT_PG_TABLE = "hindsight_vectors"
 EMBEDDING_FIELD = "embedding"
 BULK_BATCH = 500
 
@@ -48,6 +56,7 @@ _INDEX_UNSAFE = re.compile(r"[^a-z0-9_]+")
 def normalize_backend(value: Any) -> str:
     """Accept a configured backend name, falling back to 'auto'."""
     name = str(value or BACKEND_AUTO).strip().lower()
+    name = _BACKEND_ALIASES.get(name, name)
     return name if name in VECTOR_BACKENDS else BACKEND_AUTO
 
 
@@ -60,6 +69,11 @@ class VectorItem:
     kind: str = "fact"
     document_id: str = ""
     tags: tuple[str, ...] = field(default_factory=tuple)
+    fact_type: str = "world"
+    occurred_start: str | None = None
+    occurred_end: str | None = None
+    mentioned_at: str | None = None
+    superseded_by: str | None = None
 
 
 class BaseVectorIndex:
@@ -103,6 +117,11 @@ class BaseVectorIndex:
         *,
         kind: str | None = None,
         document_id: str = "",
+        tags: Sequence[str] = (),
+        tags_match: str = "any",
+        types: Sequence[str] = (),
+        temporal_window: tuple[str | None, str | None] | None = None,
+        exclude_superseded: bool = False,
     ) -> list[tuple[str, float]]:
         return []
 
@@ -473,17 +492,385 @@ def elasticsearch_client() -> Any:
         return None
 
 
-def build_vector_index(store, *, backend: Any = BACKEND_AUTO, prefix: str = DEFAULT_INDEX_PREFIX) -> BaseVectorIndex:
+def _pg_vector_literal(values: Sequence[float]) -> str:
+    """Format a Python float sequence as a pgvector SQL literal '[...]'."""
+    return "[" + ",".join(f"{float(v):.8g}" for v in values) + "]"
+
+
+def _pg_dsn_from_env() -> str:
+    return str(os.getenv("HINDSIGHT_PG_DSN") or "").strip()
+
+
+def _safe_pg_table(prefix: str) -> str:
+    slug = _INDEX_UNSAFE.sub("_", str(prefix or DEFAULT_INDEX_PREFIX).strip().lower()).strip("_")
+    if not slug:
+        return DEFAULT_PG_TABLE
+    return f"{slug}_vectors" if not slug.endswith("_vectors") else slug
+
+
+def _pg_conn_factory(dsn: str):
+    """Build a psycopg2 connection factory, or None if psycopg2 is unavailable."""
+    try:
+        import psycopg2
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("hindsight: psycopg2 is unavailable (%s); cannot use pgvector", exc)
+        return None
+    return lambda: psycopg2.connect(dsn)
+
+
+class PgVectorIndex(BaseVectorIndex):
+    """PostgreSQL + pgvector index with SQL-level pre-filtering and HNSW cosine search.
+
+    Uses psycopg2 directly with pgvector SQL literals ('[...]'::vector) and the
+    cosine distance operator (<=>), so no extra Python pgvector package is needed.
+    """
+
+    backend = BACKEND_PGVECTOR
+
+    def __init__(
+        self,
+        dsn: str = "",
+        *,
+        table: str = DEFAULT_PG_TABLE,
+        conn_factory=None,
+    ):
+        self.dsn = str(dsn or "").strip()
+        self.table = _safe_pg_table(table)
+        self._conn_factory = conn_factory or (_pg_conn_factory(self.dsn) if self.dsn else None)
+        self._schema_ready = False
+        self._dims: int | None = None
+
+    def _connect(self):
+        if self._conn_factory is None:
+            raise RuntimeError("pgvector connection factory is not configured")
+        return self._conn_factory()
+
+    def describe(self, tenant_id: str = "") -> dict[str, Any]:
+        return {
+            "backend": self.backend,
+            "healthy": self.available(),
+            "index": self.table,
+            "dims": self._dims,
+        }
+
+    def available(self) -> bool:
+        if self._conn_factory is None:
+            return False
+        conn = None
+        try:
+            conn = self._connect()
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+            return True
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("hindsight: pgvector ping failed (%s)", exc)
+            return False
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    def _ensure_schema(self, conn, dims: int) -> None:
+        if self._schema_ready and (self._dims is None or self._dims == dims):
+            return
+        with conn.cursor() as cur:
+            cur.execute("CREATE EXTENSION IF NOT EXISTS vector")
+            cur.execute(
+                f"""
+                CREATE TABLE IF NOT EXISTS {self.table} (
+                    unit_id TEXT PRIMARY KEY,
+                    tenant_id TEXT NOT NULL,
+                    bank_id TEXT NOT NULL,
+                    kind TEXT NOT NULL DEFAULT 'fact',
+                    fact_type TEXT NOT NULL DEFAULT 'world',
+                    document_id TEXT NOT NULL DEFAULT '',
+                    tags TEXT[] NOT NULL DEFAULT '{{}}'::TEXT[],
+                    occurred_start TEXT,
+                    occurred_end TEXT,
+                    mentioned_at TEXT,
+                    superseded_by TEXT,
+                    embedding vector({int(dims)}) NOT NULL
+                )
+                """
+            )
+            cur.execute(
+                f"CREATE INDEX IF NOT EXISTS idx_{self.table}_scope ON {self.table} (tenant_id, bank_id)"
+            )
+            cur.execute(
+                f"CREATE INDEX IF NOT EXISTS idx_{self.table}_kind ON {self.table} (tenant_id, bank_id, kind)"
+            )
+            cur.execute(
+                f"CREATE INDEX IF NOT EXISTS idx_{self.table}_tags ON {self.table} USING GIN (tags)"
+            )
+            cur.execute(
+                f"""
+                CREATE INDEX IF NOT EXISTS idx_{self.table}_hnsw
+                ON {self.table} USING hnsw (embedding vector_cosine_ops)
+                """
+            )
+        conn.commit()
+        self._schema_ready = True
+        self._dims = int(dims)
+
+    def upsert(self, tenant_id: str, bank_id: str, items: Sequence[VectorItem]) -> int:
+        valid = [item for item in items if item.unit_id and item.vector]
+        if not valid or self._conn_factory is None:
+            return 0
+        dims = len(valid[0].vector)
+        conn = None
+        try:
+            conn = self._connect()
+            self._ensure_schema(conn, dims)
+            sql = f"""
+                INSERT INTO {self.table} (
+                    unit_id, tenant_id, bank_id, kind, fact_type, document_id,
+                    tags, occurred_start, occurred_end, mentioned_at, superseded_by, embedding
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::vector)
+                ON CONFLICT (unit_id) DO UPDATE SET
+                    tenant_id = EXCLUDED.tenant_id,
+                    bank_id = EXCLUDED.bank_id,
+                    kind = EXCLUDED.kind,
+                    fact_type = EXCLUDED.fact_type,
+                    document_id = EXCLUDED.document_id,
+                    tags = EXCLUDED.tags,
+                    occurred_start = EXCLUDED.occurred_start,
+                    occurred_end = EXCLUDED.occurred_end,
+                    mentioned_at = EXCLUDED.mentioned_at,
+                    superseded_by = EXCLUDED.superseded_by,
+                    embedding = EXCLUDED.embedding
+            """
+            written = 0
+            with conn.cursor() as cur:
+                for item in valid:
+                    if len(item.vector) != dims:
+                        logger.warning(
+                            "hindsight: skipping vector %s with mismatched dims (%d != %d)",
+                            item.unit_id, len(item.vector), dims,
+                        )
+                        continue
+                    cur.execute(
+                        sql,
+                        (
+                            item.unit_id,
+                            tenant_id,
+                            bank_id,
+                            item.kind or "fact",
+                            item.fact_type or "world",
+                            item.document_id or "",
+                            list(item.tags or ()),
+                            item.occurred_start,
+                            item.occurred_end,
+                            item.mentioned_at,
+                            item.superseded_by,
+                            _pg_vector_literal(item.vector),
+                        ),
+                    )
+                    written += 1
+            conn.commit()
+            return written
+        except Exception as exc:  # noqa: BLE001
+            if conn is not None:
+                try:
+                    conn.rollback()
+                except Exception:  # noqa: BLE001
+                    pass
+            logger.warning("hindsight: pgvector upsert into %s failed (%s)", self.table, exc)
+            return 0
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    def delete(self, tenant_id: str, bank_id: str, unit_ids: Sequence[str]) -> int:
+        ids = [uid for uid in unit_ids if uid]
+        if not ids or self._conn_factory is None:
+            return 0
+        conn = None
+        try:
+            conn = self._connect()
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"DELETE FROM {self.table} WHERE tenant_id = %s AND bank_id = %s AND unit_id = ANY(%s)",
+                    (tenant_id, bank_id, ids),
+                )
+                deleted = int(cur.rowcount or 0)
+            conn.commit()
+            return deleted
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("hindsight: pgvector delete from %s failed (%s)", self.table, exc)
+            return 0
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    def delete_bank(self, tenant_id: str, bank_id: str) -> int:
+        if self._conn_factory is None:
+            return 0
+        conn = None
+        try:
+            conn = self._connect()
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"DELETE FROM {self.table} WHERE tenant_id = %s AND bank_id = %s",
+                    (tenant_id, bank_id),
+                )
+                deleted = int(cur.rowcount or 0)
+            conn.commit()
+            return deleted
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("hindsight: pgvector delete_bank on %s failed (%s)", self.table, exc)
+            return 0
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    def count(self, tenant_id: str, bank_id: str = "") -> int:
+        if self._conn_factory is None:
+            return 0
+        conn = None
+        try:
+            conn = self._connect()
+            with conn.cursor() as cur:
+                if bank_id:
+                    cur.execute(
+                        f"SELECT COUNT(*) FROM {self.table} WHERE tenant_id = %s AND bank_id = %s",
+                        (tenant_id, bank_id),
+                    )
+                else:
+                    cur.execute(
+                        f"SELECT COUNT(*) FROM {self.table} WHERE tenant_id = %s",
+                        (tenant_id,),
+                    )
+                row = cur.fetchone()
+                return int(row[0] if row else 0)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("hindsight: pgvector count on %s failed (%s)", self.table, exc)
+            return 0
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    def search(
+        self,
+        tenant_id: str,
+        bank_id: str,
+        vector: Sequence[float],
+        limit: int,
+        *,
+        kind: str | None = None,
+        document_id: str = "",
+        tags: Sequence[str] = (),
+        tags_match: str = "any",
+        types: Sequence[str] = (),
+        temporal_window: tuple[str | None, str | None] | None = None,
+        exclude_superseded: bool = False,
+    ) -> list[tuple[str, float]]:
+        if vector is None or limit <= 0 or self._conn_factory is None:
+            return []
+        clauses = ["tenant_id = %s", "bank_id = %s"]
+        params: list[Any] = [tenant_id, bank_id]
+
+        if kind:
+            clauses.append("kind = %s")
+            params.append(kind)
+        if document_id:
+            clauses.append("document_id = %s")
+            params.append(document_id)
+        if exclude_superseded:
+            clauses.append("(superseded_by IS NULL OR superseded_by = '')")
+        wanted_types = [str(t).strip().lower() for t in (types or ()) if str(t).strip()]
+        if wanted_types:
+            clauses.append("(kind = ANY(%s) OR fact_type = ANY(%s))")
+            params.extend([wanted_types, wanted_types])
+        wanted_tags = [str(t).strip() for t in (tags or ()) if str(t).strip()]
+        if wanted_tags:
+            if tags_match == "all":
+                clauses.append("tags @> %s::TEXT[]")
+            else:
+                clauses.append("tags && %s::TEXT[]")
+            params.append(wanted_tags)
+        if temporal_window:
+            w_start, w_end = temporal_window
+            if w_start:
+                clauses.append("COALESCE(occurred_end, occurred_start, mentioned_at, '') >= %s")
+                params.append(w_start)
+            if w_end:
+                clauses.append("COALESCE(occurred_start, mentioned_at, '') <= %s")
+                params.append(w_end)
+
+        vec_lit = _pg_vector_literal(vector)
+        where_sql = " AND ".join(clauses)
+        sql = (
+            f"SELECT unit_id, 1.0 - (embedding <=> %s::vector) AS similarity "
+            f"FROM {self.table} "
+            f"WHERE {where_sql} "
+            f"ORDER BY embedding <=> %s::vector ASC "
+            f"LIMIT %s"
+        )
+        exec_params = [vec_lit, *params, vec_lit, int(limit)]
+        conn = None
+        try:
+            conn = self._connect()
+            with conn.cursor() as cur:
+                cur.execute(sql, exec_params)
+                rows = cur.fetchall()
+            return [(str(uid), float(sim)) for uid, sim in rows if uid]
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("hindsight: pgvector search on %s failed (%s)", self.table, exc)
+            return []
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:  # noqa: BLE001
+                    pass
+
+
+def build_vector_index(
+    store,
+    *,
+    backend: Any = BACKEND_AUTO,
+    prefix: str = DEFAULT_INDEX_PREFIX,
+    pg_dsn: str = "",
+) -> BaseVectorIndex:
     """Pick the vector store for this deployment.
 
-    'auto' uses the document store when one is configured, and the SQLite scan
-    otherwise. An explicit 'elasticsearch' keeps the Elasticsearch index even
-    when it is down, so the failure shows up in status instead of being papered
-    over - the engine falls back to the scan while it stays unreachable.
+    Precedence for 'auto': PostgreSQL + pgvector when HINDSIGHT_PG_DSN / pg_dsn
+    is configured, then Elasticsearch when configured, then the SQLite scan.
+    Explicit 'pgvector' / 'elasticsearch' keeps the chosen index so outages
+    surface in status while recall degrades cleanly to the SQLite fallback.
     """
     choice = normalize_backend(backend)
     if choice == BACKEND_SQLITE:
         return SqliteVectorIndex(store)
+
+    dsn = str(pg_dsn or _pg_dsn_from_env()).strip()
+    if choice == BACKEND_PGVECTOR:
+        if not dsn:
+            logger.warning(
+                "hindsight: vector backend 'pgvector' is configured but HINDSIGHT_PG_DSN is empty; "
+                "recall falls back to the SQLite scan"
+            )
+            return SqliteVectorIndex(store)
+        return PgVectorIndex(dsn, table=_safe_pg_table(prefix))
+
+    if choice == BACKEND_AUTO and dsn:
+        return PgVectorIndex(dsn, table=_safe_pg_table(prefix))
+
     client = elasticsearch_client()
     if client is None:
         if choice == BACKEND_ELASTICSEARCH:

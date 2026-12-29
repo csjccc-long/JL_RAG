@@ -39,40 +39,6 @@ import { useRenameDataset } from './use-rename-dataset';
 import { useSelectOwners } from './use-select-owners';
 import './knowledge-studio/studio.css';
 
-/** 离线无后端数据时的示例知识库实体，保证单实体卡片与棋子轮播完整可体验 */
-const DEMO_DATASETS: IDataset[] = [
-  {
-    id: 'demo-kb-finance-01',
-    name: '金流财务与风控知识库',
-    status: '1',
-    document_count: 38,
-    chunk_count: 1420,
-    embedding_model_name: 'bge-large-zh-v1.5',
-    nickname: '财务风控组',
-    update_time: Date.now() - 1000 * 60 * 18,
-  } as unknown as IDataset,
-  {
-    id: 'demo-kb-erp-02',
-    name: 'ERP 供应链与仓储制度库',
-    status: '1',
-    document_count: 24,
-    chunk_count: 896,
-    embedding_model_name: 'text-embedding-3-large',
-    nickname: '供应链中心',
-    update_time: Date.now() - 1000 * 60 * 95,
-  } as unknown as IDataset,
-  {
-    id: 'demo-kb-tax-03',
-    name: '企业税务合规与审计指南',
-    status: '1',
-    document_count: 19,
-    chunk_count: 642,
-    embedding_model_name: 'bge-m3',
-    nickname: '合规法务部',
-    update_time: Date.now() - 1000 * 60 * 240,
-  } as unknown as IDataset,
-];
-
 export default function Datasets() {
   const { t } = useTranslation();
   const {
@@ -151,11 +117,7 @@ export default function Datasets() {
   }, [isCreate, showModal, searchUrl, setSearchUrl, queryClient]);
 
   const datasets = useMemo(() => kbs ?? [], [kbs]);
-  const isDemoMode = !loading && datasets.length === 0 && !searchString;
-  const displayDatasets = useMemo(
-    () => (datasets.length > 0 ? datasets : isDemoMode ? DEMO_DATASETS : []),
-    [datasets, isDemoMode],
-  );
+  const displayDatasets = datasets;
 
   // 当前聚焦展示的唯一知识库实体索引 & 棋子轮播状态
   const [activeEntityIdx, setActiveEntityIdx] = useState(0);
@@ -235,21 +197,13 @@ export default function Datasets() {
       if (toppleTimerRef.current !== null) {
         window.clearTimeout(toppleTimerRef.current);
       }
-      if (isDemoMode) {
-        // 演示模式下完整展示 1.75s 从中心推倒全部棋子的物理动画后自动复位
-        toppleTimerRef.current = window.setTimeout(() => {
-          setToppleActive(false);
-          toppleTimerRef.current = null;
-        }, 1750);
-      } else {
-        // 真实知识库：中心推倒物理动画高潮处平滑进入知识库详情页
-        toppleTimerRef.current = window.setTimeout(() => {
-          navigateToDataset(dataset.id)();
-          toppleTimerRef.current = null;
-        }, 1050);
-      }
+      // 中心推倒物理动画高潮处平滑进入知识库详情页
+      toppleTimerRef.current = window.setTimeout(() => {
+        navigateToDataset(dataset.id)();
+        toppleTimerRef.current = null;
+      }, 1050);
     },
-    [isDemoMode, navigateToDataset, toppleActive],
+    [navigateToDataset, toppleActive],
   );
 
   const totals = useMemo(() => {
@@ -408,7 +362,7 @@ export default function Datasets() {
               <StatusBoardCard
                 activeDataset={activeDataset}
                 total={total_datasets || displayDatasets.length}
-                connected={!isDemoMode}
+                connected
                 flattened={carouselActive || toppleActive}
                 staggerIndex={0}
               />
@@ -417,7 +371,7 @@ export default function Datasets() {
                 key={activeDataset.id}
                 dataset={activeDataset}
                 accent={activeDataset.id === accentDatasetId}
-                isDemo={isDemoMode}
+                isDemo={false}
                 chessModelUrl={CHESS_MODEL_URLS[focusedPieceIndex]}
                 entityIndex={safeEntityIdx}
                 entityTotal={displayDatasets.length}
