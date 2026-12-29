@@ -34,6 +34,10 @@ import { NICKNAME_PATTERN } from '../user-setting/profile/constants';
 import { BgSvg } from './bg';
 import FlipCard3D, { FlipFaceContext } from './card';
 import './index.less';
+import {
+  KnowledgeBootSplash,
+  shouldPlayLoginBootSplash,
+} from './knowledge-boot-splash';
 
 type LoginFormContentProps = {
   isLoginPage: boolean;
@@ -260,6 +264,12 @@ const Login = () => {
     keyPrefix: 'setting',
   });
   const [isLoginPage, setIsLoginPage] = useState(true);
+  const [showBootSplash, setShowBootSplash] = useState<boolean>(() =>
+    shouldPlayLoginBootSplash(),
+  );
+  const [loginRevealed, setLoginRevealed] = useState<boolean>(
+    () => !shouldPlayLoginBootSplash(),
+  );
 
   const loading =
     signLoading ||
@@ -359,61 +369,79 @@ const Login = () => {
 
   return (
     <>
-      <Spotlight opcity={0.4} coverage={60} color={'rgb(128, 255, 248)'} />
-      <Spotlight
-        opcity={0.3}
-        coverage={12}
-        X={'10%'}
-        Y={'-10%'}
-        color={'rgb(128, 255, 248)'}
-      />
-      <Spotlight
-        opcity={0.3}
-        coverage={12}
-        X={'90%'}
-        Y={'-10%'}
-        color={'rgb(128, 255, 248)'}
-      />
-      <div className=" h-[inherit] relative overflow-auto">
-        <BgSvg isPaused />
+      {showBootSplash && (
+        <KnowledgeBootSplash
+          onRevealLogin={() => setLoginRevealed(true)}
+          onComplete={() => setShowBootSplash(false)}
+        />
+      )}
+      <div
+        className="h-[inherit] w-full relative"
+        style={{
+          opacity: loginRevealed ? 1 : 0,
+          transform: loginRevealed
+            ? 'translateY(0px) scale(1)'
+            : 'translateY(16px) scale(0.985)',
+          transition:
+            'opacity 620ms cubic-bezier(0.22, 1, 0.36, 1), transform 700ms cubic-bezier(0.22, 1, 0.36, 1)',
+        }}
+      >
+        <Spotlight opcity={0.4} coverage={60} color={'rgb(128, 255, 248)'} />
+        <Spotlight
+          opcity={0.3}
+          coverage={12}
+          X={'10%'}
+          Y={'-10%'}
+          color={'rgb(128, 255, 248)'}
+        />
+        <Spotlight
+          opcity={0.3}
+          coverage={12}
+          X={'90%'}
+          Y={'-10%'}
+          color={'rgb(128, 255, 248)'}
+        />
+        <div className=" h-[inherit] relative overflow-auto">
+          <BgSvg isPaused />
 
-        <div className="z-20 absolute top-3 flex flex-col items-center mb-12 w-full text-text-primary">
-          <div className="flex items-center justify-between mb-4 w-full pl-10 pr-6 pt-10">
-            <div className="flex items-center">
-              <div className="w-12 h-12 p-2 rounded-lg flex items-center justify-center mr-3">
-                <img
-                  src={'/logo.svg?v=zhiliurag'}
-                  alt="logo"
-                  className="size-8 mr-[12] cursor-pointer dark:invert"
-                />
+          <div className="z-20 absolute top-3 flex flex-col items-center mb-12 w-full text-text-primary">
+            <div className="flex items-center justify-between mb-4 w-full pl-10 pr-6 pt-10">
+              <div className="flex items-center">
+                <div className="w-12 h-12 p-2 rounded-lg flex items-center justify-center mr-3">
+                  <img
+                    src={'/logo.svg?v=zhiliurag'}
+                    alt="logo"
+                    className="size-8 mr-[12] cursor-pointer dark:invert"
+                  />
+                </div>
+                <div className="text-xl font-bold self-center">{APP_NAME}</div>
               </div>
-              <div className="text-xl font-bold self-center">{APP_NAME}</div>
+              {/* Language can be switched before signing in, so that users who
+                  prefer Chinese are not forced through an English login page. */}
+              <LanguageSwitcher />
             </div>
-            {/* Language can be switched before signing in, so that users who
-                prefer Chinese are not forced through an English login page. */}
-            <LanguageSwitcher />
+            <h1 className="text-[36px] font-medium  text-center mb-2">
+              {t('title')}
+            </h1>
           </div>
-          <h1 className="text-[36px] font-medium  text-center mb-2">
-            {t('title')}
-          </h1>
-        </div>
-        <div className="relative z-10 flex flex-col items-center justify-center min-h-[1050px] px-4 sm:px-6 lg:px-8">
-          {/* Login Form */}
-          <FlipCard3D isLoginPage={isLoginPage}>
-            <LoginFormContent
-              isLoginPage={isLoginPage}
-              title={title}
-              form={form}
-              loading={loading}
-              onCheck={onCheck}
-              changeTitle={changeTitle}
-              registerEnabled={registerEnabled}
-              channels={channels || []}
-              handleLoginWithChannel={handleLoginWithChannel}
-              t={t}
-              disablePasswordLogin={!!config?.disablePasswordLogin}
-            />
-          </FlipCard3D>
+          <div className="relative z-10 flex flex-col items-center justify-center min-h-[1050px] px-4 sm:px-6 lg:px-8">
+            {/* Login Form */}
+            <FlipCard3D isLoginPage={isLoginPage}>
+              <LoginFormContent
+                isLoginPage={isLoginPage}
+                title={title}
+                form={form}
+                loading={loading}
+                onCheck={onCheck}
+                changeTitle={changeTitle}
+                registerEnabled={registerEnabled}
+                channels={channels || []}
+                handleLoginWithChannel={handleLoginWithChannel}
+                t={t}
+                disablePasswordLogin={!!config?.disablePasswordLogin}
+              />
+            </FlipCard3D>
+          </div>
         </div>
       </div>
     </>
