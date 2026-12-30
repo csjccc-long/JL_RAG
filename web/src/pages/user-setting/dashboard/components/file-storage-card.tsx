@@ -18,7 +18,7 @@ import { RollingNumber } from './rolling-number';
 
 const CH = 104; // 基线以上：各类文件占用高度
 const BH = 22; // 基线以下：其他类型文件占用高度
-const SEG_GAP = 2;
+const SEG_GAP = 3;
 const LIFT = 2;
 const TIP_W = 148;
 const SPRING = { type: 'spring' as const, stiffness: 380, damping: 34 };
@@ -375,7 +375,7 @@ export function FileStorageCard({
   const CW = Math.max(180, plotWidth);
   const g = Math.max(2, Math.min(gap, (CW - 4 * n) / (n - 1)));
   const bw = (CW - g * (n - 1)) / n;
-  const r = Math.min(4, bw / 2);
+  const r = Math.min(7, bw / 2);
 
   const totals = data.map((b) => sum(b.vals) + b.esc);
   const maxT = Math.max(1, ...data.map((b) => sum(b.vals)));
@@ -385,7 +385,7 @@ export function FileStorageCard({
   const layout = data.map((b) => {
     let y = 0;
     const segs = b.vals.map((v) => {
-      const h = v > 0 ? Math.max(4, v * scale) : 0;
+      const h = v > 0 ? Math.max(5, v * scale) : 0;
       const s = { bottom: y, h };
       if (h > 0) y += h + SEG_GAP;
       return s;
@@ -393,7 +393,7 @@ export function FileStorageCard({
     return {
       segs,
       top: Math.max(0, y - SEG_GAP),
-      esc: b.esc > 0 ? Math.max(4, (b.esc / maxE) * (BH - LIFT - 2)) : 0,
+      esc: b.esc > 0 ? Math.max(5, (b.esc / maxE) * (BH - LIFT - 2)) : 0,
     };
   });
 
@@ -607,7 +607,6 @@ export function FileStorageCard({
                   style={
                     {
                       ['--c' as string]: FILE_CATS[k].color,
-                      ['--stb-bg-pos' as string]: `${(i * 7 + k * 5) % 22}px ${(k * 9 + i * 3) % 22}px`,
                       bottom: BH + 1 + LIFT + (seen ? s.bottom : 0),
                       height: seen ? s.h : 0,
                     } as CSSProperties
@@ -618,7 +617,6 @@ export function FileStorageCard({
                 className="stb-esc"
                 style={
                   {
-                    ['--stb-bg-pos' as string]: `${(i * 11) % 22}px 6px`,
                     top: CH + 1 + LIFT,
                     height: seen ? layout[i].esc : 0,
                   } as CSSProperties

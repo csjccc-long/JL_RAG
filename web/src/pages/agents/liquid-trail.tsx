@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 
+import { AgentMossManager, type MossRevealBlob } from './agent-moss-renderer';
 import { liquidAudio } from './liquid-audio';
 import './liquid-trail.css';
 
@@ -165,17 +166,19 @@ void main() {
     d = smoothMin(d, shape, uSmooth);
   }
 
-  // 2. 卡内流动笔触与呼吸液池
-  for (int i = 0; i < MAX_BRUSH; i++) {
-    if (i >= uBrushCount) break;
-    vec4 b = uBrush[i];
-    if (b.z <= 0.4) continue;
-    float shape = length(p - b.xy) - b.z;
-    vec4 bp = uBrushPrev[i];
-    if (bp.w > 0.5) {
-      shape = min(shape, sdRoundCone(p, b.xy, bp.xy, b.z, max(bp.z, 0.7)));
+  // 2. 卡内流动笔触与呼吸液池（仅在 Pass 1 卡片内部裁切使用，避免在 Pass 2 溢出卡外形成突兀黑/白凸块！）
+  if (uMaskCards < 0.5) {
+    for (int i = 0; i < MAX_BRUSH; i++) {
+      if (i >= uBrushCount) break;
+      vec4 b = uBrush[i];
+      if (b.z <= 0.4) continue;
+      float shape = length(p - b.xy) - b.z;
+      vec4 bp = uBrushPrev[i];
+      if (bp.w > 0.5) {
+        shape = min(shape, sdRoundCone(p, b.xy, bp.xy, b.z, max(bp.z, 0.7)));
+      }
+      d = smoothMin(d, shape, uSmooth * 0.96);
     }
-    d = smoothMin(d, shape, uSmooth * 0.96);
   }
 
   // 3. 源/目标弯月面鼓包
@@ -465,63 +468,8 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
     const warpStates = new Map<HTMLElement, WarpState>();
     const dirtyCardsPrev = new Set<HTMLElement>();
 
-    // 预加载 6 张本地高清多彩风景摄影图（优胜美地霞光、金色群山、粉金海滩、星空极光、蓝天金花、多洛米蒂翡翠湖）
-    const SCENERY_URLS = [
-      '/agent-card-scenery/scenery-1.jpg',
-      '/agent-card-scenery/scenery-2.jpg',
-      '/agent-card-scenery/scenery-3.jpg',
-      '/agent-card-scenery/scenery-4.jpg',
-      '/agent-card-scenery/scenery-5.jpg',
-      '/agent-card-scenery/scenery-6.jpg',
-    ];
-    const sceneryImages: HTMLImageElement[] = SCENERY_URLS.map((src) => {
-      const img = new Image();
-      img.decoding = 'async';
-      img.src = src;
-      return img;
-    });
-
-    const hashCardSeed = (str: string) => {
-      let h = 2166136261;
-      for (let i = 0; i < str.length; i += 1) {
-        h ^= str.charCodeAt(i);
-        h = Math.imul(h, 16777619);
-      }
-      return h >>> 0;
-    };
-
-    const getCardSceneryImage = (el: HTMLElement): HTMLImageElement | null => {
-      const key =
-        el.getAttribute('data-agent-name') || el.getAttribute('data-warp-id') || 'agent';
-      const idx = hashCardSeed(key) % sceneryImages.length;
-      const img = sceneryImages[idx];
-      if (img && img.complete && img.naturalWidth > 0) {
-        return img;
-      }
-      // 若当前图尚未解码完成，临时兜底取任意一张已就绪的风景图
-      for (const fallback of sceneryImages) {
-        if (fallback.complete && fallback.naturalWidth > 0) return fallback;
-      }
-      return null;
-    };
-
-    /** 按 object-fit: cover 等比居中裁切绘制风景图，避免画面拉伸变形 */
-    const drawImageCover = (
-      ctx2d: CanvasRenderingContext2D,
-      img: HTMLImageElement,
-      dstW: number,
-      dstH: number,
-    ) => {
-      const iw = img.naturalWidth;
-      const ih = img.naturalHeight;
-      if (!iw || !ih) return;
-      const scale = Math.max(dstW / iw, dstH / ih);
-      const sw = dstW / scale;
-      const sh = dstH / scale;
-      const sx = (iw - sw) * 0.5;
-      const sy = (ih - sh) * 0.5;
-      ctx2d.drawImage(img, sx, sy, sw, sh, 0, 0, dstW, dstH);
-    };
+    // 3D 密集双色毛茸茸青苔渲染与延迟风场管理器（取代旧静态风景摄影图）
+    const mossManager = new AgentMossManager();
 
     const getCardCanvas = (el: HTMLElement) => {
       const cached = cardCtxCache.get(el);
@@ -727,6 +675,7 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
       lastInside = null;
       sink = null;
       clearAll();
+      mossManager.clearAllWind();
       liquidAudio.flow(0);
     };
 
@@ -1024,46 +973,85 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
         }
       }
 
-      // Pass 1：完整渲染（含卡内），同步裁切到各活跃卡片的 2D 画布（位于文字之下）
+      // Pass 1：仅在活跃卡片的 Hover / 划过局部区域单独生长 3D 双色交织毛绒青苔（无整卡满铺硬切圆洞！）
       if (overlapping.length > 0) {
-        gl.uniform1f(loc.maskCards, 0.0);
-        gl.clearColor(0, 0, 0, 0);
-        gl.clear(gl.COLOR_BUFFER_BIT);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-
         for (const { card, touched } of overlapping) {
           const bundle = getCardCanvas(card.el);
           if (!bundle) continue;
-          const cw = Math.max(1, Math.round((card.right - card.left) * ratio));
-          const ch = Math.max(1, Math.round((card.bottom - card.top) * ratio));
+          const logicalW = Math.max(1, card.right - card.left);
+          const logicalH = Math.max(1, card.bottom - card.top);
+          const cw = Math.max(1, Math.round(logicalW * ratio));
+          const ch = Math.max(1, Math.round(logicalH * ratio));
           if (bundle.canvas.width !== cw || bundle.canvas.height !== ch) {
             bundle.canvas.width = cw;
             bundle.canvas.height = ch;
           }
-          bundle.ctx.globalCompositeOperation = 'source-over';
-          bundle.ctx.clearRect(0, 0, cw, ch);
+
           if (touched) {
-            const sx = Math.max(0, card.left * ratio);
-            const sy = Math.max(0, card.top * ratio);
-            const dx = sx - card.left * ratio;
-            const dy = sy - card.top * ratio;
-            const copyW = Math.min(cw - dx, canvas.width - sx);
-            const copyH = Math.min(ch - dy, canvas.height - sy);
-            if (copyW > 0 && copyH > 0) {
-              // 1) 写入液态消除区域遮罩形状
-              bundle.ctx.drawImage(canvas, sx, sy, copyW, copyH, dx, dy, copyW, copyH);
-              // 2) 在被消除区域内精准显示高清真实风景摄影图（等比 cover 裁切）
-              const sceneryImg = getCardSceneryImage(card.el);
-              if (sceneryImg) {
-                bundle.ctx.globalCompositeOperation = 'source-in';
-                drawImageCover(bundle.ctx, sceneryImg, cw, ch);
-                bundle.ctx.globalCompositeOperation = 'source-over';
+            // 收集当前卡片内属于鼠标 hover 与划过轨迹的局部活跃团块
+            const localBlobs: MossRevealBlob[] = [];
+            if (hoveredCard && hoveredCard.el === card.el && hoverPuddleR > 1.2) {
+              localBlobs.push({
+                x: hoverPuddlePos.x - card.left,
+                y: hoverPuddlePos.y - card.top,
+                r: hoverPuddleR + 4,
+                weight: clamp(hoverPuddleR / 26, 0.25, 1),
+              });
+            }
+            for (let bi = 0; bi < brushes.length; bi += 1) {
+              const b = brushes[bi];
+              if (b.cardEl !== card.el || b.r <= 1.0) continue;
+              const lx = b.x - card.left;
+              const ly = b.y - card.top;
+              const w = clamp(b.r / Math.max(10, b.r0), 0.15, 1);
+              localBlobs.push({ x: lx, y: ly, r: b.r + 3, weight: w });
+              if (b.hasPrev) {
+                const px = b.prevX - card.left;
+                const py = b.prevY - card.top;
+                if (Math.hypot(lx - px, ly - py) > 10) {
+                  localBlobs.push({
+                    x: (lx + px) * 0.5,
+                    y: (ly + py) * 0.5,
+                    r: (b.r + b.prevR) * 0.5 + 2,
+                    weight: w * 0.92,
+                  });
+                }
               }
             }
-            if (!card.el.hasAttribute('data-ink-active')) {
-              card.el.setAttribute('data-ink-active', 'true');
+            for (let si = 0; si < splash.length; si += 1) {
+              const s = splash[si];
+              if (s.insideCard && s.r > 1.4 && insideBox(card, s.x, s.y)) {
+                localBlobs.push({
+                  x: s.x - card.left,
+                  y: s.y - card.top,
+                  r: s.r * 2.8 + 4,
+                  weight: clamp(s.r / Math.max(1, s.r0), 0.25, 1),
+                });
+              }
+            }
+
+            if (localBlobs.length > 0) {
+              mossManager.renderLocalMoss(
+                bundle.ctx,
+                card.el,
+                localBlobs,
+                logicalW,
+                logicalH,
+                cw,
+                ch,
+                clock,
+              );
+              if (!card.el.hasAttribute('data-ink-active')) {
+                card.el.setAttribute('data-ink-active', 'true');
+              }
+            } else {
+              bundle.ctx.setTransform(1, 0, 0, 1, 0, 0);
+              bundle.ctx.clearRect(0, 0, cw, ch);
+              card.el.removeAttribute('data-ink-active');
             }
           } else {
+            bundle.ctx.setTransform(1, 0, 0, 1, 0, 0);
+            bundle.ctx.clearRect(0, 0, cw, ch);
             card.el.removeAttribute('data-ink-active');
           }
         }
@@ -1141,18 +1129,28 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
       pushBrushBlob(
         { x: at.x + ux * 16, y: at.y + uy * 16 },
         el,
-        48,
-        1.1,
-        ux * 58,
-        uy * 58 + 14,
+        32,
+        1.15,
+        ux * 54,
+        uy * 54 + 12,
       );
       pushBrushBlob(
-        { x: at.x + ux * 38, y: at.y + uy * 38 },
+        { x: at.x + ux * 36, y: at.y + uy * 36 },
         el,
-        34,
-        0.98,
-        ux * 92,
-        uy * 92 + 18,
+        24,
+        1.0,
+        ux * 84,
+        uy * 84 + 14,
+      );
+      // 跨卡落液入卡时也向青苔绒毯吹出一阵入卡方向的微风
+      mossManager.blow(
+        el,
+        box.right - box.left,
+        box.bottom - box.top,
+        at.x - box.left,
+        at.y - box.top,
+        ux * 680,
+        uy * 680,
       );
       spawnSplash(at, ux, uy, 8, {
         speedMin: 110,
@@ -1196,10 +1194,14 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
       }
       brushes = brushes.filter((b) => b.r > 0.4);
 
-      const puddleTarget = hoveredCard ? 26 + Math.sin(clock * 3.6) * 5.0 : 0;
-      hoverPuddleR += (puddleTarget - hoverPuddleR) * (1 - Math.exp(-dt * 10));
-      hoverPuddlePos.x += (pointer.x - hoverPuddlePos.x) * (1 - Math.exp(-dt * 16));
-      hoverPuddlePos.y += (pointer.y - hoverPuddlePos.y) * (1 - Math.exp(-dt * 16));
+      // 局部精巧 Hover 青苔视窗：仅在指针周围局部单独呈现（而非铺满整张卡片容器）
+      const puddleTarget = hoveredCard ? 26 + Math.sin(clock * 3.2) * 3.5 : 0;
+      hoverPuddleR += (puddleTarget - hoverPuddleR) * (1 - Math.exp(-dt * 11));
+      hoverPuddlePos.x += (pointer.x - hoverPuddlePos.x) * (1 - Math.exp(-dt * 17));
+      hoverPuddlePos.y += (pointer.y - hoverPuddlePos.y) * (1 - Math.exp(-dt * 17));
+
+      // 推进各活跃智能体卡片的 3D 青苔风场平流与延迟缓慢消散
+      const anyMossWind = mossManager.stepAll(dt);
 
       // 2. 更新跨卡 9 节弹簧液丝（含沿丝行波振颤 + 重力下垂）
       let headNode: Node | null = null;
@@ -1375,23 +1377,16 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
         if (sourceAge > 0.85) sourceR = 0;
       }
 
-      // 6. 驱动各卡片 SVG 液态扭曲滤镜：文字与消除区多彩背景图同步扭曲变形
-      if (hoveredCard) {
-        triggerWarp(hoveredCard.el, 0.28, flowX, flowY);
-      }
+      // 6. 驱动各卡片 SVG 液态扭曲滤镜：仅在快速划动或跨卡冲击时轻盈涟漪，停稳后迅速还原 100% 锐利可读文字
       let anyWarp = false;
       warpStates.forEach((st, el) => {
-        const isHoverTarget = hoveredCard !== null && hoveredCard.el === el;
-        st.energy *= Math.exp(-dt * 4.6);
-        if (isHoverTarget && st.energy < 0.24) {
-          st.energy = 0.24;
-        }
+        st.energy *= Math.exp(-dt * 7.2);
         st.phase += dt * (9.5 + st.energy * 12);
         const dom = getWarpDom(el);
-        if (st.energy > 0.02) {
+        if (st.energy > 0.03) {
           anyWarp = true;
-          const scale = st.energy * 22;
-          // 沿流动方向拉长噪波频率，形成横向液态拉扯裂纹
+          const scale = st.energy * 11.5;
+          // 沿流动方向拉长噪波频率，形成柔和液态波动
           const absY = Math.abs(st.dirY);
           const bx = 0.016 + absY * 0.055 + Math.sin(st.phase) * 0.004;
           const by = 0.088 - absY * 0.045 + Math.cos(st.phase * 1.3) * 0.009;
@@ -1401,8 +1396,8 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
           if (dom.disp) {
             dom.disp.setAttribute('scale', scale.toFixed(1));
           }
-          const skew = clamp(st.dirX * st.energy * 7.5, -10, 10);
-          const shiftY = Math.sin(st.phase * 0.8) * st.energy * 2.2;
+          const skew = clamp(st.dirX * st.energy * 4.5, -6, 6);
+          const shiftY = Math.sin(st.phase * 0.8) * st.energy * 1.4;
           const tf = `skewX(${skew.toFixed(2)}deg) translateY(${shiftY.toFixed(1)}px)`;
           if (dom.warpEl) {
             if (!st.active && dom.filterId) {
@@ -1410,11 +1405,10 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
             }
             dom.warpEl.style.transform = tf;
           }
+          // 保持 3D 密集毛茸茸青苔画布 100% 锐利微距质感，不叠加粗糙 SVG 噪波位移滤镜
           if (dom.inkCanvas) {
-            if (!st.active && dom.filterId) {
-              dom.inkCanvas.style.filter = `url(#${dom.filterId})`;
-            }
-            dom.inkCanvas.style.transform = tf;
+            if (dom.inkCanvas.style.filter) dom.inkCanvas.style.filter = '';
+            if (dom.inkCanvas.style.transform) dom.inkCanvas.style.transform = '';
           }
           if (!st.active && dom.filterId) {
             st.active = true;
@@ -1461,7 +1455,8 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
         (!sourceAt || sourceR < 0.5) &&
         !kissActive &&
         splash.length === 0 &&
-        !anyWarp;
+        !anyWarp &&
+        !anyMossWind;
 
       if (idle) {
         stop();
@@ -1584,29 +1579,47 @@ export function LiquidTrail({ className = '' }: { className?: string }) {
           const isNewEnter = !hoveredCard || hoveredCard.el !== overCard.el;
           const speedBoost = clamp(pointerSpeed / 1100, 0, 1);
 
+          // 鼠标滑过卡片时实时向 3D 青苔绒毯注入「指向鼠标移动方向」的风力（附带延迟逐渐消散）
+          const cardW = overCard.right - overCard.left;
+          const cardH = overCard.bottom - overCard.top;
+          const cardLocalX = local.x - overCard.left;
+          const cardLocalY = local.y - overCard.top;
+          if (Math.hypot(vx, vy) > 12) {
+            mossManager.blow(
+              overCard.el,
+              cardW,
+              cardH,
+              cardLocalX,
+              cardLocalY,
+              vx,
+              vy,
+            );
+          }
+
           if (isNewEnter) {
             strokeSeq += 1;
             activeStrokeId = strokeSeq;
             lastBrushPos = null;
             lastBrushCard = null;
             hoverPuddlePos = { x: local.x, y: local.y };
-            pushBrushBlob(local, overCard.el, 32, 1.0, vx * 0.045, vy * 0.045);
-            triggerWarp(overCard.el, 0.42 + speedBoost * 0.55, vx, vy);
+            pushBrushBlob(local, overCard.el, 24, 1.18, vx * 0.04, vy * 0.04);
+            triggerWarp(overCard.el, 0.32 + speedBoost * 0.4, vx, vy);
           } else {
             const distFromLast = lastBrushPos
               ? Math.hypot(local.x - lastBrushPos.x, local.y - lastBrushPos.y)
               : 999;
             if (distFromLast >= 13) {
-              const r0 = 24 + speedBoost * 24 + (rand() - 0.5) * 6;
+              // 精致局部划痕宽度（19~32px）：只在鼠标划过的局部区域单独呈现立体青苔，留白清晰通透！
+              const r0 = 19 + speedBoost * 13 + (rand() - 0.5) * 4;
               pushBrushBlob(
                 local,
                 overCard.el,
                 r0,
-                0.9 + speedBoost * 0.35,
-                vx * 0.055,
-                vy * 0.055,
+                1.12 + speedBoost * 0.36,
+                vx * 0.048,
+                vy * 0.048,
               );
-              triggerWarp(overCard.el, 0.24 + speedBoost * 0.88, vx, vy);
+              triggerWarp(overCard.el, 0.2 + speedBoost * 0.62, vx, vy);
 
               // 卡内快划甩出纯色飞溅墨滴
               if (pointerSpeed > 520 && now - swipeSplashCooldown > 48) {

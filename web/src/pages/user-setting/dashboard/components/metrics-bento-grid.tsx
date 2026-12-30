@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
   ArrowUpRight,
   Bot,
@@ -24,6 +24,7 @@ import searchService from '@/services/search-service';
 
 import type { DashboardTotals } from '../utils';
 import { formatCompactNumber, formatExactNumber } from '../utils';
+import { MemoryDiamondKingStage } from './memory-diamond-king-stage';
 import { RollingNumber } from './rolling-number';
 
 type MetricKey = 'chat' | 'search' | 'agent' | 'memory';
@@ -128,7 +129,7 @@ export function MetricsBentoGrid({
   const navigate = useNavigate();
   const isZh = i18n.language?.toLowerCase().startsWith('zh');
   const [expandedKey, setExpandedKey] = useState<MetricKey | null>(null);
-  const [chatHovered, setChatHovered] = useState(false);
+  const [hoveredKey, setHoveredKey] = useState<MetricKey | null>(null);
 
   // 拉取聊天、搜索应用、智能体、记忆真实数据
   const { data: chatData } = useFetchChatList();
@@ -366,8 +367,8 @@ export function MetricsBentoGrid({
         value: formatCompactNumber(memoryLibCount),
         title: formatExactNumber(memoryLibCount),
         sub: isZh
-          ? `已占容量 ${formatBytes(memoryTotalSize)}`
-          : `Storage ${formatBytes(memoryTotalSize)}`,
+          ? `容量 ${formatBytes(memoryTotalSize)}`
+          : `Size ${formatBytes(memoryTotalSize)}`,
         icon: Brain,
         isSolid: false,
         route: Routes.Memories,
@@ -400,72 +401,94 @@ export function MetricsBentoGrid({
     totals.documents,
   ]);
 
-  const visibleItems = expandedKey
-    ? items.filter((item) => item.key === expandedKey)
-    : items;
+  const activeHoverKey = expandedKey ? null : hoveredKey;
 
   return (
-    <div className="col-span-12 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-6 xl:col-span-5">
-      <AnimatePresence mode="popLayout">
-        {visibleItems.map((item, idx) => {
-          const Icon = item.icon;
-          const isExpanded = expandedKey === item.key;
-          const isChatCard = item.key === 'chat';
-          const isChatCompactHover = isChatCard && !isExpanded && chatHovered;
-          const solid = item.isSolid;
-          const isFirstMount = !hasEnteredRef.current;
+    <div
+      className="metrics-bento-grid col-span-12 grid grid-cols-1 gap-4 sm:min-h-[472px] lg:col-span-6 xl:col-span-5"
+      data-hovered={activeHoverKey ?? ''}
+      data-expanded-key={expandedKey ?? ''}
+      onPointerLeave={() => setHoveredKey(null)}
+    >
+      {items.map((item, idx) => {
+        const Icon = item.icon;
+        const isExpanded = expandedKey === item.key;
+        const isCollapsedByExpand =
+          expandedKey !== null && expandedKey !== item.key;
+        const isCardHovered = activeHoverKey === item.key;
+        const isCardSqueezed =
+          activeHoverKey !== null && activeHoverKey !== item.key;
+        const isChatCard = item.key === 'chat';
+        const isMemoryCard = item.key === 'memory';
+        const isChatCompactHover = isChatCard && !isExpanded && isCardHovered;
+        const isMemoryCompact = isMemoryCard && !isExpanded;
+        const isMemoryCompactHover = isMemoryCompact && isCardHovered;
+        const solid = item.isSolid;
+        const lightOnAccent = solid || isMemoryCompact;
+        const isFirstMount = !hasEnteredRef.current;
 
-          return (
-            <motion.article
-              key={item.key}
-              layout
-              onPointerEnter={
-                isChatCard ? () => setChatHovered(true) : undefined
+        return (
+          <motion.article
+            key={item.key}
+            data-testid={`metric-bento-${item.key}`}
+            data-hovered={isCardHovered ? 'true' : 'false'}
+            data-squeezed={isCardSqueezed ? 'true' : 'false'}
+            data-expanded={isExpanded ? 'true' : 'false'}
+            data-collapsed={isCollapsedByExpand ? 'true' : 'false'}
+            aria-hidden={isCollapsedByExpand || undefined}
+            onPointerEnter={() => {
+              if (!expandedKey) {
+                setHoveredKey(item.key);
               }
-              onPointerLeave={
-                isChatCard ? () => setChatHovered(false) : undefined
-              }
-              initial={
-                isFirstMount
-                  ? {
-                      opacity: 0,
-                      y: 48,
-                      x: idx % 2 === 0 ? -20 : 20,
-                      scale: 0.9,
-                      rotate: idx % 2 === 0 ? -1.6 : 1.6,
-                    }
-                  : { opacity: 0, scale: 0.95 }
-              }
-              animate={{ opacity: 1, y: 0, x: 0, scale: 1, rotate: 0 }}
-              exit={{ opacity: 0, scale: 0.93 }}
-              transition={
-                isFirstMount
-                  ? {
-                      type: 'spring',
-                      stiffness: 220,
-                      damping: 22,
-                      mass: 0.9,
-                      delay: 0.14 + idx * 0.11,
-                    }
-                  : {
-                      layout: { type: 'spring', stiffness: 340, damping: 32 },
-                      opacity: { duration: 0.2 },
-                    }
-              }
-              className={`relative flex flex-col justify-between overflow-hidden rounded-[22px] p-3.5 xl:p-4 ${
-                isExpanded
-                  ? 'col-span-1 sm:col-span-2 min-h-[296px]'
-                  : isChatCard
-                    ? 'min-h-[228px]'
-                    : ''
-              } ${
-                solid
-                  ? isChatCompactHover
-                    ? 'dash-glass-card'
-                    : 'border border-[rgb(var(--accent-primary))] bg-[rgb(var(--accent-primary))] text-white shadow-[0_14px_32px_-16px_rgb(var(--accent-primary)/0.55)]'
+            }}
+            initial={
+              isFirstMount
+                ? {
+                    opacity: 0,
+                    y: 48,
+                    x: idx % 2 === 0 ? -20 : 20,
+                    scale: 0.9,
+                    rotate: idx % 2 === 0 ? -1.6 : 1.6,
+                  }
+                : false
+            }
+            animate={{ opacity: 1, y: 0, x: 0, scale: 1, rotate: 0 }}
+            transition={
+              isFirstMount
+                ? {
+                    type: 'spring',
+                    stiffness: 220,
+                    damping: 22,
+                    mass: 0.9,
+                    delay: 0.14 + idx * 0.11,
+                  }
+                : { duration: 0.2 }
+            }
+            className={`metrics-bento-card relative flex min-h-[212px] min-w-0 flex-col justify-between overflow-hidden rounded-[22px] p-3.5 sm:min-h-0 xl:p-4 ${
+              isExpanded ? 'metrics-bento-card--expanded z-10' : ''
+            } ${
+              isCollapsedByExpand
+                ? 'metrics-bento-card--collapsed-by-expand hidden sm:flex'
+                : ''
+            } ${isCardHovered ? 'metrics-bento-card--expanded-hover' : ''} ${
+              isCardSqueezed ? 'metrics-bento-card--squeezed' : ''
+            } ${
+              isMemoryCompactHover ? 'mdk-card-fg-active' : ''
+            } ${
+              solid
+                ? isChatCompactHover
+                  ? 'dash-glass-card'
+                  : 'border border-[rgb(var(--accent-primary))] bg-[rgb(var(--accent-primary))] text-white shadow-[0_14px_32px_-16px_rgb(var(--accent-primary)/0.55)]'
+                : isMemoryCompact
+                  ? 'border border-[rgb(var(--accent-primary))] bg-white text-white shadow-[0_14px_32px_-16px_rgb(var(--accent-primary)/0.5)]'
                   : 'dash-glass-card'
-              }`}
-            >
+            }`}
+          >
+              {/* 右下记忆卡片专属动态舞台：常态主体色方块花型，Hover 旋放挥剑过渡带出方块老 K 映花 + 双剑举剑回收 */}
+              {isMemoryCard && !isExpanded && (
+                <MemoryDiamondKingStage active={isMemoryCompactHover} />
+              )}
+
               {/* 聊天卡片专属动态背景层：正常满铺纯色，hover 丝滑收缩到上半部分并切换为参考图2圆泡风格 */}
               {isChatCard && !isExpanded && (
                 <motion.div
@@ -513,18 +536,22 @@ export function MetricsBentoGrid({
                   }`}
                 >
                   <span
-                    className={
-                      solid
-                        ? 'inline-flex size-7 shrink-0 items-center justify-center rounded-[9px] bg-white/15 text-white'
+                    className={`transition-colors duration-300 ${
+                      lightOnAccent
+                        ? `inline-flex size-7 shrink-0 items-center justify-center rounded-[9px] bg-white/15 text-white ${
+                            isMemoryCompact ? 'mdk-fg-pill' : ''
+                          }`
                         : 'dash-icon-pill !size-7 shrink-0 !rounded-[9px]'
-                    }
+                    }`}
                   >
                     <Icon className="size-3.5" />
                   </span>
                   <div className="flex min-w-0 flex-col">
                     <span
-                      className={`whitespace-nowrap text-[13px] font-semibold ${
-                        solid ? 'text-white' : 'text-text-primary'
+                      className={`truncate whitespace-nowrap text-[13px] font-semibold transition-colors duration-300 ${
+                        lightOnAccent
+                          ? `text-white ${isMemoryCompact ? 'mdk-fg-text' : ''}`
+                          : 'text-text-primary'
                       }`}
                     >
                       {item.label}
@@ -541,7 +568,7 @@ export function MetricsBentoGrid({
                   </div>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="metrics-bento-actions flex shrink-0 items-center gap-1.5">
                   {isExpanded && (
                     <button
                       type="button"
@@ -559,12 +586,15 @@ export function MetricsBentoGrid({
 
                   <button
                     type="button"
-                    onClick={() =>
-                      setExpandedKey(isExpanded ? null : item.key)
-                    }
+                    onClick={() => {
+                      setExpandedKey(isExpanded ? null : item.key);
+                      setHoveredKey(null);
+                    }}
                     className={`inline-flex size-7 shrink-0 items-center justify-center rounded-full transition-colors ${
-                      solid
-                        ? 'bg-white/15 text-white hover:bg-white/25'
+                      lightOnAccent
+                        ? `bg-white/15 text-white hover:bg-white/25 ${
+                            isMemoryCompact ? 'mdk-fg-pill' : ''
+                          }`
                         : 'border border-border-button bg-bg-base text-text-secondary hover:border-[rgb(var(--accent-primary))] hover:text-text-primary'
                     }`}
                     aria-label={
@@ -643,17 +673,35 @@ export function MetricsBentoGrid({
                     </span>
                   </motion.div>
                 ) : (
-                  <div className="relative z-10 mt-10 flex flex-col gap-1">
+                  <div className="relative z-10 mt-auto flex flex-col gap-1 pt-4">
                     <span
                       title={item.title}
-                      className="truncate text-3xl font-semibold tracking-tight tabular-nums text-text-primary"
+                      className={`metrics-bento-value truncate text-3xl font-semibold tracking-tight tabular-nums transition-all duration-300 ${
+                        isMemoryCompact
+                          ? `mdk-fg-text text-white ${
+                              isMemoryCompactHover
+                                ? 'drop-shadow-[0_2px_10px_rgba(4,18,22,0.45)]'
+                                : ''
+                            }`
+                          : 'text-text-primary'
+                      }`}
                     >
                       <RollingNumber
                         value={item.value}
                         delay={0.22 + idx * 0.11}
                       />
                     </span>
-                    <span className="truncate text-xs font-medium text-[rgb(var(--accent-primary))]">
+                    <span
+                      className={`truncate font-medium transition-colors duration-300 ${
+                        isMemoryCompact
+                          ? `mdk-fg-sub text-[11px] tracking-tight ${
+                              isMemoryCompactHover
+                                ? 'text-[#FFEBA8] drop-shadow-[0_1px_6px_rgba(4,18,22,0.45)]'
+                                : 'text-white/90'
+                            }`
+                          : 'text-xs text-[rgb(var(--accent-primary))]'
+                      }`}
+                    >
                       {item.sub}
                     </span>
                   </div>
@@ -821,7 +869,6 @@ export function MetricsBentoGrid({
             </motion.article>
           );
         })}
-      </AnimatePresence>
     </div>
   );
 }

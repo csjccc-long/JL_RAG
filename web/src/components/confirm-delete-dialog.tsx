@@ -134,27 +134,31 @@ export function ConfirmDeleteDialog({
 
 export const ConfirmDeleteDialogNode = ({
   avatar,
+  avatarNode,
   name,
   warnText,
   children,
 }: {
   avatar?: { avatar?: string; name?: string; isPerson?: boolean };
+  avatarNode?: React.ReactNode;
   name?: string;
   warnText?: string;
   children?: React.ReactNode;
 }) => {
   return (
     <div className="flex flex-col gap-2.5">
-      {(avatar || name) && (
+      {(avatar || avatarNode || name) && (
         <div className="flex items-center border-0.5 text-text-secondary border-border-button rounded-lg px-3 py-4">
-          {avatar && (
+          {avatarNode ? (
+            avatarNode
+          ) : avatar ? (
             <RAGFlowAvatar
               className="w-8 h-8"
               avatar={avatar.avatar}
               isPerson={avatar.isPerson}
               name={avatar.name}
             />
-          )}
+          ) : null}
           {name && <div className="ml-3">{name}</div>}
         </div>
       )}

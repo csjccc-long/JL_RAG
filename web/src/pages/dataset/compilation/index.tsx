@@ -3,12 +3,12 @@ import {
   SelectWithSearch,
   type SelectWithSearchFlagOptionType,
 } from '@/components/originui/select-with-search';
-import { RAGFlowAvatar } from '@/components/ragflow-avatar';
 import { useNavigatePage } from '@/hooks/logic-hooks/navigate-hooks';
 import { useFetchKnowledgeBaseConfiguration } from '@/hooks/use-knowledge-request';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
+import { DatasetChessAvatar } from '../components/dataset-chess-avatar';
 
 import { StructureKinds, ViewMode, ViewModeLabelKeyMap } from './constants';
 import { DatasetStructureView } from './dataset-structure-view';
@@ -45,10 +45,10 @@ export default function Compilation() {
 
         <section className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <RAGFlowAvatar
-              avatar={knowledgeBase?.avatar}
+            <DatasetChessAvatar
+              seed={knowledgeBase?.id || id || knowledgeBase?.name}
               name={knowledgeBase?.name}
-              className="size-10 rounded-lg"
+              className="size-11"
             />
             <h2 className="text-xl font-medium text-text-primary">
               {knowledgeBase?.name}

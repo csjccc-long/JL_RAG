@@ -1,7 +1,7 @@
-import { RAGFlowAvatar } from '@/components/ragflow-avatar';
 import { Card, CardContent } from '@/components/ui/card';
 import { IFlow } from '@/interfaces/database/agent';
 import { cn } from '@/lib/utils';
+import { ChatMascotAvatar } from '@/pages/next-chats/chat/components/chat-mascot-avatar';
 
 interface CanvasCardProps {
   canvas: IFlow;
@@ -19,10 +19,12 @@ export function CanvasCard({ canvas, selected, onClick }: CanvasCardProps) {
       )}
     >
       <CardContent className="p-3 flex gap-2 items-start">
-        <RAGFlowAvatar
-          className="w-[32px] h-[32px] flex-shrink-0"
-          avatar={canvas.avatar}
-          name={canvas.title}
+        <ChatMascotAvatar
+          variant="fluffy"
+          seed={canvas.id || canvas.title}
+          size={36}
+          animateEyes={false}
+          className="flex-shrink-0"
         />
         <div className="flex-1 min-w-0">
           <div className="text-base font-bold truncate">{canvas.title}</div>

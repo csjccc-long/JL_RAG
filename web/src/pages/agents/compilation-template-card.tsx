@@ -1,10 +1,10 @@
 import { MoreButton } from '@/components/more-button';
-import { RAGFlowAvatar } from '@/components/ragflow-avatar';
 import { TruncatedText } from '@/components/truncated-text';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { ICompilationTemplateGroup } from '@/interfaces/database/compilation-template';
+import { ChatMascotAvatar } from '@/pages/next-chats/chat/components/chat-mascot-avatar';
 import { formatDate } from '@/utils/date';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -36,10 +36,12 @@ export function CompilationTemplateCard({
   return (
     <Card className="group cursor-pointer h-full" onClick={onClick}>
       <CardContent className="py-4 px-2.5 flex gap-3">
-        <RAGFlowAvatar
-          avatar={data.avatar}
-          name={data.name}
-          className="w-8 h-8 shrink-0"
+        <ChatMascotAvatar
+          variant="fluffy"
+          seed={data.id || data.name}
+          size={36}
+          animateEyes={false}
+          className="shrink-0"
         />
 
         <div className="flex-1 min-w-0 flex flex-col gap-1">

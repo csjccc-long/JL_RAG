@@ -1612,7 +1612,7 @@ This auto-tagging feature enhances retrieval by adding another layer of domain-s
           },
           mode: {
             line: 'Curve',
-            terrain: '3D',
+            terrain: 'Growth',
           },
           note: {
             scenery: 'The mass is scenery; the crest is the reading',

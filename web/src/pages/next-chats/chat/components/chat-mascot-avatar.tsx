@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils';
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useId, useRef } from 'react';
 import './chat-mascot-avatar.css';
 
 /* -------------------------------------------------------------------------- */
@@ -51,8 +51,11 @@ export const MASCOT_CHARACTERS: readonly MascotCharacter[] = [
 
 const CHARACTERS = MASCOT_CHARACTERS;
 const ATLAS_URL = '/chat-mascots-atlas.webp?v=6';
+const FLUFFY_ATLAS_URL = '/agent-fluffy-mascots-atlas.webp?v=1';
 const ATLAS_COLS = 5;
 const ATLAS_ROWS = 4;
+
+export type MascotVariant = 'particles' | 'fluffy';
 
 interface FaceSpec {
   /** 精灵图集网格坐标 (col: 0..3, row: 0..3) */
@@ -128,15 +131,20 @@ export function getMascotPaletteHex(kind: MascotCharacter): readonly string[] {
   return [a, b, c, '#FFFFFF'];
 }
 
+// 从头像左下角斜向右上方扇形喷发，避开侧栏左侧与顶部 overflow-auto 边界裁剪，让礼花完整喜庆绽放
 const CONFETTI_PIECES = [
-  { dx: -16, dy: -28, rot: -140, color: '#FFD166', w: 5, h: 3, r: 1, delay: 0 },
-  { dx: -24, dy: -16, rot: 110, color: '#FF5E7E', w: 4, h: 4, r: 99, delay: 0.02 },
-  { dx: -9, dy: -34, rot: 210, color: '#38BDF8', w: 5, h: 2.6, r: 1, delay: 0.03 },
-  { dx: -28, dy: -4, rot: -95, color: '#34D399', w: 4.5, h: 3, r: 1, delay: 0.04 },
-  { dx: -4, dy: -26, rot: 165, color: '#A78BFA', w: 3.6, h: 3.6, r: 99, delay: 0.01 },
-  { dx: -18, dy: -38, rot: -220, color: '#FB923C', w: 5.5, h: 2.8, r: 1, delay: 0.05 },
-  { dx: -30, dy: -24, rot: 145, color: '#F472B6', w: 4, h: 4, r: 1, delay: 0.06 },
-  { dx: -12, dy: -14, rot: -170, color: '#FDE047', w: 3.5, h: 3.5, r: 99, delay: 0.02 },
+  { dx: 12, dy: -26, rot: 140, color: '#FFD166', w: 6, h: 3.4, r: 1, delay: 0 },
+  { dx: 26, dy: -22, rot: -115, color: '#FF5E7E', w: 4.8, h: 4.8, r: 99, delay: 0.02 },
+  { dx: 38, dy: -16, rot: 210, color: '#38BDF8', w: 6.2, h: 3.2, r: 1, delay: 0.03 },
+  { dx: 44, dy: -4, rot: -95, color: '#34D399', w: 5.5, h: 3.4, r: 1, delay: 0.04 },
+  { dx: 18, dy: -14, rot: 165, color: '#A78BFA', w: 4.4, h: 4.4, r: 99, delay: 0.01 },
+  { dx: 32, dy: -28, rot: -220, color: '#FB923C', w: 6.5, h: 3.2, r: 1, delay: 0.05 },
+  { dx: 48, dy: -12, rot: 145, color: '#F472B6', w: 4.6, h: 4.6, r: 99, delay: 0.06 },
+  { dx: 24, dy: -4, rot: -170, color: '#FDE047', w: 4.4, h: 4.4, r: 99, delay: 0.02 },
+  { dx: 36, dy: 6, rot: 125, color: '#2DD4BF', w: 5.4, h: 3.0, r: 1, delay: 0.05 },
+  { dx: 8, dy: -18, rot: -150, color: '#F87171', w: 5.0, h: 3.0, r: 1, delay: 0.03 },
+  { dx: 52, dy: -22, rot: 195, color: '#60A5FA', w: 5.2, h: 3.0, r: 1, delay: 0.07 },
+  { dx: 20, dy: 8, rot: -130, color: '#C084FC', w: 4.2, h: 4.2, r: 99, delay: 0.04 },
 ];
 
 const clamp = (v: number, lo: number, hi: number) =>
@@ -158,11 +166,19 @@ function hashSeed(seed: string): number {
   return hash >>> 0;
 }
 
+/** 根据稳定种子获取确定性映射的 18 款形象标识，供卡片同源色氛围渲染使用 */
+export function getMascotCharacterForSeed(seed?: string): MascotCharacter {
+  const h = hashSeed(seed || 'ops');
+  return CHARACTERS[h % CHARACTERS.length];
+}
+
 export interface ChatMascotAvatarProps {
-  /** 稳定种子（conversationId 或 dialogId），确定性映射到 16 款形象之一 */
+  /** 稳定种子（conversationId 或 dialogId），确定性映射到 18 款形象之一 */
   seed?: string;
   /** 可选显式指定角色 */
   character?: MascotCharacter;
+  /** 视觉质感：particles（聊天粒子矩阵） | fluffy（智能体 3D 毛绒立体渲染） */
+  variant?: MascotVariant;
   /** CSS 像素尺寸 */
   size?: number;
   /** 可选自定义图片 URL */
@@ -181,6 +197,7 @@ export interface ChatMascotAvatarProps {
 export const ChatMascotAvatar = memo(function ChatMascotAvatar({
   seed = 'ops',
   character,
+  variant = 'particles',
   size = 36,
   customAvatar,
   thinking = false,
@@ -192,6 +209,9 @@ export const ChatMascotAvatar = memo(function ChatMascotAvatar({
   const h = hashSeed(seed || 'ops');
   const kind = character ?? CHARACTERS[h % CHARACTERS.length];
   const spec = FACE_SPECS[kind];
+  const isFluffy = variant === 'fluffy';
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const eyeGradId = `fluffy-eye-grad-${uid}`;
 
   const boxRef = useRef<HTMLSpanElement>(null);
   const eyeRefs = useRef<(SVGGElement | null)[]>([]);
@@ -378,13 +398,16 @@ export const ChatMascotAvatar = memo(function ChatMascotAvatar({
 
   const bgPosX = `${((spec.col / (ATLAS_COLS - 1)) * 100).toFixed(4)}%`;
   const bgPosY = `${((spec.row / (ATLAS_ROWS - 1)) * 100).toFixed(4)}%`;
+  const atlasSrc = isFluffy ? FLUFFY_ATLAS_URL : ATLAS_URL;
 
   return (
     <span
       ref={boxRef}
       data-mascot={kind}
+      data-mascot-variant={variant}
       className={cn(
         'chat-mascot',
+        isFluffy && 'chat-mascot--fluffy',
         thinking && 'chat-mascot--thinking',
         celebrate && 'chat-mascot--celebrate',
         className,
@@ -395,7 +418,7 @@ export const ChatMascotAvatar = memo(function ChatMascotAvatar({
         aria-hidden="true"
         className="chat-mascot__sprite pointer-events-none select-none"
         style={{
-          backgroundImage: `url(${ATLAS_URL})`,
+          backgroundImage: `url(${atlasSrc})`,
           backgroundPosition: `${bgPosX} ${bgPosY}`,
         }}
       />
@@ -406,7 +429,21 @@ export const ChatMascotAvatar = memo(function ChatMascotAvatar({
         fill="none"
         aria-hidden="true"
       >
-        <g className="chat-mascot__face">
+        {isFluffy && (
+          <defs>
+            <linearGradient id={eyeGradId} x1="20%" y1="10%" x2="82%" y2="95%">
+              <stop offset="0%" stopColor="#FFFFFF" />
+              <stop offset="68%" stopColor="#F5F8FD" />
+              <stop offset="100%" stopColor="#DFE8F6" />
+            </linearGradient>
+          </defs>
+        )}
+        <g
+          className={cn(
+            'chat-mascot__face',
+            isFluffy && 'chat-mascot__face--fluffy',
+          )}
+        >
           <g
             ref={(el) => {
               eyeRefs.current[0] = el;
@@ -420,8 +457,18 @@ export const ChatMascotAvatar = memo(function ChatMascotAvatar({
               height={spec.eyeH}
               rx={eyeRx}
               ry={eyeRx}
-              fill="#FFFFFF"
+              fill={isFluffy ? `url(#${eyeGradId})` : '#FFFFFF'}
             />
+            {isFluffy && (
+              <ellipse
+                cx={-spec.eyeW * 0.14}
+                cy={-spec.eyeH * 0.24}
+                rx={spec.eyeW * 0.22}
+                ry={spec.eyeH * 0.14}
+                fill="#FFFFFF"
+                opacity="0.92"
+              />
+            )}
           </g>
           <g
             ref={(el) => {
@@ -436,8 +483,18 @@ export const ChatMascotAvatar = memo(function ChatMascotAvatar({
               height={spec.eyeH}
               rx={eyeRx}
               ry={eyeRx}
-              fill="#FFFFFF"
+              fill={isFluffy ? `url(#${eyeGradId})` : '#FFFFFF'}
             />
+            {isFluffy && (
+              <ellipse
+                cx={-spec.eyeW * 0.14}
+                cy={-spec.eyeH * 0.24}
+                rx={spec.eyeW * 0.22}
+                ry={spec.eyeH * 0.14}
+                fill="#FFFFFF"
+                opacity="0.92"
+              />
+            )}
           </g>
         </g>
       </svg>

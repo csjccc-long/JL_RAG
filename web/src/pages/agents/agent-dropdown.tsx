@@ -11,6 +11,7 @@ import {
 import { MenuCard } from '@/components/menu-card';
 import { useDeleteAgent } from '@/hooks/use-agent-request';
 import { IFlow } from '@/interfaces/database/agent';
+import { ChatMascotAvatar } from '@/pages/next-chats/chat/components/chat-mascot-avatar';
 import { PenLine, Tag, Trash2 } from 'lucide-react';
 import {
   MouseEventHandler,
@@ -70,7 +71,13 @@ export function AgentDropdown({
             content={{
               node: (
                 <ConfirmDeleteDialogNode
-                  avatar={{ avatar: agent.avatar, name: agent.title }}
+                  avatarNode={
+                    <ChatMascotAvatar
+                      variant="fluffy"
+                      seed={agent.id || agent.title}
+                      size={36}
+                    />
+                  }
                   name={agent.title}
                 />
               ),

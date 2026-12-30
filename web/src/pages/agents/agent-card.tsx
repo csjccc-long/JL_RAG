@@ -1,4 +1,3 @@
-import { RAGFlowAvatar } from "@/components/ragflow-avatar";
 import { MoreButton } from "@/components/more-button";
 import { SharedBadge } from "@/components/shared-badge";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +12,7 @@ import { useNavigatePage } from "@/hooks/logic-hooks/navigate-hooks";
 import { AgentListItemType, IFlow } from "@/interfaces/database/agent";
 import { requestAgentWaterTransition } from "@/layouts/components/agent-water-transition";
 import { cn } from "@/lib/utils";
+import { ChatMascotAvatar } from "@/pages/next-chats/chat/components/chat-mascot-avatar";
 import { formatDate } from "@/utils/date";
 import { Tag } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -270,10 +270,10 @@ export function AgentCard({ data, showAgentRenameModal }: DatasetCardProps) {
 
       <div className="liquid-agent__content">
         <div className="liquid-agent__avatar">
-          <RAGFlowAvatar
-            className="h-10 w-10"
-            avatar={data.avatar}
-            name={title}
+          <ChatMascotAvatar
+            variant="fluffy"
+            seed={data.id || title}
+            size={44}
           />
         </div>
 

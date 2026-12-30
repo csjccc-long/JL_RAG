@@ -564,32 +564,38 @@
 @keyframes ghost-float {
   0%,
   100% {
-    transform: translateY(0px) rotate(-1.5deg);
+    transform: translate3d(0px, 0px, 0) rotate(0deg);
+  }
+  26% {
+    transform: translate3d(-6px, -7px, 0) rotate(-6deg);
   }
   50% {
-    transform: translateY(-6px) rotate(1.5deg);
+    transform: translate3d(0px, -2px, 0) rotate(0deg);
+  }
+  76% {
+    transform: translate3d(6px, -7px, 0) rotate(6deg);
   }
 }
 
 @keyframes ghost-look {
   0%,
-  18% {
-    transform: translate(0px, 0px);
+  12% {
+    transform: translate3d(0px, 0px, 0);
   }
-  28%,
-  44% {
-    transform: translate(-4.5px, -0.5px);
+  22%,
+  42% {
+    transform: translate3d(-11.5px, -1.5px, 0);
   }
-  54%,
-  64% {
-    transform: translate(0px, 0px);
+  50%,
+  58% {
+    transform: translate3d(0px, 0px, 0);
   }
-  74%,
-  90% {
-    transform: translate(4.5px, -0.5px);
+  68%,
+  88% {
+    transform: translate3d(11.5px, -1.5px, 0);
   }
   100% {
-    transform: translate(0px, 0px);
+    transform: translate3d(0px, 0px, 0);
   }
 }
 
@@ -618,16 +624,136 @@
 }
 
 .chat-ghost-float {
-  animation: ghost-float 2.2s ease-in-out infinite;
+  animation: ghost-float 2.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
 }
 
 .chat-ghost-eyes {
-  animation: ghost-look 3.2s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  animation: ghost-look 2.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
 }
 
 .chat-ghost-blink {
   transform-box: fill-box;
   transform-origin: center;
   animation: ghost-blink 4.2s ease-in-out infinite;
+}
+
+/* ==========================================================================
+   2×2 指标小卡片：Hover 弹性扩展放大 & 点击放大按钮全展开挤压其余三卡过渡
+   ========================================================================== */
+@media (min-width: 640px) {
+  .metrics-bento-grid {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    gap: 16px;
+    transition:
+      grid-template-columns 460ms cubic-bezier(0.22, 1, 0.36, 1),
+      grid-template-rows 460ms cubic-bezier(0.22, 1, 0.36, 1),
+      gap 460ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .metrics-bento-grid[data-hovered='chat'] {
+    grid-template-columns: 1.32fr 0.68fr;
+    grid-template-rows: 1.24fr 0.76fr;
+  }
+
+  .metrics-bento-grid[data-hovered='search'] {
+    grid-template-columns: 0.68fr 1.32fr;
+    grid-template-rows: 1.24fr 0.76fr;
+  }
+
+  .metrics-bento-grid[data-hovered='agent'] {
+    grid-template-columns: 1.32fr 0.68fr;
+    grid-template-rows: 0.76fr 1.24fr;
+  }
+
+  .metrics-bento-grid[data-hovered='memory'] {
+    grid-template-columns: 0.68fr 1.32fr;
+    grid-template-rows: 0.76fr 1.24fr;
+  }
+
+  /* 点击放大按钮：目标卡片平滑撑满 1fr×1fr，其余三张卡片连同缝隙顺滑被挤压至 0fr 隐去；收起时反向弹回 */
+  .metrics-bento-grid[data-expanded-key='chat'] {
+    grid-template-columns: 1fr 0fr;
+    grid-template-rows: 1fr 0fr;
+    gap: 0px;
+  }
+
+  .metrics-bento-grid[data-expanded-key='search'] {
+    grid-template-columns: 0fr 1fr;
+    grid-template-rows: 1fr 0fr;
+    gap: 0px;
+  }
+
+  .metrics-bento-grid[data-expanded-key='agent'] {
+    grid-template-columns: 1fr 0fr;
+    grid-template-rows: 0fr 1fr;
+    gap: 0px;
+  }
+
+  .metrics-bento-grid[data-expanded-key='memory'] {
+    grid-template-columns: 0fr 1fr;
+    grid-template-rows: 0fr 1fr;
+    gap: 0px;
+  }
+}
+
+.metrics-bento-card {
+  transition:
+    box-shadow 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 280ms ease,
+    opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-width 320ms ease;
+}
+
+.metrics-bento-card--expanded-hover {
+  z-index: 2;
+  box-shadow:
+    0 20px 42px -18px rgb(var(--accent-primary) / 0.34),
+    0 4px 14px -6px rgba(15, 23, 42, 0.12);
+}
+
+.metrics-bento-card--squeezed {
+  opacity: 0.88;
+}
+
+/* 放大按钮触发后，被挤压至 0fr 的其余三张卡片同步收起内边距、边框与透明度，确保 0 像素残影 */
+.metrics-bento-card--collapsed-by-expand {
+  min-width: 0 !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border-width: 0 !important;
+  opacity: 0 !important;
+  box-shadow: none !important;
+  pointer-events: none !important;
+}
+
+.metrics-bento-actions {
+  max-width: 120px;
+  opacity: 1;
+  transition:
+    max-width 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease,
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 被挤压变窄的非 Hover 卡片丝滑收起右上角放大按钮，腾出空间确保图标与标题 100% 完整无遮挡 */
+.metrics-bento-card--squeezed .metrics-bento-actions {
+  max-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transform: scale(0.75);
+}
+
+.metrics-bento-card--squeezed .metrics-bento-value {
+  font-size: 1.5rem;
+  line-height: 2rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .metrics-bento-grid {
+    transition: none;
+  }
 }
 

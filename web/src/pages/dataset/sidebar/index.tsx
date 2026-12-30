@@ -16,7 +16,6 @@ import {
   LucideTextSearch,
 } from 'lucide-react';
 
-import { RAGFlowAvatar } from '@/components/ragflow-avatar';
 import { useSecondPathName } from '@/hooks/route-hook';
 import { IDataset } from '@/interfaces/database/dataset';
 import { cn, formatBytes } from '@/lib/utils';
@@ -24,6 +23,7 @@ import { Routes } from '@/routes';
 import { isGoDatasetBackend } from '@/utils/api-proxy-scheme';
 import { getBackendLanguage } from '@/utils/backend-runtime';
 import { formatPureDate } from '@/utils/date';
+import { DatasetChessAvatar } from '../components/dataset-chess-avatar';
 
 type PropType = {
   refreshCount?: number;
@@ -98,14 +98,12 @@ export function SideBar({ dataset: data }: PropType) {
     <aside className="ds-sidebar">
       {/* 顶部知识库身份名片卡 */}
       <header className="ds-identity-card">
-        <div className="flex items-center gap-3.5">
-          <div className="ds-avatar-ring shrink-0">
-            <RAGFlowAvatar
-              avatar={data.avatar}
-              name={data.name}
-              className="size-12 rounded-[13px]"
-            />
-          </div>
+        <div className="flex items-center gap-3">
+          <DatasetChessAvatar
+            seed={data.id || id || data.name}
+            name={data.name}
+            className="size-[52px]"
+          />
 
           <div className="min-w-0 flex-1">
             <h3

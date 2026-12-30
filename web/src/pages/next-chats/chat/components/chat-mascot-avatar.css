@@ -45,6 +45,21 @@
   filter: drop-shadow(0 1px 1.6px rgba(15, 23, 42, 0.2));
 }
 
+/* 智能体专属 3D 毛绒立体渲染质感：更立体的公仔接地柔影与毛绒凹陷眼窝暗影 */
+.chat-mascot--fluffy .chat-mascot__sprite {
+  filter: drop-shadow(0 4px 8px rgba(15, 23, 42, 0.22))
+    drop-shadow(0 1px 2px rgba(15, 23, 42, 0.14));
+}
+
+.dark .chat-mascot--fluffy .chat-mascot__sprite {
+  filter: drop-shadow(0 5px 11px rgba(0, 0, 0, 0.52))
+    drop-shadow(0 1px 3px rgba(0, 0, 0, 0.36));
+}
+
+.chat-mascot__face--fluffy {
+  filter: drop-shadow(0 1.4px 2.4px rgba(15, 23, 42, 0.42));
+}
+
 .chat-mascot__status {
   position: absolute;
   right: -1px;
@@ -141,14 +156,14 @@
   }
   65% {
     opacity: 1;
-    transform: translate3d(var(--cf-tx), var(--cf-ty), 0)
+    transform: translate3d(var(--cf-dx), var(--cf-dy), 0)
       rotate(calc(var(--cf-rot) * 0.72)) scale(1);
   }
   100% {
     opacity: 0;
     transform: translate3d(
-        calc(var(--cf-tx) * 1.12),
-        calc(var(--cf-ty) + 12px),
+        calc(var(--cf-dx) * 1.15),
+        calc(var(--cf-dy) + 14px),
         0
       )
       rotate(var(--cf-rot)) scale(0.55);

@@ -296,22 +296,23 @@
   inset-block: 0;
 }
 
-/* 参考图风格：蓝/青/薄荷绿/靛紫/亮白 错落重叠圆泡纹理柱状条 */
+/* 圆角胶囊形态纯色粒子矩阵：每段由密集整齐的单色圆形点阵组成，外轮廓呈柔和圆角 */
 .stb-bar,
 .stb-esc {
   position: absolute;
   left: 0;
   right: 0;
-  border-radius: var(--stb-r, 3px);
-  background-color: var(--c);
-  background-image:
-    radial-gradient(circle at 22% 24%, rgba(255, 255, 255, 0.82) 0 18%, transparent 19%),
-    radial-gradient(circle at 76% 32%, rgba(56, 236, 255, 0.78) 0 26%, transparent 27%),
-    radial-gradient(circle at 38% 72%, rgba(52, 232, 158, 0.72) 0 28%, transparent 29%),
-    radial-gradient(circle at 82% 84%, rgba(30, 58, 196, 0.68) 0 24%, transparent 25%),
-    radial-gradient(circle at 16% 86%, rgba(165, 180, 252, 0.75) 0 20%, transparent 21%);
-  background-size: 22px 22px;
-  background-position: var(--stb-bg-pos, 0px 0px);
+  border-radius: var(--stb-r, 6px);
+  overflow: hidden;
+  background-color: color-mix(in srgb, var(--c) 11%, transparent);
+  background-image: radial-gradient(
+    circle,
+    var(--c) 0%,
+    var(--c) 56%,
+    transparent 66%
+  );
+  background-size: 4.5px 4.5px;
+  background-position: center bottom;
   transition:
     height 520ms cubic-bezier(0.22, 1.12, 0.36, 1),
     bottom 520ms cubic-bezier(0.22, 1.12, 0.36, 1),
@@ -322,7 +323,8 @@
 
 .stb-esc {
   --c: var(--stb-esc);
-  opacity: 0.78;
+  background-position: center top;
+  opacity: 0.92;
 }
 
 /* 指针划过时，非选中列柔和退后（混色降饱和），当前列保持鲜亮 */

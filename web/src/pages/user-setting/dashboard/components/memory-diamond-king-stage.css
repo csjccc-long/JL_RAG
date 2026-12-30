@@ -1,0 +1,1051 @@
+/* ==========================================================================
+   个人中心右下「记忆」卡片：
+   常态：四个主体色圆弧（半圆感）从四角相切合抱，中间夹出纯净无花纹的白色内凹方块 ♦；
+   Hover 六幕连贯编排（正负形反转 + 毫秒级因果衔接）：
+   1) 0–280ms：正负形瞬间反转 — 四个圆弧翻转为纯白色，中央缝隙方块翻转为纯主体色；
+   2) 240–720ms：纯主体色大方块顺时针旋转放大，优雅推开四瓣白弧并铺展主题色舞台，
+      两条中心对称对角弧边燃起锋锐鎏金剑芒；
+   3) 440–840ms：旋转对角边直接过渡带出双剑率先挥斩（先挥剑！此时映花主体未现）；
+   4) 700–1180ms：双剑挥斩斜切扫开画面，顺势将老 K 映花主体带出来；
+   5) 660–1620ms：大方块收束消散，原地分解出两枚高对比纯色小方块，沿优雅外弧线
+      一边自转 540° 一边精准靠齐实际双方块坐标，合位刹那无缝过渡为真实雕花方块；
+   6) 1640–2580ms：双剑向上/向下高举亮相、双剑尖对称绽放星芒，最终利落收剑归位。
+   ========================================================================== */
+
+.mdk-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  isolation: isolate;
+  /* 保持纯白衬底：既让常态四主体色圆弧夹出零锯齿纯白方块，
+     也让 Hover 反色后的主体色方块在旋转放大阶段于纯白画布上锐利旋转、绝不与底色糊成一团 */
+  background: #ffffff;
+}
+
+/* 0. 深邃主题色舞台底板（支持举剑同步沿左上↔右下对角线王冠裂分）：
+   - Hover 430ms：两片精准咬合的深主题色底板丝滑接管全场，严丝合缝零缝隙；
+   - Hover 1360ms（与双剑向上/向下高举完全同步！）：两片背景沿法向利落裂开，
+     中间绽放上下凹凸对称三尖王冠形状的鎏金暖白裂口，收剑后优雅微收定格！ */
+.mdk-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mdk-stage--active .mdk-backdrop {
+  opacity: 1;
+  transition-delay: 430ms;
+}
+
+/* 裂分前完整深主题色封层：确保 430–1350ms 挥剑期间背景 100% 完整无瑕，1360ms 举剑刹那沿对角迅速退隐露出纯白王冠缺口 */
+.mdk-backdrop-intact {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  background: color-mix(in srgb, rgb(var(--accent-primary)) 84%, #05161a);
+  opacity: 1;
+  transition: opacity 180ms ease;
+}
+
+.mdk-stage--active .mdk-backdrop-intact {
+  animation: mdk-intact-part 240ms cubic-bezier(0.22, 1, 0.36, 1) 1360ms
+    forwards;
+}
+
+/* 裂分后露出的纯净纯白色上下交叉三尖王冠缺口底层 */
+.mdk-crown-rift-glow {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: #ffffff;
+  opacity: 1;
+}
+
+.mdk-backdrop-split-svg {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.mdk-backdrop-half {
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mdk-backdrop-fill {
+  fill: color-mix(in srgb, rgb(var(--accent-primary)) 84%, #05161a);
+}
+
+/* 经典皇冠尖顶三枚纯白顶珠圆点（Pearls），让三尖王冠 👑 造型 0.1 秒一眼可辨 */
+.mdk-crown-pearl {
+  fill: #ffffff;
+  opacity: 0;
+}
+
+.mdk-stage--active .mdk-crown-pearl {
+  animation: mdk-pearl-pop 340ms cubic-bezier(0.22, 1, 0.36, 1) 1420ms forwards;
+}
+
+.mdk-stage--active .mdk-backdrop-half--ur {
+  animation: mdk-crown-split-ur 1160ms cubic-bezier(0.22, 0.88, 0.28, 1) 1360ms
+    forwards;
+}
+
+.mdk-stage--active .mdk-backdrop-half--ll {
+  animation: mdk-crown-split-ll 1160ms cubic-bezier(0.22, 0.88, 0.28, 1) 1360ms
+    forwards;
+}
+
+@keyframes mdk-intact-part {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes mdk-pearl-pop {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+/* 1360ms 举剑启势 → ~1660ms 双剑高举至顶同步沿法向裂开清晰剑缝与上下交叉王冠缺口 → 收剑优雅定格 */
+@keyframes mdk-crown-split-ur {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  28% {
+    transform: translate3d(3.4%, -3.6%, 0);
+  }
+  64% {
+    transform: translate3d(3.4%, -3.6%, 0);
+  }
+  100% {
+    transform: translate3d(2.4%, -2.6%, 0);
+  }
+}
+
+@keyframes mdk-crown-split-ll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  28% {
+    transform: translate3d(-3.4%, 3.6%, 0);
+  }
+  64% {
+    transform: translate3d(-3.4%, 3.6%, 0);
+  }
+  100% {
+    transform: translate3d(-2.4%, 2.6%, 0);
+  }
+}
+
+/* 左侧轻柔文字护读暗角，保证记忆标题、数值与副标题在映花显现后高对比锐利 */
+.mdk-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: linear-gradient(
+    98deg,
+    rgba(4, 16, 20, 0.36) 0%,
+    rgba(4, 16, 20, 0.12) 42%,
+    rgba(4, 16, 20, 0) 68%
+  );
+  opacity: 0;
+  transition: opacity 280ms ease;
+}
+
+.mdk-stage--active .mdk-scrim {
+  opacity: 1;
+  transition-delay: 460ms;
+}
+
+/* ==========================================================================
+   1. 四个相切圆弧（半圆感合抱）：
+   常态：主体色（rgb(var(--accent-primary))），四边中点精准相切夹出中央白色方块；
+   Hover：瞬间反转为纯净白色（#ffffff），停顿呈现正负形反转，随后随方块旋放向四角优雅退散
+   ========================================================================== */
+.mdk-corner-arcs {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.mdk-corner-arc {
+  fill: rgb(var(--accent-primary));
+  will-change: transform, opacity, fill;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    fill 75ms cubic-bezier(0.4, 0, 0.2, 1),
+    transform 440ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 300ms ease;
+}
+
+/* 贴合四分之一圆内弧的顺滑收边，完整勾勒并呵护中间大白色方块 ♦ 的锋利光滑边缘不被破坏 */
+.mdk-corner-arc-rim {
+  fill: none;
+  stroke: rgb(var(--accent-primary));
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  transition: stroke 75ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.mdk-stage--active .mdk-corner-arc-rim {
+  stroke: #ffffff;
+}
+
+.mdk-corner-arc--tl {
+  transform-origin: 0% 0%;
+}
+
+.mdk-corner-arc--tr {
+  transform-origin: 100% 0%;
+}
+
+.mdk-corner-arc--bl {
+  transform-origin: 0% 100%;
+}
+
+.mdk-corner-arc--br {
+  transform-origin: 100% 100%;
+}
+
+/* Hover 瞬间：四个圆弧反转为纯净白色，展示清晰正负形反转后被旋放主体色方块优雅撑开退散 */
+.mdk-stage--active .mdk-corner-arc {
+  fill: #ffffff;
+}
+
+.mdk-stage--active .mdk-corner-arc--tl {
+  animation: mdk-arc-part-tl 560ms cubic-bezier(0.28, 0.84, 0.24, 1) 240ms
+    forwards;
+}
+
+.mdk-stage--active .mdk-corner-arc--tr {
+  animation: mdk-arc-part-tr 560ms cubic-bezier(0.28, 0.84, 0.24, 1) 240ms
+    forwards;
+}
+
+.mdk-stage--active .mdk-corner-arc--bl {
+  animation: mdk-arc-part-bl 560ms cubic-bezier(0.28, 0.84, 0.24, 1) 240ms
+    forwards;
+}
+
+.mdk-stage--active .mdk-corner-arc--br {
+  animation: mdk-arc-part-br 560ms cubic-bezier(0.28, 0.84, 0.24, 1) 240ms
+    forwards;
+}
+
+@keyframes mdk-arc-part-tl {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+  45% {
+    transform: translate3d(-12%, -12%, 0) scale(0.92);
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate3d(-34%, -34%, 0) scale(0.72);
+    opacity: 0;
+  }
+}
+
+@keyframes mdk-arc-part-tr {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+  45% {
+    transform: translate3d(12%, -12%, 0) scale(0.92);
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate3d(34%, -34%, 0) scale(0.72);
+    opacity: 0;
+  }
+}
+
+@keyframes mdk-arc-part-bl {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+  45% {
+    transform: translate3d(-12%, 12%, 0) scale(0.92);
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate3d(-34%, 34%, 0) scale(0.72);
+    opacity: 0;
+  }
+}
+
+@keyframes mdk-arc-part-br {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+  45% {
+    transform: translate3d(12%, 12%, 0) scale(0.92);
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate3d(34%, 34%, 0) scale(0.72);
+    opacity: 0;
+  }
+}
+
+/* ==========================================================================
+   2. 四圆弧中间夹出的纯色缝隙方块（零花纹）：
+   常态：纯净白色（#ffffff）严丝合缝嵌于四主体色圆弧之间；
+   Hover：瞬间反转为纯主体色（rgb(var(--accent-primary))）→ 蓄势 → 顺时针旋转放大
+          → 对角边燃起锋锐鎏金剑锋直接过渡带出挥剑 → 向核心收束消散分裂双小方块
+   ========================================================================== */
+.mdk-diamond-wrap {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
+  transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  transition:
+    transform 460ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 300ms ease;
+}
+
+.mdk-diamond-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* 常态：纯净白色缝隙方块（零花纹） */
+.mdk-diamond-solid {
+  fill: #ffffff;
+  transition: fill 75ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Hover 瞬间：缝隙方块反转为纯主体色（与变白的四圆弧构成震撼正负形反转） */
+.mdk-stage--active .mdk-diamond-solid {
+  fill: rgb(var(--accent-primary));
+}
+
+/* 旋转过程中在两条中心对称的对角弧边（右上 & 左下）燃起的鎏金剑锋 */
+.mdk-diamond-diag-edge {
+  fill: none;
+  stroke-width: 0;
+  stroke-linecap: round;
+  opacity: 0;
+  filter: drop-shadow(0 0 11px rgba(255, 242, 178, 0.96));
+}
+
+.mdk-diamond-diag-edge--a {
+  stroke: url(#mdk-diag-blade-a);
+}
+
+.mdk-diamond-diag-edge--b {
+  stroke: url(#mdk-diag-blade-b);
+}
+
+.mdk-stage--active .mdk-diamond-wrap {
+  animation: mdk-diamond-invert-spin-split 720ms
+    cubic-bezier(0.3, 0.82, 0.24, 1) forwards;
+}
+
+.mdk-stage--active .mdk-diamond-diag-edge {
+  animation: mdk-diamond-diag-ignite 420ms cubic-bezier(0.2, 0.9, 0.28, 1)
+    240ms forwards;
+}
+
+/* 0–220ms：清脆正负形反色停顿微蓄势 → 240–520ms：主体色大方块旋转放大对角边扫出挥剑 → 540–720ms：收束消散分裂双小方块 */
+@keyframes mdk-diamond-invert-spin-split {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+  26% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.95);
+    opacity: 1;
+  }
+  50% {
+    transform: translate3d(2%, 0, 0) rotate(78deg) scale(1.42);
+    opacity: 1;
+  }
+  70% {
+    transform: translate3d(4%, 0, 0) rotate(168deg) scale(1.85);
+    opacity: 0.94;
+  }
+  86% {
+    transform: translate3d(6%, 0, 0) rotate(226deg) scale(0.84);
+    opacity: 0.45;
+  }
+  100% {
+    transform: translate3d(8%, 0, 0) rotate(270deg) scale(0.22);
+    opacity: 0;
+  }
+}
+
+@keyframes mdk-diamond-diag-ignite {
+  0% {
+    opacity: 0;
+    stroke-width: 1.5;
+  }
+  28% {
+    opacity: 1;
+    stroke-width: 9;
+  }
+  68% {
+    opacity: 0.96;
+    stroke-width: 6.2;
+  }
+  100% {
+    opacity: 0;
+    stroke-width: 1.5;
+  }
+}
+
+/* ==========================================================================
+   3. 旋转对角边直接化作的双道挥剑弧光气刃（与 440ms 双剑率先挥斩重合）
+   ========================================================================== */
+.mdk-slash-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.mdk-slash-arc {
+  fill: none;
+  stroke-linecap: round;
+  opacity: 0;
+  stroke-dasharray: 280;
+  stroke-dashoffset: 280;
+  transform-box: fill-box;
+  transform-origin: center;
+  filter: drop-shadow(0 0 8px rgba(255, 236, 156, 0.88));
+}
+
+.mdk-stage--active .mdk-slash-arc--up,
+.mdk-stage--active .mdk-slash-arc--down {
+  animation: mdk-slash-arc-sweep 460ms cubic-bezier(0.18, 0.9, 0.25, 1) 360ms
+    forwards;
+}
+
+@keyframes mdk-slash-arc-sweep {
+  0% {
+    opacity: 0;
+    stroke-dashoffset: 280;
+    transform: rotate(-32deg) scale(0.84);
+  }
+  26% {
+    opacity: 1;
+    stroke-dashoffset: 66;
+    transform: rotate(4deg) scale(1.03);
+  }
+  66% {
+    opacity: 0.56;
+    stroke-dashoffset: -120;
+    transform: rotate(24deg) scale(1.09);
+  }
+  100% {
+    opacity: 0;
+    stroke-dashoffset: -280;
+    transform: rotate(36deg) scale(1.12);
+  }
+}
+
+/* ==========================================================================
+   4. 五层同坐标系（512×840）金色方块老 K 映花总舞台
+   height: 88% 保留上下 6% 安全呼吸边距，确保双剑高举及上下剑尖星芒均零裁切
+   ========================================================================== */
+.mdk-king-scene {
+  position: absolute;
+  z-index: 6;
+  left: 50%;
+  top: 50%;
+  height: 88%;
+  aspect-ratio: 512 / 840;
+  transform: translate3d(-50%, -50%, 0);
+  pointer-events: none;
+  filter: drop-shadow(0 4px 12px rgba(4, 18, 22, 0.34));
+}
+
+.mdk-king-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+  pointer-events: none;
+  will-change: transform, opacity, clip-path, filter;
+}
+
+/* 4.1 国王映花纯主体（不含双剑与两枚小方块）：
+   严格晚于双剑挥斩（双剑 440ms 率先满亮度挥斩，主体 710ms 起沿剑锋斩痕顺势被带出） */
+.mdk-king-body {
+  z-index: 1;
+  opacity: 0;
+  transform: rotate(-10deg) scale(0.84);
+  clip-path: polygon(54% 0%, 54% 0%, 46% 100%, 46% 100%);
+  transition:
+    opacity 220ms ease,
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mdk-stage--active .mdk-king-body {
+  animation: mdk-body-slash-reveal 480ms cubic-bezier(0.2, 0.9, 0.28, 1) 690ms
+    forwards;
+}
+
+@keyframes mdk-body-slash-reveal {
+  0% {
+    opacity: 0;
+    transform: rotate(-11deg) scale(0.84);
+    clip-path: polygon(56% 0%, 58% 0%, 42% 100%, 44% 100%);
+    filter: brightness(1.38);
+  }
+  44% {
+    opacity: 0.96;
+    transform: rotate(2deg) scale(1.02);
+    clip-path: polygon(4% 0%, 100% 0%, 96% 100%, 0% 100%);
+    filter: brightness(1.16);
+  }
+  100% {
+    opacity: 0.96;
+    transform: rotate(0deg) scale(1);
+    clip-path: polygon(-10% -10%, 110% -10%, 110% 110%, -10% 110%);
+    filter: brightness(1.02);
+  }
+}
+
+/* 4.2 右上向上宝剑（握柄支点精确锚定 86.4% 47.8%）：
+   440ms 直接承接旋转对角边率先闪亮挥斩（500ms 前满亮度挥砍，大幅早于 710ms 主体！） */
+.mdk-sword-up {
+  z-index: 2;
+  transform-origin: 86.4% 47.8%;
+  opacity: 0;
+  transform: translate3d(0, 0, 0) rotate(-102deg) scale(0.88);
+  transition:
+    opacity 200ms ease,
+    transform 260ms ease;
+}
+
+.mdk-stage--active .mdk-sword-up {
+  animation: mdk-sword-up-choreo 2140ms cubic-bezier(0.24, 0.86, 0.28, 1) 390ms
+    forwards;
+}
+
+@keyframes mdk-sword-up-choreo {
+  0% {
+    opacity: 0;
+    transform: translate3d(-12%, -6%, 0) rotate(-104deg) scale(0.9);
+    filter: brightness(1.72) drop-shadow(0 0 14px rgba(255, 242, 178, 0.96));
+  }
+  2.5% {
+    opacity: 1;
+    transform: translate3d(-8%, -4%, 0) rotate(-78deg) scale(1.08);
+    filter: brightness(1.66) drop-shadow(0 0 14px rgba(255, 240, 170, 0.95));
+  }
+  19% {
+    opacity: 1;
+    transform: translate3d(2%, 1%, 0) rotate(30deg) scale(1.06);
+    filter: brightness(1.42) drop-shadow(0 0 10px rgba(255, 234, 152, 0.8));
+  }
+  43% {
+    opacity: 1;
+    transform: translate3d(1%, 2%, 0) rotate(-14deg) scale(1.01);
+    filter: brightness(1.16);
+  }
+  59% {
+    opacity: 1;
+    transform: translate3d(0, -10.5%, 0) rotate(0deg) scale(1.06);
+    filter: brightness(1.46) drop-shadow(0 -4px 10px rgba(255, 240, 172, 0.88));
+  }
+  79% {
+    opacity: 1;
+    transform: translate3d(0, -10.5%, 0) rotate(0deg) scale(1.06);
+    filter: brightness(1.34) drop-shadow(0 -3px 8px rgba(255, 234, 154, 0.68));
+  }
+  91% {
+    opacity: 1;
+    transform: translate3d(0, 1.4%, 0) rotate(2deg) scale(0.99);
+    filter: brightness(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+    filter: brightness(1.03);
+  }
+}
+
+/* 4.3 左下向下宝剑（倒置握柄支点 13.75% 51.4%）：完全中心对称 */
+.mdk-sword-down {
+  z-index: 2;
+  transform-origin: 13.75% 51.4%;
+  opacity: 0;
+  transform: translate3d(0, 0, 0) rotate(-102deg) scale(0.88);
+  transition:
+    opacity 200ms ease,
+    transform 260ms ease;
+}
+
+.mdk-stage--active .mdk-sword-down {
+  animation: mdk-sword-down-choreo 2140ms cubic-bezier(0.24, 0.86, 0.28, 1)
+    390ms forwards;
+}
+
+@keyframes mdk-sword-down-choreo {
+  0% {
+    opacity: 0;
+    transform: translate3d(12%, 6%, 0) rotate(-104deg) scale(0.9);
+    filter: brightness(1.72) drop-shadow(0 0 14px rgba(255, 242, 178, 0.96));
+  }
+  2.5% {
+    opacity: 1;
+    transform: translate3d(8%, 4%, 0) rotate(-78deg) scale(1.08);
+    filter: brightness(1.66) drop-shadow(0 0 14px rgba(255, 240, 170, 0.95));
+  }
+  19% {
+    opacity: 1;
+    transform: translate3d(-2%, -1%, 0) rotate(30deg) scale(1.06);
+    filter: brightness(1.42) drop-shadow(0 0 10px rgba(255, 234, 152, 0.8));
+  }
+  43% {
+    opacity: 1;
+    transform: translate3d(-1%, -2%, 0) rotate(-14deg) scale(1.01);
+    filter: brightness(1.16);
+  }
+  59% {
+    opacity: 1;
+    transform: translate3d(0, 10.5%, 0) rotate(0deg) scale(1.06);
+    filter: brightness(1.46) drop-shadow(0 4px 10px rgba(255, 240, 172, 0.88));
+  }
+  79% {
+    opacity: 1;
+    transform: translate3d(0, 10.5%, 0) rotate(0deg) scale(1.06);
+    filter: brightness(1.34) drop-shadow(0 3px 8px rgba(255, 234, 154, 0.68));
+  }
+  91% {
+    opacity: 1;
+    transform: translate3d(0, -1.4%, 0) rotate(2deg) scale(0.99);
+    filter: brightness(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+    filter: brightness(1.03);
+  }
+}
+
+/* ==========================================================================
+   4.4 大方块消失瞬间（660ms）分解出的两枚高辨识度纯色小方块：
+   一边自转 540° 一边沿外弧精准靠齐左上 (20.31%, 16.55%) / 右下 (80.08%, 83.81%)，
+   合位刹那（~1380ms）由纯色无缝过渡为真实巴洛克金色雕花小方块
+   ========================================================================== */
+.mdk-mini-diamond {
+  position: absolute;
+  z-index: 4;
+  width: 21.29%;
+  height: 15.6%;
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transition: opacity 200ms ease;
+}
+
+.mdk-mini-diamond--tl {
+  left: 20.31%;
+  top: 16.55%;
+  transform: translate(-50%, -50%) translate3d(139.5%, 214.4%, 0) rotate(-540deg)
+    scale(0.92);
+}
+
+.mdk-mini-diamond--br {
+  left: 80.08%;
+  top: 83.81%;
+  transform: translate(-50%, -50%) translate3d(-141.3%, -216.7%, 0)
+    rotate(540deg) scale(0.92);
+}
+
+.mdk-mini-diamond-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 3px 8px rgba(3, 18, 22, 0.58))
+    drop-shadow(0 0 9px rgba(255, 246, 204, 0.72));
+}
+
+.mdk-mini-diamond-fill {
+  fill: color-mix(in srgb, rgb(var(--accent-primary)) 34%, #ffffff);
+  stroke: rgba(255, 250, 228, 0.92);
+  stroke-width: 3.5;
+}
+
+.mdk-stage--active .mdk-mini-diamond--tl {
+  animation: mdk-mini-tl-orbit 960ms cubic-bezier(0.24, 0.84, 0.28, 1) 660ms
+    forwards;
+}
+
+.mdk-stage--active .mdk-mini-diamond--br {
+  animation: mdk-mini-br-orbit 960ms cubic-bezier(0.24, 0.84, 0.28, 1) 660ms
+    forwards;
+}
+
+.mdk-stage--active .mdk-mini-diamond-fill {
+  animation: mdk-mini-tint-gold 960ms ease 660ms forwards;
+}
+
+@keyframes mdk-mini-tl-orbit {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate3d(139.5%, 214.4%, 0)
+      rotate(-540deg) scale(0.96);
+  }
+  12% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate3d(96%, 168%, 0) rotate(-435deg)
+      scale(1.06);
+  }
+  44% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate3d(-10%, 92%, 0) rotate(-220deg)
+      scale(1.04);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate3d(0%, 0%, 0) rotate(0deg)
+      scale(1.03);
+  }
+  84% {
+    opacity: 0.78;
+    transform: translate(-50%, -50%) translate3d(0%, 0%, 0) rotate(0deg)
+      scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate3d(0%, 0%, 0) rotate(0deg)
+      scale(1);
+  }
+}
+
+@keyframes mdk-mini-br-orbit {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate3d(-141.3%, -216.7%, 0)
+      rotate(540deg) scale(0.96);
+  }
+  12% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate3d(-96%, -168%, 0) rotate(435deg)
+      scale(1.06);
+  }
+  44% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate3d(10%, -92%, 0) rotate(220deg)
+      scale(1.04);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate3d(0%, 0%, 0) rotate(0deg)
+      scale(1.03);
+  }
+  84% {
+    opacity: 0.78;
+    transform: translate(-50%, -50%) translate3d(0%, 0%, 0) rotate(0deg)
+      scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate3d(0%, 0%, 0) rotate(0deg)
+      scale(1);
+  }
+}
+
+@keyframes mdk-mini-tint-gold {
+  0% {
+    fill: color-mix(in srgb, rgb(var(--accent-primary)) 34%, #ffffff);
+  }
+  48% {
+    fill: color-mix(in srgb, rgb(var(--accent-primary)) 18%, #f8df96);
+  }
+  76% {
+    fill: #eec460;
+  }
+  100% {
+    fill: #ffe9a6;
+  }
+}
+
+/* 4.5 真实巴洛克金色雕花双小方块图层：在纯色小方块精准合位（1360ms）刹那无缝化真 */
+.mdk-real-diamond {
+  z-index: 3;
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.mdk-real-diamond--tl {
+  transform-origin: 20.31% 16.55%;
+}
+
+.mdk-real-diamond--br {
+  transform-origin: 80.08% 83.81%;
+}
+
+.mdk-stage--active .mdk-real-diamond--tl,
+.mdk-stage--active .mdk-real-diamond--br {
+  animation: mdk-real-diamond-materialize 380ms cubic-bezier(0.22, 1, 0.36, 1)
+    1360ms forwards;
+}
+
+@keyframes mdk-real-diamond-materialize {
+  0% {
+    opacity: 0;
+    transform: scale(1.04);
+    filter: brightness(1.88) drop-shadow(0 0 11px rgba(255, 244, 186, 0.94));
+  }
+  48% {
+    opacity: 1;
+    transform: scale(1);
+    filter: brightness(1.38) drop-shadow(0 0 7px rgba(255, 236, 162, 0.65));
+  }
+  100% {
+    opacity: 0.96;
+    transform: scale(1);
+    filter: brightness(1.02);
+  }
+}
+
+/* 4.6 双小方块靠齐化真瞬间的鎏金菱形融合光波 */
+.mdk-morph-flash {
+  position: absolute;
+  z-index: 5;
+  width: 22%;
+  height: 16%;
+  opacity: 0;
+  pointer-events: none;
+  border: 1.5px solid #fff4c2;
+  box-shadow: 0 0 10px rgba(255, 236, 162, 0.88);
+  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+  background: radial-gradient(
+    circle,
+    rgba(255, 248, 212, 0.76) 0%,
+    rgba(255, 224, 134, 0) 72%
+  );
+}
+
+.mdk-morph-flash--tl {
+  left: 20.31%;
+  top: 16.55%;
+  transform: translate(-50%, -50%) scale(0.75);
+}
+
+.mdk-morph-flash--br {
+  left: 80.08%;
+  top: 83.81%;
+  transform: translate(-50%, -50%) scale(0.75);
+}
+
+.mdk-stage--active .mdk-morph-flash--tl,
+.mdk-stage--active .mdk-morph-flash--br {
+  animation: mdk-morph-pulse 420ms cubic-bezier(0.22, 1, 0.36, 1) 1350ms
+    forwards;
+}
+
+@keyframes mdk-morph-pulse {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.78);
+  }
+  36% {
+    opacity: 0.94;
+    transform: translate(-50%, -50%) scale(1.18);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.5);
+  }
+}
+
+/* 5. 上下举剑亮相瞬间双剑尖对称等亮十字星芒（对齐 440 + 2140*0.59 ≈ 1702ms 高举定格） */
+.mdk-glint {
+  position: absolute;
+  z-index: 6;
+  width: 26px;
+  height: 26px;
+  margin-left: -13px;
+  margin-top: -13px;
+  opacity: 0;
+  transform: scale(0.2) rotate(0deg);
+  pointer-events: none;
+  filter: drop-shadow(0 0 6px rgba(255, 244, 184, 0.95));
+}
+
+.mdk-glint--up {
+  left: 86.2%;
+  top: 0.5%;
+}
+
+.mdk-glint--down {
+  left: 14.2%;
+  top: 99.5%;
+}
+
+.mdk-stage--active .mdk-glint {
+  animation: mdk-glint-star 760ms cubic-bezier(0.22, 1, 0.36, 1) 1580ms
+    forwards;
+}
+
+@keyframes mdk-glint-star {
+  0% {
+    opacity: 0;
+    transform: scale(0.2) rotate(-25deg);
+  }
+  24% {
+    opacity: 1;
+    transform: scale(1.24) rotate(16deg);
+  }
+  68% {
+    opacity: 0.92;
+    transform: scale(1.04) rotate(42deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.25) rotate(72deg);
+  }
+}
+
+/* ==========================================================================
+   6. 记忆卡片前景文字与图标按钮的高对比控制：
+   - 常态：四个实心主体色四分之一圆填满卡片四角，文字与图标位于主题色底上，保持纯净高对比纯白；
+   - Hover 0–420ms（正负形反转期：四圆弧翻白、方块翻主体色）：瞬间切为清晰深墨青色；
+   - Hover 430ms+（主体色方块旋放铺展深主题色老 K 舞台）：优雅平滑切回纯白与鎏金高对比！
+   ========================================================================== */
+.mdk-fg-text.mdk-fg-text {
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(4, 24, 28, 0.2);
+}
+
+.mdk-fg-sub.mdk-fg-sub {
+  color: rgba(255, 255, 255, 0.9);
+  font-weight: 500;
+  text-shadow: 0 1px 2px rgba(4, 24, 28, 0.16);
+}
+
+.mdk-fg-pill.mdk-fg-pill,
+.mdk-fg-pill.text-white {
+  background-color: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+
+.mdk-card-fg-active .mdk-fg-text {
+  text-shadow: 0 1px 4px rgba(4, 24, 28, 0.62), 0 0 8px rgba(4, 24, 28, 0.36);
+  animation: mdk-fg-text-sync 660ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.mdk-card-fg-active .mdk-fg-sub {
+  text-shadow: none;
+  animation: mdk-fg-sub-sync 660ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.mdk-card-fg-active .mdk-fg-pill {
+  border-color: transparent;
+  box-shadow: none;
+  animation: mdk-fg-pill-sync 660ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes mdk-fg-text-sync {
+  0% {
+    color: #062a2c;
+    text-shadow: none;
+  }
+  65% {
+    color: #062a2c;
+    text-shadow: none;
+  }
+  100% {
+    color: #ffffff;
+    text-shadow: 0 1px 4px rgba(4, 24, 28, 0.62), 0 0 8px rgba(4, 24, 28, 0.36);
+  }
+}
+
+@keyframes mdk-fg-sub-sync {
+  0% {
+    color: color-mix(in srgb, rgb(var(--accent-primary)) 82%, #042022);
+  }
+  65% {
+    color: color-mix(in srgb, rgb(var(--accent-primary)) 82%, #042022);
+  }
+  100% {
+    color: #ffeba8;
+  }
+}
+
+@keyframes mdk-fg-pill-sync {
+  0% {
+    background-color: rgb(var(--accent-primary) / 0.14);
+    color: #062a2c;
+  }
+  65% {
+    background-color: rgb(var(--accent-primary) / 0.14);
+    color: #062a2c;
+  }
+  100% {
+    background-color: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+  }
+}
+
+/* 减弱动态效果偏好兜底：直接清晰展示正负形反色与完整映花切换 */
+@media (prefers-reduced-motion: reduce) {
+  .mdk-stage--active .mdk-corner-arc,
+  .mdk-stage--active .mdk-diamond-wrap,
+  .mdk-stage--active .mdk-mini-diamond,
+  .mdk-stage--active .mdk-morph-flash,
+  .mdk-stage--active .mdk-slash-arc,
+  .mdk-stage--active .mdk-glint {
+    animation: none;
+    opacity: 0;
+  }
+  .mdk-stage--active .mdk-king-body,
+  .mdk-stage--active .mdk-sword-up,
+  .mdk-stage--active .mdk-sword-down,
+  .mdk-stage--active .mdk-real-diamond {
+    animation: none;
+    opacity: 0.96;
+    transform: none;
+    clip-path: none;
+  }
+  .mdk-card-fg-active .mdk-fg-text,
+  .mdk-card-fg-active .mdk-fg-sub,
+  .mdk-card-fg-active .mdk-fg-pill {
+    animation: none;
+  }
+}

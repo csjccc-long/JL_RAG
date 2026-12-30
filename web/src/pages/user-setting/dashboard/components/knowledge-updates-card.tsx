@@ -146,21 +146,34 @@ export function KnowledgeUpdatesCard({
     });
   }, [knowledgeBases, t]);
 
-  // 当前可见窗口切片并计算窗口内真实百分比占比
+  // 当前可见窗口切片并严格按当前窗口真实数据计算占比与柱体高度（保证柱高、标签、气泡 100% 对应）
   const safeStart = Math.max(0, Math.min(windowStart, maxStart));
   const bars = useMemo<CapsuleBar[]>(() => {
     const slice = allMonthBars.slice(safeStart, safeStart + barCount);
     const sumVal = slice.reduce((s, b) => s + b.value, 0);
-    return slice.map((b) => ({
-      ...b,
-      sharePct: sumVal > 0 ? Math.round((b.value / sumVal) * 100) : 0,
-    }));
+    const windowMax = Math.max(1, ...slice.map((b) => b.value));
+    const isWindowEmpty = sumVal === 0;
+    return slice.map((b) => {
+      const sharePct = sumVal > 0 ? Math.round((b.value / sumVal) * 100) : 0;
+      const heightPct = isWindowEmpty
+        ? 14
+        : b.value === 0
+          ? 12
+          : Math.max(26, Math.round(24 + (b.value / windowMax) * 70));
+      return {
+        ...b,
+        heightPct,
+        sharePct,
+      };
+    });
   }, [allMonthBars, safeStart, barCount]);
 
   const peakIdx = useMemo(() => {
     let best = 0;
     bars.forEach((b, idx) => {
-      if (b.heightPct >= bars[best].heightPct) best = idx;
+      if (b.value > bars[best].value || (b.value === bars[best].value && idx > best)) {
+        best = idx;
+      }
     });
     return best;
   }, [bars]);
@@ -381,44 +394,36 @@ export function KnowledgeUpdatesCard({
                 className="relative flex h-full cursor-pointer flex-col items-center justify-end"
                 onPointerEnter={() => setHoveredIdx(idx)}
               >
-                {/* 悬浮气泡精准定位在当前柱顶正上方（首尾柱自动贴边防裁切） */}
-                {isActive && (
-                  <motion.div
-                    layoutId="kb-capsule-hover-tip"
-                    transition={{
-                      type: 'spring',
-                      stiffness: 460,
-                      damping: 32,
-                    }}
-                    className={`pointer-events-none absolute z-20 flex flex-col ${
-                      idx === 0
-                        ? 'left-0 items-start'
-                        : idx === bars.length - 1
-                          ? 'right-0 items-end'
-                          : 'left-1/2 -translate-x-1/2 items-center'
-                    }`}
-                    style={{ bottom: `calc(${bar.heightPct}% + 7px)` }}
-                  >
-                    <span className="whitespace-nowrap rounded-full border border-[rgb(var(--accent-primary))]/30 bg-bg-base px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-text-primary shadow-[0_6px_16px_-4px_rgba(0,190,180,0.32)]">
-                      {bar.sharePct}%
-                    </span>
-                    <span
-                      className={`h-1.5 w-0.5 rounded-full bg-[rgb(var(--accent-primary))] ${
-                        idx === 0
-                          ? 'ml-3'
-                          : idx === bars.length - 1
-                            ? 'mr-3'
-                            : ''
-                      }`}
-                    />
-                  </motion.div>
-                )}
-
-                {/* 柱体容器：带回弹弹性升起与悬停浮起 */}
+                {/* 柱体容器：气泡直接锚定在当前柱体正上方，彻底消除 layoutId 与 translate 冲突导致的漂移错位 */}
                 <div
                   className="relative w-full"
                   style={{ height: `${bar.heightPct}%` }}
                 >
+                  {isActive && (
+                    <motion.div
+                      key={`tip-${bar.key}`}
+                      initial={{ opacity: 0, y: 4, scale: 0.92 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                      className="pointer-events-none absolute bottom-[calc(100%+6px)] left-0 right-0 z-20 flex flex-col items-center"
+                    >
+                      <span
+                        className={`whitespace-nowrap rounded-full border border-[rgb(var(--accent-primary))]/30 bg-bg-base px-2 py-0.5 text-[10.5px] font-semibold tabular-nums text-text-primary shadow-[0_6px_16px_-4px_rgba(0,190,180,0.32)] ${
+                          idx === 0
+                            ? 'translate-x-2'
+                            : idx === bars.length - 1
+                              ? '-translate-x-2'
+                              : ''
+                        }`}
+                      >
+                        {bar.value > 0
+                          ? `${bar.value} · ${bar.sharePct}%`
+                          : '0'}
+                      </span>
+                      <span className="h-1.5 w-0.5 rounded-full bg-[rgb(var(--accent-primary))]" />
+                    </motion.div>
+                  )}
+
                   <motion.div
                     initial={{ scaleY: 0, opacity: 0.35 }}
                     animate={{

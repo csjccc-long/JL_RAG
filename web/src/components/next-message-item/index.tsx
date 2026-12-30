@@ -44,7 +44,7 @@ import { Atom, ChevronDown, ChevronUp } from 'lucide-react';
 import { DocumentDownloadButton } from '../document-download-button';
 import { LoadingDots } from '../loading-dots';
 import MarkdownContent from '../next-markdown-content';
-import { AgentAvatar } from '../agent-avatar';
+import { ChatMascotAvatar } from '@/pages/next-chats/chat/components/chat-mascot-avatar';
 import { RAGFlowAvatar } from '../ragflow-avatar';
 import { useTheme } from '../theme-provider';
 import { Button } from '../ui/button';
@@ -214,14 +214,13 @@ function MessageItem({
                 name={nickname}
                 isPerson
               />
-            ) : avatarDialog || agentName ? (
-              <RAGFlowAvatar
-                avatar={avatarDialog as string}
-                name={agentName}
-                isPerson
-              />
             ) : (
-              <AgentAvatar seed={avatarSeed} size={40} />
+              <ChatMascotAvatar
+                variant="fluffy"
+                seed={avatarSeed || agentName || conversationId || 'ops'}
+                size={38}
+                thinking={loading && isAssistant}
+              />
             ))}
           <section className="flex-col gap-2 flex-1">
             <div className="flex justify-between items-center">

@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/dialog';
 import { IFlow } from '@/interfaces/database/agent';
 import { IDataset } from '@/interfaces/database/dataset';
+import { ChatMascotAvatar } from '@/pages/next-chats/chat/components/chat-mascot-avatar';
 import { formatDate } from '@/utils/date';
 import { BookPlus } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
@@ -111,10 +112,10 @@ export function PublishConfirmDialog({
 
             <section className="bg-bg-input px-2.5 py-4 rounded border border-border-default">
               <div className="flex gap-2.5 items-center">
-                <RAGFlowAvatar
-                  avatar={agentDetail.avatar}
-                  name={agentDetail.title}
-                  className="size-8"
+                <ChatMascotAvatar
+                  variant="fluffy"
+                  seed={agentDetail.id || agentDetail.title}
+                  size={36}
                 />
                 <span className="text-text-primary text-lg">
                   {agentDetail.title}

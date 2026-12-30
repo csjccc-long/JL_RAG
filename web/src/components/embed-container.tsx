@@ -23,6 +23,7 @@ import { Button } from './ui/button';
 type EmbedContainerProps = {
   title: string;
   avatar?: string;
+  avatarNode?: React.ReactNode;
   handleReset?(): void;
   hideReset?: boolean;
 } & PropsWithChildren;
@@ -30,6 +31,7 @@ type EmbedContainerProps = {
 export function EmbedContainer({
   title,
   avatar,
+  avatarNode,
   children,
   handleReset,
   hideReset = false,
@@ -45,12 +47,14 @@ export function EmbedContainer({
       <div className="w-full h-full md:w-[80vw] md:h-auto border-0 md:border rounded-none md:rounded-lg">
         <div className="flex justify-between items-center border-b p-3 relative">
           <div className="flex gap-2 items-center absolute left-1/2 -translate-x-1/2 md:static md:left-auto md:translate-x-0">
-            <RAGFlowAvatar
-              avatar={avatar}
-              name={title}
-              isPerson
-              className="size-5 md:size-10"
-            />
+            {avatarNode ?? (
+              <RAGFlowAvatar
+                avatar={avatar}
+                name={title}
+                isPerson
+                className="size-5 md:size-10"
+              />
+            )}
             <div className="md:text-xl text-foreground">{title}</div>
           </div>
           <div className="flex md:hidden items-center">

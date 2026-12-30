@@ -12,6 +12,7 @@ import axios, {
   type InternalAxiosRequestConfig,
 } from 'axios';
 import request from '@/utils/next-request';
+import { DEMO_AGENT_TEMPLATES } from './agent-templates-fixture';
 import fixtures from './fixtures.json';
 
 type Json = any;
@@ -685,7 +686,7 @@ const resolveApi = (
     return resolveDefaultModelPatch(body);
   }
   if (path === '/api/v1/providers') return f.providers;
-  if (path === '/api/v1/agents/templates') return ok([]);
+  if (path === '/api/v1/agents/templates') return ok(DEMO_AGENT_TEMPLATES);
   if (path === '/api/v1/datasets/metadata/flattened') return ok({});
 
   // 知识库

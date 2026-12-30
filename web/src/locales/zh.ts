@@ -1505,7 +1505,7 @@ NER：使用 spaCy NER 和基于规则的关键词提取来抽取 Entities 和 R
           },
           mode: {
             line: '曲线',
-            terrain: '3D',
+            terrain: '增长',
           },
           note: {
             scenery: '山体是背景，顶线是真实读数',

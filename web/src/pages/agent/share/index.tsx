@@ -1,4 +1,5 @@
 import { EmbedContainer } from '@/components/embed-container';
+import { ChatMascotAvatar } from '@/pages/next-chats/chat/components/chat-mascot-avatar';
 import { FileUploadProps } from '@/components/file-upload';
 import { NextMessageInput } from '@/components/message-input/next';
 import MessageItem from '@/components/next-message-item';
@@ -120,6 +121,13 @@ const ChatContainer = () => {
       <EmbedContainer
         title={inputsData.title}
         avatar={inputsData.avatar}
+        avatarNode={
+          <ChatMascotAvatar
+            variant="fluffy"
+            seed={inputsData.title || conversationId}
+            size={38}
+          />
+        }
         handleReset={handleReset}
         hideReset={sendLoading}
       >
@@ -151,6 +159,7 @@ const ChatContainer = () => {
                     }
                     isShare={true}
                     avatarDialog={inputsData.avatar}
+                    avatarSeed={inputsData.title || conversationId}
                     agentName={inputsData.title}
                     index={i}
                     clickDocumentButton={clickDocumentButton}
