@@ -79,8 +79,6 @@ async def datahub_ragas_start_run(tenant_id):
 async def datahub_ragas_get_run(tenant_id, run_id):
     try:
         run = ragas_eval_service.get_eval_run(tenant_id, run_id)
-        if not run:
-            return get_error_data_result(message=f"Evaluation run '{run_id}' not found")
         return get_result(data=run)
     except Exception as e:
         logging.exception(e)
@@ -92,9 +90,7 @@ async def datahub_ragas_get_run(tenant_id, run_id):
 @add_tenant_id_to_kwargs
 async def datahub_ragas_delete_run(tenant_id, run_id):
     try:
-        ok = ragas_eval_service.delete_eval_run(tenant_id, run_id)
-        if not ok:
-            return get_error_data_result(message=f"Evaluation run '{run_id}' not found")
+        ragas_eval_service.delete_eval_run(tenant_id, run_id)
         return get_result(data={"deleted": run_id})
     except Exception as e:
         logging.exception(e)

@@ -291,8 +291,17 @@ export function Component() {
       return runId;
     },
     onSuccess: (deletedId) => {
+      // 先从本地列表缓存与详情缓存中立即移除，避免 useEffect 竞态重新选中已删除 ID
+      queryClient.removeQueries({ queryKey: ['datahub', 'ragas', 'run', deletedId] });
+      queryClient.setQueryData<RagasRunRecord[]>(
+        ['datahub', 'ragas', 'runs'],
+        (prev) => (prev ? prev.filter((r) => r.id !== deletedId) : prev),
+      );
       if (selectedRunId === deletedId) {
-        setSelectedRunId('');
+        const remaining = (
+          queryClient.getQueryData<RagasRunRecord[]>(['datahub', 'ragas', 'runs']) ?? []
+        ).filter((r) => r.id !== deletedId);
+        setSelectedRunId(remaining[0]?.id ?? '');
       }
       queryClient.invalidateQueries({ queryKey: ['datahub', 'ragas', 'runs'] });
     },

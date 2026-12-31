@@ -53,6 +53,7 @@ _BENCHMARKS_ROOT = _PROJECT_ROOT / "conf" / "eval_benchmarks"
 _STORE_PATH = _PROJECT_ROOT / "logs" / "ragas_eval_runs.json"
 _STORE_LOCK = threading.Lock()
 _RUNNING_TASKS: dict[str, asyncio.Task] = {}
+_DELETED_RUN_IDS: set[str] = set()
 
 BENCHMARK_CATALOG: list[dict[str, Any]] = [
     {
@@ -123,6 +124,8 @@ def _save_runs_store(runs: list[dict[str, Any]]) -> None:
 
 
 def _upsert_run(run_record: dict[str, Any]) -> None:
+    if run_record.get("id") in _DELETED_RUN_IDS:
+        return
     runs = _load_runs_store()
     found = False
     for idx, item in enumerate(runs):
@@ -269,6 +272,7 @@ def get_eval_run(tenant_id: str, run_id: str) -> dict[str, Any] | None:
 
 
 def delete_eval_run(tenant_id: str, run_id: str) -> bool:
+    _DELETED_RUN_IDS.add(run_id)
     runs = _load_runs_store()
     next_runs = [r for r in runs if not (r.get("tenant_id") == tenant_id and r.get("id") == run_id)]
     if len(next_runs) == len(runs):
