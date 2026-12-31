@@ -42,6 +42,8 @@ export interface NewTeamSpec {
   title: string;
   /** the node's own name, shown on the canvas */
   nodeName: string;
+  /** dedicated planner & progress coordinator bot name */
+  plannerName?: string;
   process: AgentTeamProcess;
   workers: IAgentTeamWorker[];
   seed: ProcessSeedText;
@@ -67,6 +69,7 @@ export const planTeam = (
   workers: IAgentTeamWorker[],
   seed: ProcessSeedText,
   rounds = 1,
+  plannerName?: string,
 ): PlannedTeam => {
   const judge =
     JUDGE_PROCESSES.includes(process) && workers.length > 1
@@ -79,10 +82,11 @@ export const planTeam = (
         ? workers.slice(0, -1)
         : workers;
   const tasks = answering.length ? tasksFor(answering, seed) : [];
-  const manager =
-    process === 'hierarchical'
-      ? (managerFor(workers, seed) as Record<string, unknown>)
-      : {};
+  // 所有协作模式均以规划统筹 Bot（manager）作为主脑制定计划并跟进进度
+  const manager = managerFor(workers, seed, plannerName) as Record<
+    string,
+    unknown
+  >;
 
   return {
     tasks,
@@ -99,7 +103,13 @@ export const buildTeamDsl = (spec: NewTeamSpec): DSL => {
   const name = teamNodeName(spec.nodeName);
   const componentId = `AgentTeam:${name}`;
   const rounds = spec.rounds ?? 1;
-  const plan = planTeam(spec.process, spec.workers, spec.seed, rounds);
+  const plan = planTeam(
+    spec.process,
+    spec.workers,
+    spec.seed,
+    rounds,
+    spec.plannerName || spec.title,
+  );
   const prologue = spec.prologue ?? '';
   const content = `{${componentId}@content}`;
 

@@ -9,6 +9,7 @@ import { AgentTeamKeys } from './use-agent-teams';
 
 export interface CreateTeamInput {
   title: string;
+  plannerName?: string;
   process: AgentTeamProcess;
   /** the agents that become this team's members, in the order they were picked */
   workerIds: string[];
@@ -29,6 +30,7 @@ export const useCreateTeam = () => {
       const dsl = buildTeamDsl({
         title: input.title,
         nodeName: teamNodeName(input.title),
+        plannerName: input.plannerName || input.title,
         process: input.process,
         workers,
         seed: input.seed,

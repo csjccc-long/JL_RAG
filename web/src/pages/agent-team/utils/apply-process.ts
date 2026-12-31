@@ -99,7 +99,7 @@ export const seedExpectedText = (): string =>
   '你的判断、依据与建议，能直接汇总进团队的最终答复。';
 
 export const managerBrief = (teamName: string): string =>
-  `你是「${teamName || '团队'}」的主管。收到任务后先把它拆成互相独立的子任务，再逐个用 delegate_task 派给最合适的成员；每个成员只做一件明确的事。最后汇总他们的结论，给出你自己的最终答复，不要直接替成员完成工作。`;
+  `你是「${teamName || '协作团队'}」的专属规划统筹 Bot。收到任务后先制定清晰的执行计划与分工检查点，按选定协作模式调度并持续跟进每位队员的进展与产出质量，最后确保团队交付完整、有据可查的最终结论。`;
 
 /** one task per member, so a team that only ever had a manager becomes runnable */
 export const tasksFor = (
@@ -112,10 +112,11 @@ export const tasksFor = (
     expected_output: seed.expected || seedExpectedText(),
   }));
 
-/** a manager stands on the crew's own model, so it runs without new setup */
+/** a planner/manager bot stands on the crew's own model, so it runs without new setup */
 export const managerFor = (
   workers: IAgentTeamWorker[],
   seed: ProcessSeedText,
+  plannerName?: string,
 ): IAgentTeamAgentConfig | Record<string, never> => {
   const seedWorker =
     workers.find(
@@ -124,7 +125,11 @@ export const managerFor = (
     ) ?? workers[0];
   const params = asRecord(seedWorker?.agent?.params);
   if (Object.keys(params).length === 0) return {};
-  return { params: { ...clone(params), sys_prompt: seed.manager } };
+  return {
+    name: (plannerName || '').trim() || '规划统筹 Bot',
+    role: '规划统筹 Bot',
+    params: { ...clone(params), sys_prompt: seed.manager },
+  } as IAgentTeamAgentConfig;
 };
 
 const hasManager = (manager: unknown): boolean =>
@@ -184,17 +189,18 @@ export const applyTeamProcess = (
   const shelvedManager = form.manager;
   const shelvedJudge = typeof form.judge === 'string' ? form.judge : '';
 
+  // 所有协作模式均统一保留规划统筹 Bot（manager）用于制定计划与跟进进度
+  const resolvedManager = hasManager(manager)
+    ? manager
+    : hasManager(shelvedManager)
+      ? shelvedManager
+      : managerFor(workers, seed, options.teamName);
+  manager = clone(resolvedManager);
+
   if (process === 'hierarchical') {
     tasks = [];
     judge = '';
-    const candidate = hasManager(manager)
-      ? manager
-      : hasManager(shelvedManager)
-        ? shelvedManager
-        : managerFor(workers, seed);
-    manager = clone(candidate);
   } else {
-    manager = {};
     const usable = tasks.filter((task) =>
       resolvesToWorker(workers, (task as IAgentTeamTask)?.worker),
     );
@@ -225,21 +231,11 @@ export const applyTeamProcess = (
     const nextForm = asRecord(data.form);
     Object.assign(nextForm, {
       process,
+      manager,
       tasks,
-      judge,
+      judge: process === 'hierarchical' ? judge : judge || shelvedJudge,
       max_delegations: delegations,
     });
-    if (process === 'hierarchical') {
-      /* what actually runs */
-      nextForm.manager = manager;
-    } else {
-      /* parked, not deleted: the canvas still shows the brief someone wrote,
-         and switching back to hierarchical picks it up again */
-      nextForm.manager = hasManager(previousManager)
-        ? previousManager
-        : shelvedManager;
-      nextForm.judge = judge || shelvedJudge;
-    }
     data.form = nextForm;
   }
 

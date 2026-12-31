@@ -636,8 +636,9 @@ class AgentTeamParam(ComponentParamBase):
                 registry.resolve(self.judge.strip())
             return True
 
+        # 所有协作模式均支持携带规划统筹 Bot（manager）用于开局制定计划与进度跟进
         if self.manager:
-            raise ValueError(f"[AgentTeam] Manager is not supported by the {self.process} process")
+            _agent_params_from_spec(self.manager, component="AgentTeam")
         team_tasks = _resolve_team_tasks(registry, self.tasks, self.process)
         judge = self.judge.strip()
         if judge:
@@ -736,19 +737,112 @@ class AgentTeam(ComponentBase):
         if hasattr(self, "_hook_manager") and self._hook_manager is not None:
             self._hook_manager.reset()
         with blackboard_scope(self._blackboard):
-            if self._param.process == SEQUENTIAL_PROCESS:
-                return await self._invoke_sequential_async(**kwargs)
-            if self._param.process == PARALLEL_PROCESS:
-                return await self._invoke_parallel_async(**kwargs)
-            if self._param.process == VOTE_PROCESS:
-                return await self._invoke_vote_async(**kwargs)
-            if self._param.process == DEBATE_PROCESS:
-                return await self._invoke_debate_async(**kwargs)
-            if self._param.process == CONSENSUS_PROCESS:
-                return await self._invoke_consensus_async(**kwargs)
             if self._param.process == PLAN_AND_EXECUTE_PROCESS:
                 return await self._invoke_plan_and_execute_async(**kwargs)
-            return await self._invoke_hierarchical_async(**kwargs)
+            if self._param.process == HIERARCHICAL_PROCESS:
+                return await self._invoke_hierarchical_async(**kwargs)
+
+            planner_meta = await self._run_planner_briefing_async(**kwargs)
+            run_kwargs = dict(kwargs)
+            if planner_meta and planner_meta.get("plan_text"):
+                existing_ctx = str(run_kwargs.get("context") or "").strip()
+                plan_block = f"TEAM EXECUTION PLAN ({planner_meta.get('name') or 'Planner Bot'}):\n{planner_meta['plan_text']}"
+                run_kwargs["context"] = f"{existing_ctx}\n\n{plan_block}".strip() if existing_ctx else plan_block
+
+            if self._param.process == SEQUENTIAL_PROCESS:
+                result = await self._invoke_sequential_async(**run_kwargs)
+            elif self._param.process == PARALLEL_PROCESS:
+                result = await self._invoke_parallel_async(**run_kwargs)
+            elif self._param.process == VOTE_PROCESS:
+                result = await self._invoke_vote_async(**run_kwargs)
+            elif self._param.process == DEBATE_PROCESS:
+                result = await self._invoke_debate_async(**run_kwargs)
+            elif self._param.process == CONSENSUS_PROCESS:
+                result = await self._invoke_consensus_async(**run_kwargs)
+            else:
+                result = await self._invoke_hierarchical_async(**run_kwargs)
+
+            if planner_meta:
+                structured = self.output("structured")
+                if isinstance(structured, dict):
+                    structured = dict(structured)
+                    structured["planner"] = planner_meta
+                    self.set_output("structured", structured)
+            return result
+
+    def _has_planner_manager(self) -> bool:
+        if not isinstance(self._param.manager, Mapping) or not self._param.manager:
+            return False
+        raw = self._param.manager.get("params") if isinstance(self._param.manager.get("params"), Mapping) else self._param.manager
+        return isinstance(raw, Mapping) and bool(raw)
+
+    async def _run_planner_briefing_async(self, **kwargs) -> dict[str, Any] | None:
+        """Run the team's Planner Bot before member execution to create a concise plan and track progress."""
+        if not self._has_planner_manager():
+            return None
+        user_prompt = str(kwargs.get("user_prompt") or "").strip()
+        if not user_prompt:
+            return None
+        manager_params = _agent_params_from_spec(self._param.manager, component="AgentTeam")
+        planner_name = str(
+            (self._param.manager.get("name") if isinstance(self._param.manager, Mapping) else "")
+            or manager_params.get("name")
+            or "规划统筹 Bot"
+        ).strip()
+        briefing_sys = (
+            "You are the dedicated Planner & Progress Coordinator Bot for this multi-agent team.\n"
+            f"Collaboration mode: {self._param.process}.\n"
+            f"Team roster:\n{self._registry.describe()}\n"
+            "Before the specialists execute, produce a concise, actionable execution plan (3-5 bullet points) "
+            "specifying each member's focus, key checkpoints, and quality criteria."
+        )
+        progress_id = record_start(
+            self._progress_task_id,
+            component_id=self._id,
+            worker_id="planner",
+            worker_name=planner_name,
+            role="planner",
+            task=f"制定《{self._param.process}》协作计划并跟进队员进度",
+            context=user_prompt,
+            process=self._param.process,
+            round_index=0,
+            task_index=0,
+            sequence=0,
+        )
+        t0 = time.monotonic()
+        try:
+            planner = self._build_role_agent("planner", extra_sys_prompt=briefing_sys)
+            await planner._invoke_async(
+                user_prompt=user_prompt,
+                reasoning="",
+                context=str(kwargs.get("context") or ""),
+            )
+            elapsed_ms = int((time.monotonic() - t0) * 1000)
+            if planner.error():
+                raise DelegationError(str(planner.error()))
+            plan_text = str(planner.output("content") or "").strip()
+            self._finish_progress(progress_id, status="ok", result=plan_text, elapsed_ms=elapsed_ms)
+            if self._blackboard is not None and plan_text:
+                self._blackboard.post("planner", "execution_plan", plan_text)
+            return {
+                "name": planner_name,
+                "process": self._param.process,
+                "status": "ok",
+                "plan_text": plan_text,
+                "elapsed_ms": elapsed_ms,
+            }
+        except Exception as exc:
+            elapsed_ms = int((time.monotonic() - t0) * 1000)
+            _logger.warning("[AgentTeam] planner briefing skipped due to error: %s", exc)
+            self._finish_progress(progress_id, status="error", error=str(exc), elapsed_ms=elapsed_ms)
+            return {
+                "name": planner_name,
+                "process": self._param.process,
+                "status": "fallback",
+                "plan_text": "",
+                "error": str(exc),
+                "elapsed_ms": elapsed_ms,
+            }
 
     def _build_role_agent(self, role: str, extra_sys_prompt: str = ""):
         from agent.component import component_class

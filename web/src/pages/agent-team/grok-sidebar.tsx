@@ -2,11 +2,14 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowLeft,
+  Bot,
+  ChevronRight,
   ExternalLink,
   Layers,
   PanelLeftClose,
   Plus,
   RefreshCw,
+  Scale,
   Search,
   X,
 } from 'lucide-react';
@@ -50,6 +53,11 @@ const GrokSidebar = ({
   const [processFilter, setProcessFilter] = useState<'all' | AgentTeamProcess>(
     'all',
   );
+  const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
+
+  const toggleExpand = (key: string) => {
+    setExpandedKeys((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const availableProcesses = useMemo(() => {
     const seen = new Set<AgentTeamProcess>();
@@ -205,88 +213,181 @@ const GrokSidebar = ({
             const key = teamKey(team);
             const active = key === selectedKey;
             const isRunning = key === runningTeamKey;
+            const expanded = Boolean(expandedKeys[key]);
             const Icon = PROCESS_ICONS[team.process];
             const previewWorkers = team.workers.slice(0, 3);
             const overflowCount = Math.max(0, team.workers.length - 3);
+            const plannerTitle = team.plannerName || '规划统筹 Bot';
 
             return (
               <div
                 key={key}
-                role="button"
-                tabIndex={0}
-                data-team-key={key}
-                data-active={String(active)}
-                data-process={team.process}
-                className="gk-team-item"
-                onClick={() => onSelect(team, key)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onSelect(team, key);
-                  }
-                }}
+                className="gk-team-group"
+                data-expanded={String(expanded)}
               >
-                <span className="gk-team-item-icon">
-                  {Icon ? <Icon size={15} /> : null}
-                </span>
-
-                <span className="gk-team-item-body">
-                  <span className="gk-team-item-head">
-                    <span className="gk-team-item-name" title={team.agentTitle}>
-                      {team.agentTitle}
-                    </span>
-                    {isRunning ? (
-                      <span
-                        className="gk-status-dot"
-                        data-state="running"
-                        title="协作执行中"
-                      />
-                    ) : null}
-                  </span>
-
-                  <span className="gk-team-item-meta">
-                    <span className="gk-team-item-proc truncate">
-                      {t(`flow.agentTeam.process.${team.process}.label`)}
-                    </span>
-
-                    {previewWorkers.length > 0 ? (
-                      <span
-                        className="gk-avatar-stack"
-                        title={`${team.workers.length} 位成员`}
-                      >
-                        {previewWorkers.map((w) => (
-                          <span key={w.id} className="gk-avatar-stack-item">
-                            <ChatMascotAvatar
-                              seed={w.agent_id || w.id || w.name || ''}
-                              size={15}
-                              animateEyes={false}
-                            />
-                          </span>
-                        ))}
-                        {overflowCount > 0 ? (
-                          <span className="gk-avatar-stack-more">
-                            +{overflowCount}
-                          </span>
-                        ) : null}
-                      </span>
-                    ) : (
-                      <span>0 成员</span>
-                    )}
-                  </span>
-                </span>
-
-                <button
-                  type="button"
-                  className="gk-team-item-canvas"
-                  title={t('flow.agentTeam.page.viewCanvas')}
-                  aria-label={t('flow.agentTeam.page.viewCanvas')}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenCanvas(team);
+                <div
+                  role="button"
+                  tabIndex={0}
+                  data-team-key={key}
+                  data-active={String(active)}
+                  data-process={team.process}
+                  className="gk-team-item"
+                  onClick={() => onSelect(team, key)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onSelect(team, key);
+                    }
                   }}
                 >
-                  <ExternalLink size={13} />
-                </button>
+                  <button
+                    type="button"
+                    className="gk-team-expand-btn"
+                    data-expanded={String(expanded)}
+                    data-testid={`team-expand-${key}`}
+                    title={expanded ? '收起成员列表' : '展开查看规划 Bot 与队员'}
+                    aria-label={expanded ? '收起成员列表' : '展开查看规划 Bot 与队员'}
+                    aria-expanded={expanded}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleExpand(key);
+                    }}
+                  >
+                    <ChevronRight size={13} />
+                  </button>
+
+                  <span className="gk-team-item-icon">
+                    {Icon ? <Icon size={15} /> : null}
+                  </span>
+
+                  <span className="gk-team-item-body">
+                    <span className="gk-team-item-head">
+                      <span className="gk-team-item-name" title={team.agentTitle}>
+                        {team.agentTitle}
+                      </span>
+                      {isRunning ? (
+                        <span
+                          className="gk-status-dot"
+                          data-state="running"
+                          title="协作执行中"
+                        />
+                      ) : null}
+                    </span>
+
+                    <span className="gk-team-item-meta">
+                      <span className="gk-team-item-proc truncate">
+                        {t(`flow.agentTeam.process.${team.process}.label`)}
+                      </span>
+
+                      {previewWorkers.length > 0 ? (
+                        <span
+                          className="gk-avatar-stack"
+                          title={`规划统筹 Bot + ${team.workers.length} 位队员`}
+                        >
+                          {previewWorkers.map((w) => (
+                            <span key={w.id} className="gk-avatar-stack-item">
+                              <ChatMascotAvatar
+                                seed={w.agent_id || w.id || w.name || ''}
+                                size={15}
+                                animateEyes={false}
+                              />
+                            </span>
+                          ))}
+                          {overflowCount > 0 ? (
+                            <span className="gk-avatar-stack-more">
+                              +{overflowCount}
+                            </span>
+                          ) : null}
+                        </span>
+                      ) : (
+                        <span>0 成员</span>
+                      )}
+                    </span>
+                  </span>
+
+                  <button
+                    type="button"
+                    className="gk-team-item-canvas"
+                    title={t('flow.agentTeam.page.viewCanvas')}
+                    aria-label={t('flow.agentTeam.page.viewCanvas')}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenCanvas(team);
+                    }}
+                  >
+                    <ExternalLink size={13} />
+                  </button>
+                </div>
+
+                {expanded ? (
+                  <div
+                    className="gk-team-members"
+                    data-testid={`team-members-${key}`}
+                  >
+                    <div className="gk-team-member-row gk-team-member-row--planner">
+                      <ChatMascotAvatar
+                        seed={`planner:${team.agentId || team.agentTitle}`}
+                        size={22}
+                        animateEyes={false}
+                      />
+                      <span className="gk-team-member-info">
+                        <span className="gk-team-member-name" title={plannerTitle}>
+                          {plannerTitle}
+                        </span>
+                        <span className="gk-team-member-sub">
+                          制定计划 · 跟进进度
+                        </span>
+                      </span>
+                      <span className="gk-team-member-tag gk-team-member-tag--planner">
+                        <Bot size={10} />
+                        <span>规划 Bot</span>
+                      </span>
+                    </div>
+
+                    {team.workers.length > 0 ? (
+                      team.workers.map((w) => {
+                        const isJudge =
+                          !!team.judge &&
+                          (team.judge === w.id || team.judge === w.name);
+                        return (
+                          <div key={w.id} className="gk-team-member-row">
+                            <ChatMascotAvatar
+                              seed={w.agent_id || w.id || w.name || ''}
+                              size={20}
+                              animateEyes={false}
+                            />
+                            <span className="gk-team-member-info">
+                              <span
+                                className="gk-team-member-name"
+                                title={w.name || w.id}
+                              >
+                                {w.name || w.id}
+                              </span>
+                              {w.role ? (
+                                <span
+                                  className="gk-team-member-sub"
+                                  title={w.role}
+                                >
+                                  {w.role}
+                                </span>
+                              ) : null}
+                            </span>
+                            {isJudge ? (
+                              <span className="gk-team-member-tag gk-team-member-tag--judge">
+                                <Scale size={10} />
+                                <span>裁判</span>
+                              </span>
+                            ) : (
+                              <span className="gk-team-member-tag">队员</span>
+                            )}
+                          </div>
+                        );
+                      })
+                    ) : (
+                      <div className="gk-team-member-empty">暂未指派队员</div>
+                    )}
+                  </div>
+                ) : null}
               </div>
             );
           })

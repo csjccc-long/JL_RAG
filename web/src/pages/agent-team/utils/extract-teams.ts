@@ -20,6 +20,9 @@ export interface IAgentTeamNodeConfig {
   tasks: IAgentTeamTask[];
   judge: string;
   managerLlmId: string;
+  plannerName: string;
+  plannerRole: string;
+  hasPlanner: boolean;
   maxDelegations: number;
   maxDepth: number;
 }
@@ -72,10 +75,23 @@ export const extractTeamNodes = (
     if (!obj || obj.component_name !== AGENT_TEAM_COMPONENT_NAME) return [];
 
     const params = (obj.params ?? {}) as Partial<IAgentTeamForm>;
+    const managerObj = (params.manager ?? {}) as Record<string, any>;
+    const managerParams = (managerObj.params ?? managerObj) as Record<string, any>;
     const managerLlmId =
-      typeof (params.manager as any)?.params?.llm_id === 'string'
-        ? ((params.manager as any).params.llm_id as string)
+      typeof managerParams?.llm_id === 'string'
+        ? (managerParams.llm_id as string)
         : '';
+    const hasPlanner =
+      !!managerParams &&
+      typeof managerParams === 'object' &&
+      Object.keys(managerParams).length > 0;
+    const plannerName =
+      (typeof managerObj.name === 'string' && managerObj.name.trim()) ||
+      (typeof managerParams?.name === 'string' && managerParams.name.trim()) ||
+      '规划统筹 Bot';
+    const plannerRole =
+      (typeof managerObj.role === 'string' && managerObj.role.trim()) ||
+      '规划统筹 Bot';
 
     return [
       {
@@ -85,6 +101,9 @@ export const extractTeamNodes = (
         tasks: normalizeTasks(params.tasks),
         judge: typeof params.judge === 'string' ? params.judge : '',
         managerLlmId,
+        plannerName,
+        plannerRole,
+        hasPlanner,
         maxDelegations:
           typeof params.max_delegations === 'number' ? params.max_delegations : 8,
         maxDepth: typeof params.max_depth === 'number' ? params.max_depth : 3,

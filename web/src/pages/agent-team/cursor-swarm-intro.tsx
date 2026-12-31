@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { disposeThreeObject, disposeWebGLRenderer } from '@/utils/three-dispose';
@@ -486,15 +486,32 @@ export function CursorSwarmIntro({ onComplete }: CursorSwarmIntroProps) {
 
   const popupSpecs = useMemo(() => POPUP_SPECS, []);
 
-  const triggerFinish = () => {
+  const triggerFinish = useCallback((immediate = false) => {
     if (finishedRef.current) return;
     finishedRef.current = true;
     setBackdropClear(true);
     setFading(true);
-    window.setTimeout(() => {
-      onCompleteRef.current();
-    }, 440);
-  };
+    window.setTimeout(
+      () => {
+        onCompleteRef.current();
+      },
+      immediate ? 180 : 440,
+    );
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        triggerFinish(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [triggerFinish]);
 
   useEffect(() => {
     const reduced =
@@ -707,30 +724,15 @@ export function CursorSwarmIntro({ onComplete }: CursorSwarmIntroProps) {
       }
     };
 
-    // 所有剩余 14 个窗口（#1 ~ #14）都发射束缚线段！
-    const tetherSources = popupSpecs.filter((p) => p.id !== 0);
+    // 全部 15 个弹窗均由爆开分裂后的小 3D 鼠标依次疾驰关闭
+    const swarmTargets = popupSpecs;
 
-    // 预先为 14 条线分配在大鼠标 3D 表面上的附着锚点（对应 5 道缠绕绳上的真实 3D 表面点）
-    const ropeAttachLocalPts = tetherSources.map((_, i) => {
-      const band = BIND_BANDS[i % BIND_BANDS.length];
-      const tx = band.ny;
-      const ty = -band.nx;
-      const side = i % 2 === 0 ? 1 : -1;
-      const alongT = side * band.rx * (0.78 + ((i * 7) % 3) * 0.06);
-      const z = (i % 3 === 0 ? 1 : -1) * band.rz * 0.45;
-      return new THREE.Vector3(
-        band.nx * band.offset + tx * alongT,
-        band.ny * band.offset + ty * alongT,
-        z,
-      );
-    });
-
-    /** 爆裂后生成 16 只带拖尾的小 3D 圆角无尾鼠标，从爆炸中心无缝膨出并清空全部剩余 14 个弹窗 */
+    /** 爆裂后生成 17 只带拖尾的小 3D 圆角无尾鼠标，从爆炸中心无缝膨出并清空全部 15 个弹窗 */
     const spawnSwarmCursors = (originX: number, originY: number, nowSec: number) => {
-      const totalSwarm = tetherSources.length + 2;
+      const totalSwarm = swarmTargets.length + 2;
 
       for (let i = 0; i < totalSwarm; i += 1) {
-        const targetSpec = i < tetherSources.length ? tetherSources[i] : null;
+        const targetSpec = i < swarmTargets.length ? swarmTargets[i] : null;
         const targetM = targetSpec ? getPopupMetrics(targetSpec) : null;
         const burstAngle =
           (Math.PI * 2 * i) / totalSwarm + (Math.random() - 0.5) * 0.22;
@@ -802,16 +804,11 @@ export function CursorSwarmIntro({ onComplete }: CursorSwarmIntroProps) {
       }
     };
 
-    // ── 电影级六段紧凑时间轴（秒） ──────────────────────────────────────────
-    const T_CURSOR_IN_START = 0.75;
-    const T_CURSOR_LAND = 1.56;
-    const T_FIRST_CLICK = 1.74;
-    const T_TETHER_START = 1.82; // 全部 14 个窗口同时发射束缚线
-    const T_STRUGGLE_START = 2.08; // 缠绕完成，紧凑猛烈挣扎（0.38s）
-    const T_TIGHTEN_START = 2.46; // 线段迅速绷紧收缩，鼠标表面实时受压下凹（0.48s）
-    const T_SWELL_START = 2.94; // 爆开过渡：极限内缩 -> 骤然过载膨大撑裂束缚绳（0.20s）
-    const T_EXPLODE = 3.14; // 闪爆破壳瞬间：大鼠标溶解 + 16 只小鼠标无缝膨出四散
-    const T_END = 5.02;
+    // ── 爽快三段紧凑时间轴（秒）：弹窗依次铺满 → 大鼠标翻滚入场聚能 → 爆开分裂清屏 ──
+    const T_CURSOR_IN_START = 0.42;
+    const T_SWELL_START = 0.96; // 弹窗铺满瞬间，大鼠标落定中央直接聚能膨大准备分裂
+    const T_EXPLODE = 1.26; // 闪爆破壳：大鼠标溶解 + 17 只带拖尾小鼠标四散关闭全部 15 个弹窗
+    const T_END = 3.12;
 
     const startMs = performance.now();
     let prevMs = startMs;
@@ -819,7 +816,11 @@ export function CursorSwarmIntro({ onComplete }: CursorSwarmIntroProps) {
 
     let bigScreenX = W * 0.5;
     let bigScreenY = H * 0.5;
-    let lastTightenApplied = -1;
+
+    // 禁用旧版 3D 捆绑缆绳
+    wrapCords.forEach((cord) => {
+      cord.visible = false;
+    });
 
     const tick = (nowMs: number) => {
       if (finishedRef.current) return;
@@ -827,7 +828,7 @@ export function CursorSwarmIntro({ onComplete }: CursorSwarmIntroProps) {
       prevMs = nowMs;
       const t = (nowMs - startMs) / 1000;
 
-      // 第 1 幕：满屏黑色弹窗涌现
+      // 第 1 幕：黑色弹窗依次弹出铺满容器
       for (const spec of popupSpecs) {
         if (t >= spec.appearAt && !openedSet.has(spec.id)) {
           markWindow(spec.id, 'open');
@@ -836,78 +837,46 @@ export function CursorSwarmIntro({ onComplete }: CursorSwarmIntroProps) {
 
       ctx.clearRect(0, 0, W, H);
 
-      const p0 = getPopupMetrics(popupSpecs[0]);
       const centerX = W * 0.5;
       const centerY = H * 0.5;
 
-      // 第 2 ~ 3.5 幕：大 3D 鼠标（飞入翻滚 → 点击关闭 → 14 线缠绕挣扎 → 绷紧下凹 → 膨大爆开过渡）
+      // 第 2 幕：大 3D 鼠标立体翻滚飞入中央 → 弹窗铺满时蓄力膨大爆开分裂（无捆绑、无挣扎）
       if (t >= T_CURSOR_IN_START && t < T_EXPLODE + 0.14) {
         bigGroup.visible = true;
 
-        if (t < T_CURSOR_LAND) {
-          // 立体圆角无尾大 3D 鼠标多轴翻滚飞入
+        if (t < T_SWELL_START) {
+          // 立体圆角无尾大 3D 鼠标多轴翻滚飞入中央
           const u = easeOutCubic(
-            (t - T_CURSOR_IN_START) / (T_CURSOR_LAND - T_CURSOR_IN_START),
+            (t - T_CURSOR_IN_START) / (T_SWELL_START - T_CURSOR_IN_START),
           );
           const sx0 = -W * 0.12;
-          const sy0 = H * 1.08;
-          const cx = W * 0.24;
-          const cy = H * 0.12;
+          const sy0 = H * 1.06;
+          const cx = W * 0.28;
+          const cy = H * 0.16;
           const sx =
             (1 - u) * (1 - u) * sx0 +
             2 * (1 - u) * u * cx +
-            u * u * p0.closeX;
+            u * u * centerX;
           const sy =
             (1 - u) * (1 - u) * sy0 +
             2 * (1 - u) * u * cy +
-            u * u * p0.closeY;
-          const wz = lerp(5.4, 0.2, u);
+            u * u * centerY;
+          const wz = lerp(5.2, 0.8, u);
           const wp = screenToWorld(sx, sy, wz);
           bigGroup.position.set(wp.x, wp.y, wp.z);
-          bigGroup.scale.setScalar(lerp(1.28, 0.96, u));
+          bigGroup.scale.setScalar(lerp(1.24, 1.02, u));
           bigGroup.rotation.set(
-            (1 - u) * Math.PI * 2.2,
-            (1 - u) * Math.PI * 3.1,
-            lerp(-1.4, 0.42, u),
+            (1 - u) * Math.PI * 2.0,
+            (1 - u) * Math.PI * 2.8,
+            lerp(-1.2, 0.36, u),
           );
+          bigMat.emissive.setRGB(0.12, 0.72, 1.0);
+          bigMat.emissiveIntensity = u * 0.35;
+          bigMat.opacity = 1;
           bigScreenX = sx;
           bigScreenY = sy;
-        } else if (t < T_TETHER_START) {
-          // 下压点击第 1 个黑色弹窗关闭按钮
-          const clickU = clamp(
-            (t - T_CURSOR_LAND) / (T_TETHER_START - T_CURSOR_LAND),
-            0,
-            1,
-          );
-          const pressDepth = Math.sin(clickU * Math.PI);
-          const wp = screenToWorld(p0.closeX, p0.closeY, 0.2 - pressDepth * 0.55);
-          bigGroup.position.set(wp.x, wp.y, wp.z);
-          bigGroup.scale.setScalar(0.96 - pressDepth * 0.08);
-          bigGroup.rotation.set(pressDepth * 0.48, -pressDepth * 0.25, 0.42);
-          bigScreenX = p0.closeX;
-          bigScreenY = p0.closeY;
-
-          if (t >= T_FIRST_CLICK && !firstClickDone) {
-            firstClickDone = true;
-            markWindow(0, 'closing');
-            spawnRipple(p0.closeX, p0.closeY, 96, '#ff5f57', 0.45);
-            spawnRipple(p0.closeX, p0.closeY, 64, '#38bdf8', 0.36);
-          }
         } else {
-          // ── 第 3 幕：全部 14 个窗口射出束缚线 + 真 3D 缠绕 + 挣扎 + 勒紧下凹 + 爆裂过渡 ──
-          if (!tethersActivated) {
-            tethersActivated = true;
-            setTetherLit(true);
-          }
-
-          const pullU = easeInOutCubic(
-            (t - T_TETHER_START) / (T_STRUGGLE_START - T_TETHER_START),
-          );
-          const tightenU = clamp(
-            (t - T_TIGHTEN_START) / (T_SWELL_START - T_TIGHTEN_START),
-            0,
-            1,
-          );
+          // 弹窗铺满：中央蓄力聚能 → 骤然膨大分裂过渡
           const swellU = clamp(
             (t - T_SWELL_START) / (T_EXPLODE - T_SWELL_START),
             0,
@@ -915,222 +884,74 @@ export function CursorSwarmIntro({ onComplete }: CursorSwarmIntroProps) {
           );
           const dissolveU = clamp((t - T_EXPLODE) / 0.14, 0, 1);
 
-          // 挣扎动作：先剧烈扭甩拉扯，越勒越紧变成高频高压震颤
-          let struggleX = 0;
-          let struggleY = 0;
-          let rotX = 0;
-          let rotY = 0;
-          let rotZ = 0.42;
+          // 短促蓄力收缩（0~0.35）后瞬间反向过载膨大（0.35~1.0）
+          const curScale =
+            swellU < 0.35
+              ? lerp(1.02, 0.86, easeOutCubic(swellU / 0.35))
+              : lerp(0.86, 1.42, easeOutCubic((swellU - 0.35) / 0.65)) +
+                dissolveU * 0.38;
 
-          if (t >= T_STRUGGLE_START && t < T_EXPLODE) {
-            const st = t - T_STRUGGLE_START;
-            const freeAmp = lerp(1, 0.14, tightenU);
-            struggleX =
-              (Math.sin(st * 15.5) * 44 + Math.cos(st * 27.0) * 18) * freeAmp +
-              Math.sin(st * 76) * (6 * tightenU + 10 * swellU);
-            struggleY =
-              (Math.cos(st * 12.8) * 32 + Math.sin(st * 23.0) * 15) * freeAmp +
-              Math.cos(st * 82) * (6 * tightenU + 10 * swellU);
-            // 略微侧转展示鼠标正面与侧面的立体勒痕深度
-            rotX =
-              lerp(0, 0.18, tightenU) +
-              Math.sin(st * 16.5) * 0.72 * freeAmp +
-              Math.sin(st * 66) * 0.16 * tightenU;
-            rotY =
-              lerp(0, -0.26, tightenU) +
-              Math.cos(st * 14.0) * 0.85 * freeAmp +
-              Math.cos(st * 62) * 0.2 * tightenU;
-            rotZ =
-              0.42 +
-              Math.sin(st * 18.0) * 0.48 * freeAmp +
-              Math.sin(st * 72) * 0.1 * tightenU;
-          }
+          bigScreenX = centerX + Math.sin(t * 70) * 4 * swellU;
+          bigScreenY = centerY + Math.cos(t * 76) * 4 * swellU;
 
-          bigScreenX = lerp(p0.closeX, centerX, pullU) + struggleX;
-          bigScreenY = lerp(p0.closeY, centerY, pullU) + struggleY;
-
-          // 缩放曲线：正常 -> 勒紧向内挤压到 0.78 -> 爆前骤然反向膨大到 1.38 -> 溶解消失
-          let curScale = 1.06;
-          if (swellU > 0) {
-            curScale = lerp(0.78, 1.38, easeOutCubic(swellU)) + dissolveU * 0.4;
-          } else {
-            curScale =
-              1.06 -
-              tightenU * 0.28 +
-              Math.sin(t * 58) * 0.025 * tightenU;
-          }
-
-          const wp = screenToWorld(bigScreenX, bigScreenY, 0.9 + tightenU * 0.4 + swellU * 0.6);
+          const wp = screenToWorld(bigScreenX, bigScreenY, 0.8 + swellU * 0.65);
           bigGroup.position.set(wp.x, wp.y, wp.z);
           bigGroup.scale.setScalar(curScale);
-          bigGroup.rotation.set(rotX, rotY, rotZ);
-
-          // 实时应用 3D 鼠标表面受压勒痕下凹变形！（勒紧时凹陷加深，爆前膨大时瞬间撑弹）
-          const indentFactor =
-            swellU > 0
-              ? lerp(1.0, 0.15, easeOutCubic(swellU))
-              : clamp(pullU * 0.18 + tightenU * 0.88, 0, 1);
-          if (Math.abs(indentFactor - lastTightenApplied) > 0.008) {
-            applyRopeIndentation(bigCursorGeo, bigCursorBasePos, indentFactor);
-            lastTightenApplied = indentFactor;
-          }
-
-          // 真 3D 缠绕缆绳：随线段命中浮现、随勒紧向内死死收缩勒进凹槽、爆前被撑大崩断淡出
-          const shootProgress = clamp((t - T_TETHER_START) / 0.28, 0, 1);
-          const cordVisible = shootProgress > 0.65 && dissolveU < 0.8;
-          cordMat.opacity = cordVisible
-            ? clamp((shootProgress - 0.65) / 0.35, 0, 1) * (1 - swellU * 0.85)
-            : 0;
-          cordMat.color.setRGB(
-            lerp(0.35, 1.0, tightenU),
-            lerp(0.82, 0.48 + swellU * 0.5, tightenU),
-            1.0,
+          bigGroup.rotation.set(
+            Math.sin(t * 42) * 0.14 * swellU,
+            Math.cos(t * 38) * 0.18 * swellU,
+            0.36 + swellU * 0.22,
           );
-          cordMat.emissive.setRGB(
-            lerp(0.18, 0.95, tightenU),
-            lerp(0.72, 0.35 + swellU * 0.6, tightenU),
-            1.0,
-          );
-          cordMat.emissiveIntensity = 1.1 + tightenU * 1.6 + swellU * 2.5;
 
-          // 束缚绳真实向内收缩贴合凹痕（半径随 tightenU 从 1.06 收缩至 0.78 勒入机身！）
-          const cordShrinkXY =
-            swellU > 0
-              ? lerp(0.78, 1.32, easeOutCubic(swellU))
-              : lerp(1.08, 0.78, tightenU);
-          const cordShrinkZ =
-            swellU > 0
-              ? lerp(0.68, 1.35, easeOutCubic(swellU))
-              : lerp(1.06, 0.68, tightenU);
-
-          wrapCords.forEach((cord) => {
-            cord.visible = cordVisible;
-            cord.scale.set(cordShrinkXY, cordShrinkXY, cordShrinkZ);
-          });
-
-          // 大鼠标过载发光 + 爆破瞬间溶解透明过渡
           bigMat.emissive.setRGB(
-            lerp(0.12, 0.95, clamp(tightenU + swellU, 0, 1)),
-            lerp(0.7, 0.55 + swellU * 0.45, clamp(tightenU + swellU, 0, 1)),
+            lerp(0.16, 0.96, swellU),
+            lerp(0.75, 0.92, swellU),
             1.0,
           );
-          bigMat.emissiveIntensity = tightenU * 1.2 + swellU * 3.4;
+          bigMat.emissiveIntensity = 0.4 + swellU * 3.4;
           bigMat.opacity = 1 - dissolveU;
 
-          // 先更新大鼠标矩阵，以便精确算出 14 条外部拉绳在 3D 鼠标表面附着点的实时屏幕投影坐标！
-          bigGroup.updateMatrixWorld(true);
-
-          // 绘制全部 14 个窗口射出的束缚线段（随勒紧越来越直、越来越亮、在爆前瞬间崩断）
-          if (t < T_EXPLODE) {
-            const lineHueR = Math.round(lerp(56, 248, clamp(tightenU + swellU * 0.4, 0, 1)));
-            const lineHueG = Math.round(lerp(189, 118 + swellU * 120, clamp(tightenU, 0, 1)));
-            const lineHueB = 255;
-            const strokeMain = `rgba(${lineHueR}, ${lineHueG}, ${lineHueB}, ${(0.8 + tightenU * 0.2) * (1 - swellU * 0.5)})`;
-
+          // 爆前聚能光晕（衔接爆裂分裂的视觉冲击）
+          if (t < T_EXPLODE && swellU > 0) {
             ctx.save();
-            tetherSources.forEach((src, i) => {
-              const m = getPopupMetrics(src);
-              // 14 条线精准吸附在 3D 鼠标表面对应的缠绕收缩点上！
-              const localPt = ropeAttachLocalPts[i].clone();
-              localPt.x *= cordShrinkXY;
-              localPt.y *= cordShrinkXY;
-              localPt.z *= cordShrinkZ;
-              const worldAttach = localPt.applyMatrix4(bigGroup.matrixWorld);
-              const targetScreen = worldToScreen(worldAttach);
-
-              const endX = lerp(m.anchorX, targetScreen.x, shootProgress);
-              const endY = lerp(m.anchorY, targetScreen.y, shootProgress);
-
-              const midX = (m.anchorX + endX) * 0.5;
-              const midY = (m.anchorY + endY) * 0.5;
-              const perpAng =
-                Math.atan2(endY - m.anchorY, endX - m.anchorX) + Math.PI * 0.5;
-              // 挣扎期带大幅度绳索抖动；越勒越紧振幅趋近 0，绷成笔直紧绷的直线！
-              const vibAmp =
-                shootProgress >= 1
-                  ? Math.sin(t * (26 + i * 3.1) + i) *
-                    (14 * Math.pow(1 - tightenU, 1.8) + 1.2 * tightenU)
-                  : 16 * (1 - shootProgress);
-
-              ctx.beginPath();
-              ctx.moveTo(m.anchorX, m.anchorY);
-              ctx.quadraticCurveTo(
-                midX + Math.cos(perpAng) * vibAmp,
-                midY + Math.sin(perpAng) * vibAmp,
-                endX,
-                endY,
-              );
-              ctx.strokeStyle = strokeMain;
-              ctx.lineWidth = lerp(2.0, 3.6, tightenU);
-              ctx.shadowColor = strokeMain;
-              ctx.shadowBlur = 10 + tightenU * 14;
-              ctx.stroke();
-
-              // 亮白高亮核心细线
-              ctx.beginPath();
-              ctx.moveTo(m.anchorX, m.anchorY);
-              ctx.quadraticCurveTo(
-                midX + Math.cos(perpAng) * vibAmp,
-                midY + Math.sin(perpAng) * vibAmp,
-                endX,
-                endY,
-              );
-              ctx.strokeStyle = `rgba(255, 255, 255, ${(0.55 + tightenU * 0.42) * (1 - swellU * 0.4)})`;
-              ctx.lineWidth = lerp(0.85, 1.5, tightenU);
-              ctx.shadowBlur = 0;
-              ctx.stroke();
-
-              // 每个窗口的发射锚点亮点
-              ctx.beginPath();
-              ctx.arc(m.anchorX, m.anchorY, 3 + tightenU * 1.4, 0, Math.PI * 2);
-              ctx.fillStyle = '#ffffff';
-              ctx.fill();
-            });
+            const flashR = lerp(42, 220, easeOutCubic(swellU));
+            const grad = ctx.createRadialGradient(
+              bigScreenX,
+              bigScreenY,
+              0,
+              bigScreenX,
+              bigScreenY,
+              flashR,
+            );
+            grad.addColorStop(0, `rgba(255, 255, 255, ${swellU * 0.92})`);
+            grad.addColorStop(0.4, `rgba(56, 189, 248, ${swellU * 0.56})`);
+            grad.addColorStop(0.75, `rgba(168, 85, 247, ${swellU * 0.28})`);
+            grad.addColorStop(1, 'rgba(168, 85, 247, 0)');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(bigScreenX, bigScreenY, flashR, 0, Math.PI * 2);
+            ctx.fill();
             ctx.restore();
-
-            // 爆前过载能量光晕（随 swellU 急剧膨胀蓄光，衔接爆开过渡）
-            if (swellU > 0) {
-              ctx.save();
-              const flashR = lerp(40, 210, easeOutCubic(swellU));
-              const grad = ctx.createRadialGradient(
-                bigScreenX,
-                bigScreenY,
-                0,
-                bigScreenX,
-                bigScreenY,
-                flashR,
-              );
-              grad.addColorStop(0, `rgba(255, 255, 255, ${swellU * 0.92})`);
-              grad.addColorStop(0.4, `rgba(56, 189, 248, ${swellU * 0.55})`);
-              grad.addColorStop(0.75, `rgba(168, 85, 247, ${swellU * 0.28})`);
-              grad.addColorStop(1, 'rgba(168, 85, 247, 0)');
-              ctx.fillStyle = grad;
-              ctx.beginPath();
-              ctx.arc(bigScreenX, bigScreenY, flashR, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.restore();
-            }
           }
         }
       } else {
         bigGroup.visible = false;
       }
 
-      // ── 第 4 幕：爆裂瞬间 + 16 只带拖尾的小 3D 鼠标清空全部 14 个剩余弹窗 ──
+      // ── 第 3 幕：闪爆分裂 + 17 只带拖尾的小 3D 鼠标疾驰清空全部 15 个弹窗 ──
       if (t >= T_EXPLODE) {
         if (!swarmSpawned) {
           swarmSpawned = true;
-          setTetherLit(false);
-          spawnRipple(bigScreenX, bigScreenY, 390, '#ffffff', 0.55);
-          spawnRipple(bigScreenX, bigScreenY, 290, '#38bdf8', 0.65);
-          spawnRipple(bigScreenX, bigScreenY, 210, '#c084fc', 0.5);
+          spawnRipple(bigScreenX, bigScreenY, 390, '#ffffff', 0.52);
+          spawnRipple(bigScreenX, bigScreenY, 290, '#38bdf8', 0.62);
+          spawnRipple(bigScreenX, bigScreenY, 210, '#c084fc', 0.48);
           spawnExplosionSparks(bigScreenX, bigScreenY);
           spawnSwarmCursors(bigScreenX, bigScreenY, t);
         }
 
         const sinceExplode = t - T_EXPLODE;
 
-        // 爆裂中心短促闪光核（0.24s 快速消散，衔接膨大爆开的极强爽感）
+        // 爆裂中心短促闪光核
         if (sinceExplode < 0.24) {
           const fu = sinceExplode / 0.24;
           const flashR = lerp(220, 420, easeOutCubic(fu));
@@ -1150,24 +971,6 @@ export function CursorSwarmIntro({ onComplete }: CursorSwarmIntroProps) {
           ctx.beginPath();
           ctx.arc(bigScreenX, bigScreenY, flashR, 0, Math.PI * 2);
           ctx.fill();
-          ctx.restore();
-        }
-
-        // 14 条束缚线段齐刷刷崩断向各自弹窗急速回弹消散
-        if (sinceExplode < 0.28) {
-          const snapU = easeOutCubic(sinceExplode / 0.28);
-          ctx.save();
-          tetherSources.forEach((src) => {
-            const m = getPopupMetrics(src);
-            const curX = lerp(bigScreenX, m.anchorX, snapU);
-            const curY = lerp(bigScreenY, m.anchorY, snapU);
-            ctx.beginPath();
-            ctx.moveTo(m.anchorX, m.anchorY);
-            ctx.lineTo(curX, curY);
-            ctx.strokeStyle = `rgba(192, 132, 252, ${(1 - snapU) * 0.85})`;
-            ctx.lineWidth = 2.8 * (1 - snapU);
-            ctx.stroke();
-          });
           ctx.restore();
         }
 
@@ -1434,9 +1237,12 @@ export function CursorSwarmIntro({ onComplete }: CursorSwarmIntroProps) {
       <button
         type="button"
         className="csi-skip-btn"
-        onClick={triggerFinish}
+        onClick={() => triggerFinish(true)}
+        aria-label="按 ESC 跳过入场动画"
       >
-        跳过入场
+        <span>按</span>
+        <kbd className="csi-skip-kbd">ESC</kbd>
+        <span>跳过入场</span>
       </button>
     </div>
   );

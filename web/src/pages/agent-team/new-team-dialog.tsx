@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, Loader2, Plus, Search } from 'lucide-react';
+import { Bot, Check, ChevronDown, Loader2, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -44,6 +44,8 @@ const NewTeamDialog = ({
   const { t } = useTranslation();
   const create = useCreateTeam();
   const [title, setTitle] = useState('');
+  const [plannerBriefText, setPlannerBriefText] = useState('');
+  const [showPlannerPrompt, setShowPlannerPrompt] = useState(false);
   const [process, setProcess] = useState<AgentTeamProcess>('parallel');
   const [picked, setPicked] = useState<string[]>([]);
   const [touched, setTouched] = useState(false);
@@ -60,6 +62,8 @@ const NewTeamDialog = ({
   useEffect(() => {
     if (!open) return;
     setTitle(freshName);
+    setPlannerBriefText('');
+    setShowPlannerPrompt(false);
     setPicked([]);
     setProcess('parallel');
     setTouched(false);
@@ -95,15 +99,17 @@ const NewTeamDialog = ({
     setTouched(true);
     if (!canSubmit) return;
     const name = title.trim();
+    const customBrief = plannerBriefText.trim();
     create.mutate(
       {
         title: name,
+        plannerName: `${name} · 规划统筹`,
         process,
         workerIds: picked,
         seed: {
           task: seedTaskText,
           expected: seedExpectedText(),
-          manager: managerBrief(name),
+          manager: customBrief || managerBrief(name),
         },
         prologue: t('flow.agentTeam.page.newTeamPrologue'),
       },
@@ -113,36 +119,73 @@ const NewTeamDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[640px] rounded-2xl">
+      <DialogContent className="max-w-[660px] rounded-2xl">
         <DialogHeader>
-          <DialogTitle>{t('flow.agentTeam.page.newTeam')}</DialogTitle>
+          <DialogTitle>新建协作规划 Bot</DialogTitle>
           <DialogDescription>
-            {t('flow.agentTeam.page.newTeamDesc')}
+            先创建专属的计划与进度跟进 Bot 作为团队主脑，再选择协作模式并指派队员
           </DialogDescription>
         </DialogHeader>
 
         <div className="nt-body">
-          <label className="nt-field">
+          <div className="nt-field">
             <span className="nt-label">
-              {t('flow.agentTeam.page.newTeamName')}
+              <span className="nt-step">1</span>
+              <span>创建规划统筹 Bot（团队主脑）</span>
+              <span className="nt-planner-badge">
+                <Bot size={11} />
+                <span>计划制定 · 进度跟进</span>
+              </span>
             </span>
-            <input
-              className="nt-input"
-              value={title}
-              placeholder={t('flow.agentTeam.page.newTeamNamePlaceholder')}
-              onChange={(event) => setTitle(event.target.value)}
-              autoFocus
-            />
+            <div className="nt-planner-card">
+              <ChatMascotAvatar
+                seed={`planner:${title || freshName}`}
+                size={42}
+                className="nt-face"
+              />
+              <div className="nt-planner-main">
+                <input
+                  className="nt-input"
+                  value={title}
+                  placeholder="输入规划 Bot / 协作团队名称，如：研发评审统筹 Bot"
+                  onChange={(event) => setTitle(event.target.value)}
+                  autoFocus
+                />
+                <button
+                  type="button"
+                  className="nt-prompt-toggle"
+                  onClick={() => setShowPlannerPrompt((v) => !v)}
+                >
+                  <span>自定义规划与跟进指令（可选）</span>
+                  <ChevronDown
+                    size={13}
+                    className={
+                      showPlannerPrompt ? 'nt-chevron nt-chevron--open' : 'nt-chevron'
+                    }
+                  />
+                </button>
+              </div>
+            </div>
+            {showPlannerPrompt ? (
+              <textarea
+                className="nt-textarea"
+                rows={3}
+                value={plannerBriefText}
+                placeholder={managerBrief(title.trim() || freshName)}
+                onChange={(e) => setPlannerBriefText(e.target.value)}
+              />
+            ) : null}
             {touched && !nameOk ? (
               <span className="nt-error">
                 {t('flow.agentTeam.page.newTeamNameRequired')}
               </span>
             ) : null}
-          </label>
+          </div>
 
           <div className="nt-field">
             <span className="nt-label">
-              {t('flow.agentTeam.page.newTeamProcess')}
+              <span className="nt-step">2</span>
+              <span>{t('flow.agentTeam.page.newTeamProcess')}</span>
             </span>
             <div className="nt-chips" role="radiogroup">
               {AGENT_TEAM_PROCESSES.map((item) => {
@@ -164,14 +207,14 @@ const NewTeamDialog = ({
               })}
             </div>
             <span className="nt-hint">
-              {t(`flow.agentTeam.process.${process}.description`)} ·{' '}
-              {t('flow.agentTeam.page.newTeamProcessHint')}
+              {t(`flow.agentTeam.process.${process}.description`)} · 均由规划统筹 Bot 开局制定计划并跟进队员进度
             </span>
           </div>
 
           <div className="nt-field">
             <span className="nt-label">
-              {t('flow.agentTeam.page.newTeamMembers')}
+              <span className="nt-step">3</span>
+              <span>{t('flow.agentTeam.page.newTeamMembers')}</span>
               <em className="nt-count">
                 {t('flow.agentTeam.page.newTeamPicked', {
                   count: picked.length,
