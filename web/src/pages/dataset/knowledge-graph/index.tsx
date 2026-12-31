@@ -2,16 +2,27 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
 import { Spin } from '@/components/ui/spin';
+import { TraceType } from '@/constants/knowledge';
+import type { ITraceInfo } from '@/hooks/use-dataset-generate';
 import {
   KnowledgeApiAction,
   useFetchChunkGraph,
   useFetchKnowledgeGraph,
   useKnowledgeBaseId,
 } from '@/hooks/use-knowledge-request';
-import { deleteKnowledgeGraph, runIndex } from '@/services/knowledge-service';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
+  deleteKnowledgeGraph,
+  runIndex,
+  traceIndex,
+} from '@/services/knowledge-service';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   History,
+  Loader2,
   Maximize2,
   Network,
   RefreshCw,
@@ -21,7 +32,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import GraphCanvas, { type GraphLayout, type GraphProjection } from './graph-canvas';
@@ -69,14 +80,88 @@ export default function KnowledgeGraphPage({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hiddenTypes, setHiddenTypes] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState('');
+  const [noticeTone, setNoticeTone] = useState<'info' | 'success' | 'error'>(
+    'info',
+  );
+  const [showTraceLogs, setShowTraceLogs] = useState(false);
   const [layoutSeed, setLayoutSeed] = useState(0);
+  const prevGraphRunningRef = useRef(false);
 
   const {
     data: chunkData,
     loading,
     refetch,
   } = useFetchChunkGraph(granularity);
-  const { data: entityData } = useFetchKnowledgeGraph();
+  const { data: entityData, refetch: refetchEntityGraph } =
+    useFetchKnowledgeGraph();
+
+  // 实时追踪实体图谱（GraphRAG）后台构建任务状态与进度
+  const graphTraceQuery = useQuery<ITraceInfo | null>({
+    queryKey: ['knowledge-graph', 'trace', knowledgeBaseId],
+    enabled: Boolean(knowledgeBaseId && view === 'entity'),
+    gcTime: 0,
+    queryFn: async () => {
+      const { data } = await traceIndex(knowledgeBaseId, TraceType.Graph);
+      const payload = data?.data;
+      if (!payload || (typeof payload === 'object' && Object.keys(payload).length === 0)) {
+        return null;
+      }
+      return payload as ITraceInfo;
+    },
+    refetchInterval: (query) => {
+      const prog = query.state.data?.progress;
+      return typeof prog === 'number' && prog >= 0 && prog < 1 ? 2500 : false;
+    },
+  });
+
+  const graphTrace = graphTraceQuery.data;
+  const graphProgress =
+    typeof graphTrace?.progress === 'number' ? graphTrace.progress : null;
+  const isGraphRunning =
+    graphProgress !== null && graphProgress >= 0 && graphProgress < 1;
+  const isGraphFailed = graphProgress !== null && graphProgress < 0;
+  const isGraphCompleted = graphProgress !== null && graphProgress >= 1;
+  const graphPct =
+    graphProgress !== null && graphProgress >= 0
+      ? Math.min(100, Math.max(0, Math.round(graphProgress * 100)))
+      : 0;
+
+  const traceLogLines = useMemo(() => {
+    const raw = String(graphTrace?.progress_msg || '').trim();
+    if (!raw) return [] as string[];
+    return raw
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+  }, [graphTrace?.progress_msg]);
+
+  const latestTraceLine =
+    traceLogLines.length > 0
+      ? traceLogLines[traceLogLines.length - 1]
+      : '';
+
+  // 从“生成中”切换为“完成”或“失败”时，自动刷新实体图谱并给出明确反馈
+  useEffect(() => {
+    if (prevGraphRunningRef.current && !isGraphRunning) {
+      if (isGraphCompleted) {
+        setNoticeTone('success');
+        setNotice('实体图谱生成完成，已自动刷新最新图谱数据');
+        refetchEntityGraph();
+      } else if (isGraphFailed) {
+        setNoticeTone('error');
+        setNotice(
+          `实体图谱生成失败：${latestTraceLine || '请检查模型配置或文档解析状态'}`,
+        );
+      }
+    }
+    prevGraphRunningRef.current = isGraphRunning;
+  }, [
+    isGraphCompleted,
+    isGraphFailed,
+    isGraphRunning,
+    latestTraceLine,
+    refetchEntityGraph,
+  ]);
 
   const entityNodes = useMemo<ChunkGraphNode[]>(() => {
     const nodes = (entityData?.graph?.nodes ?? []) as {
@@ -184,27 +269,50 @@ export default function KnowledgeGraphPage({
   const { mutate: removeEntityGraph, isPending: deleting } = useMutation({
     mutationFn: () => deleteKnowledgeGraph(knowledgeBaseId),
     onSuccess: () => {
+      setNoticeTone('info');
       setNotice(t('knowledgeDetails.graphEntityDeleted'));
       queryClient.invalidateQueries({
         queryKey: [KnowledgeApiAction.FetchKnowledgeGraph, knowledgeBaseId],
       });
+      graphTraceQuery.refetch();
     },
   });
 
   const { mutate: generateEntityGraph, isPending: generating } = useMutation({
-    mutationFn: () => runIndex(knowledgeBaseId, 'graph'),
-    onSuccess: () => {
-      setNotice(t('knowledgeDetails.graphEntitySubmitted'));
-      window.setTimeout(() => {
-        queryClient.invalidateQueries({
-          queryKey: [KnowledgeApiAction.FetchKnowledgeGraph, knowledgeBaseId],
-        });
-      }, 3000);
+    mutationFn: async () => {
+      const res = await runIndex(knowledgeBaseId, 'graph');
+      if (res?.data && res.data.code !== 0) {
+        throw new Error(
+          res.data.message || t('knowledgeDetails.graphEntityFailed'),
+        );
+      }
+      return res?.data;
     },
-    onError: () => {
-      setNotice(t('knowledgeDetails.graphEntityFailed'));
+    onSuccess: () => {
+      setNoticeTone('info');
+      setNotice('已提交实体图谱生成任务，正在实时追踪后台进度…');
+      prevGraphRunningRef.current = true;
+      graphTraceQuery.refetch();
+      window.setTimeout(() => {
+        graphTraceQuery.refetch();
+      }, 1200);
+    },
+    onError: (err: any) => {
+      setNoticeTone('error');
+      setNotice(
+        err?.message || t('knowledgeDetails.graphEntityFailed'),
+      );
     },
   });
+
+  const handleRefresh = useCallback(() => {
+    if (view === 'entity') {
+      refetchEntityGraph();
+      graphTraceQuery.refetch();
+    } else {
+      refetch();
+    }
+  }, [graphTraceQuery, refetch, refetchEntityGraph, view]);
 
   const isEmpty = nodes.length === 0;
   const layout: GraphLayout = view === 'structure' ? 'radial' : 'force';
@@ -220,19 +328,62 @@ export default function KnowledgeGraphPage({
     }
 
     if (isEmpty) {
+      if (view === 'entity' && isGraphRunning) {
+        return (
+          <div className="flex h-full flex-col items-center justify-center gap-4 px-6 text-center">
+            <div className="grid size-14 place-items-center rounded-2xl border border-[#00beb4]/30 bg-[#00beb4]/10 text-[#00beb4]">
+              <Loader2 className="size-6 animate-spin" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="text-base font-medium text-text-primary">
+                正在生成实体图谱（{graphPct}%）
+              </h3>
+              <p className="max-w-lg text-xs text-text-secondary">
+                {latestTraceLine ||
+                  '正在调用大模型抽取文档实体、关系与社区摘要，完成后将自动渲染图谱…'}
+              </p>
+            </div>
+            <div className="w-full max-w-md space-y-1.5">
+              <div className="h-2 w-full overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/[0.1]">
+                <div
+                  className="h-full rounded-full bg-[#00beb4] transition-all duration-500"
+                  style={{ width: `${Math.max(4, graphPct)}%` }}
+                />
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-text-secondary">
+                <span>实时进度：{graphPct}%</span>
+                <span>
+                  {graphTrace?.process_duration
+                    ? `已耗时 ${Math.round(graphTrace.process_duration)}s`
+                    : '后台队列执行中'}
+                </span>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
       return (
         <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
           <div className="grid size-14 place-items-center rounded-2xl border border-border-button bg-bg-card">
-            <Network className="size-6 text-text-secondary" />
+            {view === 'entity' && isGraphFailed ? (
+              <AlertCircle className="size-6 text-rose-500" />
+            ) : (
+              <Network className="size-6 text-text-secondary" />
+            )}
           </div>
           <h3 className="text-base font-medium text-text-primary">
             {view === 'entity'
-              ? t('knowledgeDetails.graphEntityEmptyTitle')
+              ? isGraphFailed
+                ? '实体图谱生成失败'
+                : t('knowledgeDetails.graphEntityEmptyTitle')
               : t('knowledgeDetails.graphEmptyTitle')}
           </h3>
           <p className="max-w-md text-sm text-text-secondary">
             {view === 'entity'
-              ? t('knowledgeDetails.graphEntityEmptyDesc')
+              ? isGraphFailed
+                ? latestTraceLine || '构建过程中发生异常，请检查知识库已解析文档与默认对话模型配置后重试。'
+                : t('knowledgeDetails.graphEntityEmptyDesc')
               : t('knowledgeDetails.graphEmptyDesc')}
           </p>
           <div className="flex items-center gap-2 pt-1">
@@ -240,12 +391,14 @@ export default function KnowledgeGraphPage({
               <Button
                 size="sm"
                 onClick={() => generateEntityGraph()}
-                disabled={generating}
+                disabled={generating || isGraphRunning}
               >
                 <Sparkles className="size-3.5" />
                 {generating
                   ? t('knowledgeDetails.graphGenerating')
-                  : t('knowledgeDetails.graphGenerateEntity')}
+                  : isGraphFailed
+                    ? '重新生成实体图谱'
+                    : t('knowledgeDetails.graphGenerateEntity')}
               </Button>
             ) : (
               <Button size="sm" variant="outline" onClick={() => refetch()}>
@@ -336,7 +489,7 @@ export default function KnowledgeGraphPage({
             prefix={<Search className="size-3.5" />}
             className="w-44"
           />
-          <Button variant="outline" size="sm" onClick={() => refetch()}>
+          <Button variant="outline" size="sm" onClick={handleRefresh}>
             <RefreshCw className="size-3.5" />
             {t('knowledgeDetails.graphReload')}
           </Button>
@@ -350,11 +503,30 @@ export default function KnowledgeGraphPage({
               {t('knowledgeDetails.graphRelayout')}
             </Button>
           )}
+          {view === 'entity' && (
+            <Button
+              size="sm"
+              variant={entityNodes.length > 0 ? 'outline' : 'default'}
+              disabled={generating || isGraphRunning}
+              onClick={() => generateEntityGraph()}
+            >
+              {generating || isGraphRunning ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="size-3.5" />
+              )}
+              {isGraphRunning
+                ? `生成中 ${graphPct}%`
+                : entityNodes.length > 0
+                  ? '重新生成'
+                  : t('knowledgeDetails.graphGenerateEntity')}
+            </Button>
+          )}
           {view === 'entity' && entityNodes.length > 0 && (
             <Button
               variant="outline"
               size="sm"
-              disabled={deleting}
+              disabled={deleting || isGraphRunning}
               onClick={() => removeEntityGraph()}
             >
               <Trash2 className="size-3.5" />
@@ -364,8 +536,89 @@ export default function KnowledgeGraphPage({
         </div>
       </header>
 
+      {/* 实体图谱构建状态与实时进度条横幅 */}
+      {view === 'entity' && graphTrace && (
+        <div
+          className={
+            'rounded-xl border px-3.5 py-2.5 text-xs ' +
+            (isGraphFailed
+              ? 'border-rose-500/30 bg-rose-500/5 text-rose-700 dark:text-rose-300'
+              : isGraphCompleted
+                ? 'border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300'
+                : 'border-[#00beb4]/35 bg-[#00beb4]/5 text-text-primary')
+          }
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              {isGraphRunning ? (
+                <Loader2 className="size-3.5 shrink-0 animate-spin text-[#00beb4]" />
+              ) : isGraphCompleted ? (
+                <CheckCircle2 className="size-3.5 shrink-0 text-emerald-500" />
+              ) : (
+                <AlertCircle className="size-3.5 shrink-0 text-rose-500" />
+              )}
+              <span className="font-medium">
+                {isGraphRunning
+                  ? `实体图谱生成中 · ${graphPct}%`
+                  : isGraphCompleted
+                    ? `实体图谱已生成完成（${entityNodes.length} 个实体 / ${entityEdges.length} 条关系）`
+                    : '实体图谱生成失败'}
+              </span>
+              {graphTrace.process_duration ? (
+                <span className="text-[11px] opacity-75">
+                  · 耗时 {Math.round(graphTrace.process_duration)}s
+                </span>
+              ) : null}
+              {latestTraceLine ? (
+                <span className="hidden max-w-[420px] truncate text-[11px] opacity-80 md:inline">
+                  · {latestTraceLine}
+                </span>
+              ) : null}
+            </div>
+            {traceLogLines.length > 0 && (
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] opacity-80 hover:opacity-100"
+                onClick={() => setShowTraceLogs((v) => !v)}
+              >
+                <span>{showTraceLogs ? '收起日志' : '查看构建日志'}</span>
+                {showTraceLogs ? (
+                  <ChevronUp className="size-3" />
+                ) : (
+                  <ChevronDown className="size-3" />
+                )}
+              </button>
+            )}
+          </div>
+
+          {isGraphRunning && (
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/[0.1]">
+              <div
+                className="h-full rounded-full bg-[#00beb4] transition-all duration-500"
+                style={{ width: `${Math.max(4, graphPct)}%` }}
+              />
+            </div>
+          )}
+
+          {showTraceLogs && traceLogLines.length > 0 && (
+            <pre className="mt-2 max-h-36 overflow-auto rounded-lg bg-black/[0.05] p-2 font-mono text-[11px] leading-relaxed text-text-secondary dark:bg-black/30">
+              {traceLogLines.join('\n')}
+            </pre>
+          )}
+        </div>
+      )}
+
       {notice && (
-        <div className="flex items-center justify-between rounded-md border border-border-button bg-bg-card px-3 py-2 text-xs text-text-secondary">
+        <div
+          className={
+            'flex items-center justify-between rounded-md border px-3 py-2 text-xs ' +
+            (noticeTone === 'error'
+              ? 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-300'
+              : noticeTone === 'success'
+                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                : 'border-border-button bg-bg-card text-text-secondary')
+          }
+        >
           <span>{notice}</span>
           <button type="button" onClick={() => setNotice('')}>
             <X className="size-3.5" />

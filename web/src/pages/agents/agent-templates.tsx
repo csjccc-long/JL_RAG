@@ -63,7 +63,17 @@ export default function AgentTemplates() {
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
 
   useEffect(() => {
-    setTemplateList(Array.isArray(list) ? list : []);
+    const validTemplates = Array.isArray(list)
+      ? list.filter((item) => {
+          const hasTitle = Boolean(
+            item?.title?.zh?.trim() ||
+              item?.title?.en?.trim() ||
+              item?.title?.de?.trim(),
+          );
+          return hasTitle;
+        })
+      : [];
+    setTemplateList(validTemplates);
   }, [list]);
 
   const {
