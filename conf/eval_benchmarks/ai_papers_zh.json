@@ -1,0 +1,38 @@
+[
+  {
+    "id": "q01",
+    "source": "01_人大_大语言模型综述(中文学术版)_LLM_Survey_Chinese.pdf",
+    "question": "大语言模型通常具备哪些小规模语言模型所不具备的“涌现能力”（Emergent Abilities）？",
+    "ground_truth": "大语言模型典型的涌现能力包括上下文学习（In-Context Learning, ICL）、指令遵循（Instruction Following）以及逐步推理/思维链推理（Step-by-Step Reasoning / Chain-of-Thought）。"
+  },
+  {
+    "id": "q02",
+    "source": "01_人大_大语言模型综述(中文学术版)_LLM_Survey_Chinese.pdf",
+    "question": "大语言模型的扩展法则（Scaling Law）主要揭示了模型性能与哪三个核心因素之间的幂律关系？",
+    "ground_truth": "扩展法则主要揭示了模型测试损失/性能与模型参数规模（N）、训练数据集大小（D）以及训练计算量（C）之间的幂律缩放关系。"
+  },
+  {
+    "id": "q03",
+    "source": "02_人大_检索增强生成(RAG)专题_LLMBook_zh.pdf",
+    "question": "检索增强生成（RAG）的基本工作流程包含哪些核心阶段？",
+    "ground_truth": "RAG 的基本流程通常包含文档切分与向量索引构建、根据用户查询检索相关外部文档片段（检索阶段），以及将检索到的上下文与原始查询拼接输入大语言模型生成答案（生成阶段）。"
+  },
+  {
+    "id": "q04",
+    "source": "03_人大_GPT与DeepSeek大模型架构专题_LLMBook_zh.pdf",
+    "question": "DeepSeek 系列大模型在架构创新上主要引入了哪些关键技术来降低训练与推理成本？",
+    "ground_truth": "DeepSeek 系列主要引入了多头潜在注意力（MLA，通过低秩联合压缩大幅减少 KV Cache 显存占用）以及细粒度专家混合架构（DeepSeekMoE，结合共享专家与路由专家并优化负载均衡）。"
+  },
+  {
+    "id": "q05",
+    "source": "04_arXiv_RAG综述论文_2312.10997.pdf",
+    "question": "Gao 等人的 RAG 综述将 RAG 范式划分为哪三个演进阶段？各阶段的核心区别是什么？",
+    "ground_truth": "划分为 Naive RAG（朴素 RAG）、Advanced RAG（高级 RAG）和 Modular RAG（模块化 RAG）。Naive RAG 采用基础的索引-检索-生成线性流程；Advanced RAG 引入了检索前查询优化与检索后重排压缩；Modular RAG 则将各功能解耦为可插拔组合的灵活模块。"
+  },
+  {
+    "id": "q06",
+    "source": "05_arXiv_RAGAS评测框架原论文_2309.15217.pdf",
+    "question": "RAGAS 框架中 Faithfulness（忠实度）和 Answer Relevance（答案相关性）分别衡量什么？",
+    "ground_truth": "Faithfulness 衡量生成答案中的事实声明是否完全由检索到的上下文所支撑（检测幻觉）；Answer Relevance 衡量生成的答案是否直接、完整地切中了用户的原始问题。"
+  }
+]

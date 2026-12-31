@@ -95,6 +95,14 @@ const datahubService = {
     request.post(`${DATAHUB_API}/eval/cases/${caseId}/status`, { status }),
   bulkSetEvalCaseStatus: (body: Record<string, unknown>) =>
     request.post(`${DATAHUB_API}/eval/cases/bulk_status`, body),
+  listRagasBenchmarks: () => request.get(`${DATAHUB_API}/ragas/benchmarks`),
+  listRagasRuns: () => request.get(`${DATAHUB_API}/ragas/runs`),
+  getRagasRun: (runId: string) =>
+    request.get(`${DATAHUB_API}/ragas/runs/${encodeURIComponent(runId)}`),
+  startRagasRun: (body: Record<string, unknown>) =>
+    request.post(`${DATAHUB_API}/ragas/runs`, body),
+  deleteRagasRun: (runId: string) =>
+    request.delete(`${DATAHUB_API}/ragas/runs/${encodeURIComponent(runId)}`),
 };
 
 export default datahubService;

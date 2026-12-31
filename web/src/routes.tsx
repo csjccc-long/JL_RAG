@@ -109,6 +109,7 @@ export enum Routes {
   DataHubLineage = '/datahub/lineage',
   DataHubQuality = '/datahub/quality',
   DataHubOperations = '/datahub/operations',
+  DataHubEvaluation = '/datahub/evaluation',
   Admin = '/admin',
   AdminServices = `${Admin}/services`,
   AdminUserManagement = `${Admin}/users`,
@@ -295,6 +296,10 @@ const routeConfigOptions = [
         Component: () => import('@/pages/datahub/operations'),
       },
       {
+        path: Routes.DataHubEvaluation,
+        Component: () => import('@/pages/datahub/evaluation'),
+      },
+      {
         path: Routes.AgentTeam,
         Component: () => import('@/pages/agent-team'),
       },
@@ -369,6 +374,10 @@ const routeConfigOptions = [
           {
             path: `${Routes.UserSetting}${Routes.DataHubOperations}`,
             Component: () => import('@/pages/datahub/operations'),
+          },
+          {
+            path: `${Routes.UserSetting}${Routes.DataHubEvaluation}`,
+            Component: () => import('@/pages/datahub/evaluation'),
           },
           {
             path: `${Routes.UserSetting}/profile`,

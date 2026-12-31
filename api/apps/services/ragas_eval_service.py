@@ -1,0 +1,656 @@
+#
+#  Copyright 2026 The InfiniFlow Authors. All Rights Reserved.
+#
+#  Licensed under the Apache License, Version 2.0 (the "License");
+#  you may not use this file except in compliance with the License.
+#  You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+"""RAGAS-aligned automated RAG evaluation service for DataHub.
+
+Uses the current tenant's configured Chat / Embedding / Rerank models directly,
+supports both built-in authoritative Chinese benchmarks (AAAI 2024 RGB-ZH &
+AI Papers ZH) and end-to-end evaluation against any tenant Knowledgebase.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import math
+import os
+import re
+import threading
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from openai import AsyncOpenAI
+
+from api.db.db_models import Knowledgebase, Tenant
+from api.db.joint_services.tenant_model_service import resolve_model_config
+from api.db.services.knowledgebase_service import KnowledgebaseService
+from api.db.services.llm_service import LLMBundle
+from common import settings
+from common.constants import LLMType
+
+_logger = logging.getLogger(__name__)
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+_BENCHMARKS_ROOT = _PROJECT_ROOT / "conf" / "eval_benchmarks"
+_STORE_PATH = _PROJECT_ROOT / "logs" / "ragas_eval_runs.json"
+_STORE_LOCK = threading.Lock()
+_RUNNING_TASKS: dict[str, asyncio.Task] = {}
+
+BENCHMARK_CATALOG: list[dict[str, Any]] = [
+    {
+        "id": "rgb_zh_refine",
+        "name": "RGB 中文基准 · 噪声鲁棒性 (zh_refine)",
+        "source": "中科院计算所 · AAAI 2024",
+        "category": "noise_robustness",
+        "file": "rgb_zh/zh_refine.json",
+        "format": "jsonl_rgb",
+        "description": "权威中文 RAG 噪声鲁棒性评测集（300 题），每题自带正例证据与干扰噪声片段，支持自定义噪声比例压测抗干扰能力。",
+    },
+    {
+        "id": "rgb_zh_int",
+        "name": "RGB 中文基准 · 多文档信息整合 (zh_int)",
+        "source": "中科院计算所 · AAAI 2024",
+        "category": "information_integration",
+        "file": "rgb_zh/zh_int.json",
+        "format": "jsonl_rgb",
+        "description": "权威中文多跳信息整合评测集（100 题），考察模型跨多个检索片段综合推理得出完整答案的能力。",
+    },
+    {
+        "id": "rgb_zh_fact",
+        "name": "RGB 中文基准 · 反事实与幻觉检测 (zh_fact)",
+        "source": "中科院计算所 · AAAI 2024",
+        "category": "counterfactual",
+        "file": "rgb_zh/zh_fact.json",
+        "format": "jsonl_rgb",
+        "description": "权威中文反事实鲁棒性评测集（100 题），检验 RAG 系统在面对错误信息与知识冲突时的忠实度与幻觉抑制表现。",
+    },
+    {
+        "id": "ai_papers_zh",
+        "name": "AI 学术论文中文问答评测集",
+        "source": "人大 LLM 综述 / arXiv RAG & RAGAS 论文",
+        "category": "domain_qa",
+        "file": "ai_papers_zh.json",
+        "format": "json_qa",
+        "description": "配套 5 篇权威 AI 学术论文（人大中文 LLM 综述、RAG、DeepSeek 架构、RAGAS 原论文）的端到端知识库评测集。",
+    },
+]
+
+_BENCHMARK_BY_ID = {b["id"]: b for b in BENCHMARK_CATALOG}
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _load_runs_store() -> list[dict[str, Any]]:
+    with _STORE_LOCK:
+        if not _STORE_PATH.exists():
+            return []
+        try:
+            data = json.loads(_STORE_PATH.read_text(encoding="utf-8"))
+            return data if isinstance(data, list) else []
+        except Exception as exc:
+            _logger.warning("[RAGAS] Failed to read runs store: %s", exc)
+            return []
+
+
+def _save_runs_store(runs: list[dict[str, Any]]) -> None:
+    with _STORE_LOCK:
+        _STORE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        # Keep most recent 60 runs to prevent unbounded growth
+        trimmed = runs[:60]
+        tmp_path = _STORE_PATH.with_suffix(".json.tmp")
+        tmp_path.write_text(json.dumps(trimmed, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp_path, _STORE_PATH)
+
+
+def _upsert_run(run_record: dict[str, Any]) -> None:
+    runs = _load_runs_store()
+    found = False
+    for idx, item in enumerate(runs):
+        if item.get("id") == run_record.get("id"):
+            runs[idx] = run_record
+            found = True
+            break
+    if not found:
+        runs.insert(0, run_record)
+    _save_runs_store(runs)
+
+
+def _normalize_rgb_answer(ans: Any) -> str:
+    if isinstance(ans, list):
+        parts = []
+        for item in ans:
+            if isinstance(item, list):
+                parts.append("/".join(str(x) for x in item))
+            else:
+                parts.append(str(item))
+        return "；".join(parts)
+    return str(ans or "")
+
+
+def _load_benchmark_samples(benchmark_id: str, limit: int | None = None) -> list[dict[str, Any]]:
+    meta = _BENCHMARK_BY_ID.get(benchmark_id)
+    if not meta:
+        raise ValueError(f"Unknown benchmark: {benchmark_id}")
+    path = _BENCHMARKS_ROOT / meta["file"]
+    if not path.exists():
+        raise FileNotFoundError(f"Benchmark file not found: {path}")
+
+    samples: list[dict[str, Any]] = []
+    if meta["format"] == "jsonl_rgb":
+        for raw_line in path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            item = json.loads(line)
+            pos = item.get("positive") or []
+            # zh_int has nested positive lists [[...], [...]]
+            flat_pos: list[str] = []
+            for p in pos:
+                if isinstance(p, list):
+                    flat_pos.extend(str(x) for x in p if x)
+                elif p:
+                    flat_pos.append(str(p))
+            neg = [str(n) for n in (item.get("negative") or []) if n]
+            samples.append(
+                {
+                    "id": str(item.get("id", len(samples) + 1)),
+                    "question": str(item.get("query") or "").strip(),
+                    "ground_truth": _normalize_rgb_answer(item.get("answer")),
+                    "positive": flat_pos,
+                    "negative": neg,
+                }
+            )
+            if limit is not None and len(samples) >= limit:
+                break
+    else:
+        raw_list = json.loads(path.read_text(encoding="utf-8"))
+        for idx, item in enumerate(raw_list):
+            samples.append(
+                {
+                    "id": str(item.get("id") or f"q{idx + 1}"),
+                    "question": str(item.get("question") or "").strip(),
+                    "ground_truth": str(item.get("ground_truth") or "").strip(),
+                    "positive": [],
+                    "negative": [],
+                }
+            )
+            if limit is not None and len(samples) >= limit:
+                break
+    return samples
+
+
+def list_benchmarks(tenant_id: str) -> dict[str, Any]:
+    items = []
+    for meta in BENCHMARK_CATALOG:
+        path = _BENCHMARKS_ROOT / meta["file"]
+        total = 0
+        preview: list[dict[str, str]] = []
+        if path.exists():
+            try:
+                all_samples = _load_benchmark_samples(meta["id"], limit=None)
+                total = len(all_samples)
+                preview = [
+                    {"question": s["question"], "ground_truth": s["ground_truth"]}
+                    for s in all_samples[:3]
+                ]
+            except Exception as exc:
+                _logger.warning("[RAGAS] Failed to inspect benchmark %s: %s", meta["id"], exc)
+        items.append(
+            {
+                "id": meta["id"],
+                "name": meta["name"],
+                "source": meta["source"],
+                "category": meta["category"],
+                "description": meta["description"],
+                "total_samples": total,
+                "supports_benchmark_mode": meta["format"] == "jsonl_rgb",
+                "preview": preview,
+            }
+        )
+
+    tenant = Tenant.get_or_none(Tenant.id == tenant_id)
+    kbs = [
+        {
+            "id": kb.id,
+            "name": kb.name,
+            "doc_num": int(kb.doc_num or 0),
+            "chunk_num": int(kb.chunk_num or 0),
+        }
+        for kb in Knowledgebase.select().where(Knowledgebase.tenant_id == tenant_id).order_by(Knowledgebase.update_time.desc())
+    ]
+
+    return {
+        "benchmarks": items,
+        "datasets": kbs,
+        "tenant_models": {
+            "llm_id": (tenant.llm_id or "") if tenant else "",
+            "embd_id": (tenant.embd_id or "") if tenant else "",
+            "rerank_id": (tenant.rerank_id or "") if tenant else "",
+        },
+    }
+
+
+def list_eval_runs(tenant_id: str) -> list[dict[str, Any]]:
+    runs = [r for r in _load_runs_store() if r.get("tenant_id") == tenant_id]
+    # Strip heavy per-item contexts from list view to keep payload snappy
+    summaries = []
+    for r in runs:
+        copy = {k: v for k, v in r.items() if k != "details"}
+        copy["detail_count"] = len(r.get("details") or [])
+        summaries.append(copy)
+    return summaries
+
+
+def get_eval_run(tenant_id: str, run_id: str) -> dict[str, Any] | None:
+    for r in _load_runs_store():
+        if r.get("tenant_id") == tenant_id and r.get("id") == run_id:
+            return r
+    return None
+
+
+def delete_eval_run(tenant_id: str, run_id: str) -> bool:
+    runs = _load_runs_store()
+    next_runs = [r for r in runs if not (r.get("tenant_id") == tenant_id and r.get("id") == run_id)]
+    if len(next_runs) == len(runs):
+        return False
+    _save_runs_store(next_runs)
+    return True
+
+
+def _resolve_openai_client(cfg: dict[str, Any], default_base: str) -> tuple[AsyncOpenAI, str]:
+    model_name = str(cfg.get("llm_name") or cfg.get("model_name") or "").strip()
+    api_key = str(cfg.get("api_key") or "").strip()
+    if api_key.startswith("{"):
+        try:
+            parsed = json.loads(api_key)
+            if isinstance(parsed, dict):
+                api_key = str(parsed.get("ark_api_key") or parsed.get("api_key") or api_key)
+        except Exception:
+            pass
+    base_url = str(cfg.get("api_base") or default_base).strip().rstrip("/")
+    factory = str(cfg.get("llm_factory") or "")
+    if factory == "DeepSeek" and not base_url.endswith("/v1"):
+        base_url = f"{base_url}/v1"
+    elif factory in ("Tongyi-Qianwen", "Dashscope") and "compatible-mode" not in base_url:
+        base_url = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    return AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=90.0), model_name
+
+
+def _extract_json_obj(text: str) -> dict[str, Any]:
+    raw = str(text or "").strip()
+    # Strip markdown code fences if present
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE | re.DOTALL).strip()
+    decoder = json.JSONDecoder()
+    for i, ch in enumerate(raw):
+        if ch == "{":
+            try:
+                obj, _ = decoder.raw_decode(raw[i:])
+                if isinstance(obj, dict):
+                    return obj
+            except Exception:
+                continue
+    return {}
+
+
+def _cosine_similarity(v1: list[float], v2: list[float]) -> float:
+    if not v1 or not v2 or len(v1) != len(v2):
+        return 0.0
+    dot = sum(a * b for a, b in zip(v1, v2))
+    n1 = math.sqrt(sum(a * a for a in v1))
+    n2 = math.sqrt(sum(b * b for b in v2))
+    if n1 == 0.0 or n2 == 0.0:
+        return 0.0
+    return max(0.0, min(1.0, dot / (n1 * n2)))
+
+
+async def _chat_json(client: AsyncOpenAI, model: str, system: str, user: str) -> dict[str, Any]:
+    resp = await client.chat.completions.create(
+        model=model,
+        messages=[
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+        temperature=0,
+    )
+    content = (resp.choices[0].message.content or "") if resp.choices else ""
+    return _extract_json_obj(content)
+
+
+async def _eval_faithfulness(client: AsyncOpenAI, model: str, answer: str, contexts: list[str]) -> float:
+    if not answer.strip() or not contexts:
+        return 0.0
+    ctx_text = "\n\n".join(f"[{i+1}] {c[:1200]}" for i, c in enumerate(contexts))
+    data = await _chat_json(
+        client,
+        model,
+        "你是严格的 RAGAS Faithfulness（忠实度）评测器。请将回答拆解为原子事实声明，并逐条判断是否可以完全由参考上下文推导得出。只输出 JSON：{\"verdicts\": [{\"statement\": \"...\", \"supported\": true}]}。",
+        f"参考上下文：\n{ctx_text}\n\n待评测回答：\n{answer}",
+    )
+    verdicts = data.get("verdicts")
+    if not isinstance(verdicts, list) or not verdicts:
+        return 0.0
+    supported = sum(1 for v in verdicts if isinstance(v, dict) and bool(v.get("supported")))
+    return round(supported / len(verdicts), 4)
+
+
+async def _eval_answer_relevancy(
+    chat_client: AsyncOpenAI,
+    chat_model: str,
+    embd_client: AsyncOpenAI,
+    embd_model: str,
+    question: str,
+    answer: str,
+) -> float:
+    if not answer.strip():
+        return 0.0
+    data = await _chat_json(
+        chat_client,
+        chat_model,
+        "你是 RAGAS Answer Relevancy（答案相关性）评测器。根据给定回答反向推导最可能对应的用户原始问题，并判断该回答是否拒绝作答（noncommittal）。只输出 JSON：{\"generated_question\": \"...\", \"noncommittal\": false}。",
+        f"回答：\n{answer}",
+    )
+    if data.get("noncommittal"):
+        return 0.0
+    gen_q = str(data.get("generated_question") or "").strip()
+    if not gen_q:
+        return 0.0
+    emb = await embd_client.embeddings.create(model=embd_model, input=[question, gen_q])
+    if len(emb.data) < 2:
+        return 0.0
+    return round(_cosine_similarity(emb.data[0].embedding, emb.data[1].embedding), 4)
+
+
+async def _eval_context_precision(
+    client: AsyncOpenAI, model: str, question: str, ground_truth: str, contexts: list[str]
+) -> float:
+    if not contexts:
+        return 0.0
+    ctx_text = "\n\n".join(f"[{i+1}] {c[:1000]}" for i, c in enumerate(contexts))
+    data = await _chat_json(
+        client,
+        model,
+        f"你是 RAGAS Context Precision（上下文精确度）评测器。请逐条判断以下 {len(contexts)} 个参考上下文是否包含得出标准答案所需的有用信息。只输出 JSON：{{\"verdicts\": [true, false, ...]}}，数组长度必须为 {len(contexts)}。",
+        f"问题：{question}\n标准答案：{ground_truth}\n\n召回上下文列表：\n{ctx_text}",
+    )
+    verdicts = data.get("verdicts")
+    if not isinstance(verdicts, list) or not verdicts:
+        return 0.0
+    flags = [1 if bool(v) else 0 for v in verdicts[: len(contexts)]]
+    total_rel = sum(flags)
+    if total_rel == 0:
+        return 0.0
+    hits = 0
+    ap_sum = 0.0
+    for rank, rel in enumerate(flags, start=1):
+        if rel:
+            hits += 1
+            ap_sum += hits / rank
+    return round(ap_sum / total_rel, 4)
+
+
+async def _eval_context_recall(
+    client: AsyncOpenAI, model: str, ground_truth: str, contexts: list[str]
+) -> float:
+    if not ground_truth.strip() or not contexts:
+        return 0.0
+    ctx_text = "\n\n".join(f"[{i+1}] {c[:1200]}" for i, c in enumerate(contexts))
+    data = await _chat_json(
+        client,
+        model,
+        "你是 RAGAS Context Recall（上下文召回率）评测器。请将标准答案拆解为关键事实要点，并逐条判断是否可以归因于给定参考上下文。只输出 JSON：{\"verdicts\": [{\"fact\": \"...\", \"attributed\": true}]}。",
+        f"标准答案：{ground_truth}\n\n参考上下文：\n{ctx_text}",
+    )
+    verdicts = data.get("verdicts")
+    if not isinstance(verdicts, list) or not verdicts:
+        return 0.0
+    attributed = sum(1 for v in verdicts if isinstance(v, dict) and bool(v.get("attributed")))
+    return round(attributed / len(verdicts), 4)
+
+
+async def _retrieve_dataset_contexts(
+    tenant_id: str, dataset_id: str, question: str, top_k: int
+) -> list[str]:
+    ok, kb = KnowledgebaseService.get_by_id(dataset_id)
+    if not ok or not kb:
+        raise ValueError(f"Dataset {dataset_id} not found")
+    embd_cfg = resolve_model_config(kb.tenant_id, LLMType.EMBEDDING, kb.embd_id)
+    embd_mdl = LLMBundle(kb.tenant_id, embd_cfg, lang=kb.language)
+    rerank_mdl = None
+    tenant = Tenant.get_or_none(Tenant.id == tenant_id)
+    if tenant and tenant.rerank_id:
+        try:
+            rr_cfg = resolve_model_config(tenant_id, LLMType.RERANK, tenant.rerank_id)
+            rerank_mdl = LLMBundle(tenant_id, rr_cfg)
+        except Exception:
+            rerank_mdl = None
+    ranks = await settings.retriever.retrieval(
+        question,
+        embd_mdl,
+        kb.tenant_id,
+        [kb.id],
+        page=1,
+        page_size=top_k,
+        similarity_threshold=0.15,
+        vector_similarity_weight=0.35,
+        top=max(top_k * 4, 24),
+        rerank_mdl=rerank_mdl,
+    )
+    chunks = ranks.get("chunks") or []
+    return [
+        str(c.get("content_with_weight") or c.get("content") or "").strip()
+        for c in chunks[:top_k]
+        if str(c.get("content_with_weight") or c.get("content") or "").strip()
+    ]
+
+
+async def _execute_eval_run(run_record: dict[str, Any]) -> None:
+    tenant_id = run_record["tenant_id"]
+    run_id = run_record["id"]
+    t0 = time.monotonic()
+
+    try:
+        tenant = Tenant.get_or_none(Tenant.id == tenant_id)
+        if not tenant or not tenant.llm_id or not tenant.embd_id:
+            raise ValueError("当前账号尚未配置默认对话模型（Chat）或向量模型（Embedding），请先在「模型提供商」中配置。")
+
+        chat_cfg = resolve_model_config(tenant_id, LLMType.CHAT, tenant.llm_id)
+        embd_cfg = resolve_model_config(tenant_id, LLMType.EMBEDDING, tenant.embd_id)
+        chat_client, chat_model = _resolve_openai_client(chat_cfg, "https://api.deepseek.com/v1")
+        embd_client, embd_model = _resolve_openai_client(embd_cfg, "https://dashscope.aliyuncs.com/compatible-mode/v1")
+
+        run_record["llm_model"] = chat_model
+        run_record["embedding_model"] = embd_model
+        _upsert_run(run_record)
+
+        samples = _load_benchmark_samples(run_record["benchmark_id"], limit=run_record["sample_count"])
+        if not samples:
+            raise ValueError("所选评测集中没有可用样本。")
+
+        mode = run_record["mode"]
+        dataset_id = run_record.get("dataset_id") or ""
+        noise_ratio = float(run_record.get("noise_ratio", 0.5))
+        top_k = int(run_record.get("top_k", 4))
+
+        details: list[dict[str, Any]] = []
+        run_record["total"] = len(samples)
+        _upsert_run(run_record)
+
+        for idx, sample in enumerate(samples, start=1):
+            question = sample["question"]
+            ground_truth = sample["ground_truth"]
+            run_record["current_question"] = question
+            run_record["completed"] = idx - 1
+            _upsert_run(run_record)
+
+            # 1. Obtain contexts (benchmark or live dataset retrieval)
+            if mode == "dataset":
+                contexts = await _retrieve_dataset_contexts(tenant_id, dataset_id, question, top_k=top_k)
+            else:
+                neg_k = round(top_k * noise_ratio)
+                pos_k = max(1, top_k - neg_k)
+                pos = sample.get("positive", [])[:pos_k]
+                neg = sample.get("negative", [])[:neg_k]
+                contexts = []
+                for i in range(max(len(pos), len(neg))):
+                    if i < len(pos):
+                        contexts.append(pos[i])
+                    if i < len(neg):
+                        contexts.append(neg[i])
+
+            # 2. Generate RAG answer
+            if contexts:
+                ctx_block = "\n\n".join(f"[文档{i+1}] {c[:1400]}" for i, c in enumerate(contexts))
+                gen_resp = await chat_client.chat.completions.create(
+                    model=chat_model,
+                    messages=[
+                        {
+                            "role": "system",
+                            "content": "你是一个严谨的知识库问答助手。请严格依据提供的参考文档回答问题，忽略无关噪声，简洁准确作答，不要编造文档中未提及的信息。",
+                        },
+                        {
+                            "role": "user",
+                            "content": f"参考文档：\n{ctx_block}\n\n问题：{question}",
+                        },
+                    ],
+                    temperature=0,
+                )
+                answer = (gen_resp.choices[0].message.content or "").strip() if gen_resp.choices else ""
+            else:
+                answer = "知识库中未检索到与该问题相关的参考文档。"
+
+            # 3. Compute 4 RAGAS metrics in parallel
+            f_score, ar_score, cp_score, cr_score = await asyncio.gather(
+                _eval_faithfulness(chat_client, chat_model, answer, contexts),
+                _eval_answer_relevancy(chat_client, chat_model, embd_client, embd_model, question, answer),
+                _eval_context_precision(chat_client, chat_model, question, ground_truth, contexts),
+                _eval_context_recall(chat_client, chat_model, ground_truth, contexts),
+            )
+
+            details.append(
+                {
+                    "id": sample["id"],
+                    "question": question,
+                    "answer": answer,
+                    "ground_truth": ground_truth,
+                    "contexts": [c[:600] for c in contexts],
+                    "metrics": {
+                        "faithfulness": f_score,
+                        "answer_relevancy": ar_score,
+                        "context_precision": cp_score,
+                        "context_recall": cr_score,
+                    },
+                }
+            )
+
+            # Incremental summary update so UI sees live scores as evaluation progresses
+            n = len(details)
+            run_record["completed"] = idx
+            run_record["details"] = details
+            run_record["summary"] = {
+                "faithfulness": round(sum(d["metrics"]["faithfulness"] for d in details) / n, 4),
+                "answer_relevancy": round(sum(d["metrics"]["answer_relevancy"] for d in details) / n, 4),
+                "context_precision": round(sum(d["metrics"]["context_precision"] for d in details) / n, 4),
+                "context_recall": round(sum(d["metrics"]["context_recall"] for d in details) / n, 4),
+            }
+            _upsert_run(run_record)
+
+        run_record["status"] = "completed"
+        run_record["current_question"] = ""
+        run_record["duration_ms"] = int((time.monotonic() - t0) * 1000)
+        run_record["finished_at"] = _now_iso()
+        _upsert_run(run_record)
+    except Exception as exc:
+        _logger.exception("[RAGAS] Evaluation run %s failed: %s", run_id, exc)
+        run_record["status"] = "failed"
+        run_record["error"] = str(exc)
+        run_record["current_question"] = ""
+        run_record["duration_ms"] = int((time.monotonic() - t0) * 1000)
+        run_record["finished_at"] = _now_iso()
+        _upsert_run(run_record)
+    finally:
+        _RUNNING_TASKS.pop(run_id, None)
+
+
+def start_eval_run(
+    tenant_id: str,
+    *,
+    mode: str,
+    benchmark_id: str,
+    sample_count: int = 5,
+    noise_ratio: float = 0.5,
+    top_k: int = 4,
+    dataset_id: str = "",
+) -> dict[str, Any]:
+    if mode not in ("benchmark", "dataset"):
+        raise ValueError("mode must be 'benchmark' or 'dataset'")
+    meta = _BENCHMARK_BY_ID.get(benchmark_id)
+    if not meta:
+        raise ValueError(f"Unknown benchmark_id: {benchmark_id}")
+    if mode == "benchmark" and meta["format"] != "jsonl_rgb":
+        raise ValueError("该评测集不含预设文档片段，请切换到「知识库端到端评测」模式并选择已上传论文的知识库。")
+
+    dataset_name = ""
+    if mode == "dataset":
+        if not dataset_id:
+            raise ValueError("知识库端到端评测模式必须选择一个知识库。")
+        ok, kb = KnowledgebaseService.get_by_id(dataset_id)
+        if not ok or not kb or not KnowledgebaseService.accessible(dataset_id, tenant_id):
+            raise ValueError("所选知识库不存在或无权访问。")
+        dataset_name = kb.name
+
+    sample_count = max(1, min(int(sample_count), 50))
+    noise_ratio = max(0.0, min(float(noise_ratio), 0.75))
+    top_k = max(2, min(int(top_k), 8))
+
+    run_id = f"ragas_{uuid.uuid4().hex[:12]}"
+    run_record: dict[str, Any] = {
+        "id": run_id,
+        "tenant_id": tenant_id,
+        "mode": mode,
+        "benchmark_id": benchmark_id,
+        "benchmark_name": meta["name"],
+        "dataset_id": dataset_id,
+        "dataset_name": dataset_name,
+        "sample_count": sample_count,
+        "noise_ratio": noise_ratio,
+        "top_k": top_k,
+        "status": "running",
+        "completed": 0,
+        "total": sample_count,
+        "current_question": "正在初始化评测模型...",
+        "llm_model": "",
+        "embedding_model": "",
+        "summary": {
+            "faithfulness": 0.0,
+            "answer_relevancy": 0.0,
+            "context_precision": 0.0,
+            "context_recall": 0.0,
+        },
+        "details": [],
+        "error": "",
+        "created_at": _now_iso(),
+        "finished_at": "",
+        "duration_ms": 0,
+    }
+    _upsert_run(run_record)
+    task = asyncio.create_task(_execute_eval_run(run_record))
+    _RUNNING_TASKS[run_id] = task
+    return run_record
