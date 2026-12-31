@@ -690,16 +690,16 @@ class VolcEngineSeq2txt(Base):
 
     _FACTORY_NAME = "VolcEngine"
     _DEFAULT_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3"
-    _MIME_BY_EXT = {
-        ".wav": "audio/wav",
-        ".mp3": "audio/mp3",
-        ".m4a": "audio/mp4",
-        ".mp4": "audio/mp4",
-        ".ogg": "audio/ogg",
-        ".opus": "audio/ogg",
-        ".flac": "audio/flac",
-        ".aac": "audio/aac",
-        ".webm": "audio/webm",
+    _FORMAT_BY_EXT = {
+        ".wav": "wav",
+        ".mp3": "mp3",
+        ".m4a": "m4a",
+        ".mp4": "mp4",
+        ".ogg": "ogg",
+        ".opus": "ogg",
+        ".flac": "flac",
+        ".aac": "aac",
+        ".webm": "webm",
     }
 
     def __init__(self, key, model_name="doubao-seed-2-2-turbo-261215", base_url=None, **kwargs):
@@ -720,16 +720,16 @@ class VolcEngineSeq2txt(Base):
         self.model_name = resolved_model
         self.client = OpenAI(api_key=self.api_key, base_url=self.base_url)
 
-    def _read_audio_base64_and_mime(self, audio_input) -> tuple[str, str]:
+    def _read_audio_base64_and_format(self, audio_input) -> tuple[str, str]:
         if isinstance(audio_input, (bytes, io.BytesIO)):
-            return self.audio2base64(audio_input), "audio/wav"
+            return self.audio2base64(audio_input), "wav"
         if isinstance(audio_input, (str, os.PathLike)):
             path_str = os.fspath(audio_input)
             ext = os.path.splitext(path_str)[1].lower()
-            mime = self._MIME_BY_EXT.get(ext, "audio/wav")
+            audio_format = self._FORMAT_BY_EXT.get(ext, "wav")
             with open(path_str, "rb") as f:
                 raw = f.read()
-            return base64.b64encode(raw).decode("utf-8"), mime
+            return base64.b64encode(raw).decode("utf-8"), audio_format
         raise TypeError("The input audio must be a file path, bytes, or BytesIO.")
 
     def transcription(self, audio_path, **kwargs):
@@ -738,28 +738,38 @@ class VolcEngineSeq2txt(Base):
             "请将这段音频准确转写为纯文本，只输出转写内容，不要添加任何解释或额外说明。",
         )
         try:
-            audio_b64, mime = self._read_audio_base64_and_mime(audio_path)
-            response = self.client.chat.completions.create(
-                model=self.model_name,
-                messages=[
-                    {
-                        "role": "user",
-                        "content": [
-                            {
-                                "type": "input_audio",
-                                "input_audio": {
-                                    "data": f"data:{mime};base64,{audio_b64}",
-                                },
+            audio_b64, audio_format = self._read_audio_base64_and_format(audio_path)
+            messages = [
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "input_audio",
+                            "input_audio": {
+                                "data": audio_b64,
+                                "format": audio_format,
                             },
-                            {
-                                "type": "text",
-                                "text": prompt,
-                            },
-                        ],
-                    }
-                ],
-                temperature=0,
-            )
+                        },
+                        {
+                            "type": "text",
+                            "text": prompt,
+                        },
+                    ],
+                }
+            ]
+            try:
+                response = self.client.chat.completions.create(
+                    model=self.model_name,
+                    messages=messages,
+                    temperature=0,
+                    extra_body={"thinking": {"type": "disabled"}},
+                )
+            except Exception:
+                response = self.client.chat.completions.create(
+                    model=self.model_name,
+                    messages=messages,
+                    temperature=0,
+                )
             content = ""
             if response.choices and response.choices[0].message:
                 content = (response.choices[0].message.content or "").strip()
