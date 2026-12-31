@@ -34,7 +34,9 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
+import httpx
 from openai import AsyncOpenAI
 
 from api.db.db_models import Knowledgebase, Tenant
@@ -287,11 +289,20 @@ def _resolve_openai_client(cfg: dict[str, Any], default_base: str) -> tuple[Asyn
             pass
     base_url = str(cfg.get("api_base") or default_base).strip().rstrip("/")
     factory = str(cfg.get("llm_factory") or "")
-    if factory == "DeepSeek" and not base_url.endswith("/v1"):
-        base_url = f"{base_url}/v1"
-    elif factory in ("Tongyi-Qianwen", "Dashscope") and "compatible-mode" not in base_url:
+    local_openai_factories = {"Ollama", "LM-Studio", "VLLM", "LocalAI", "Xinference", "GPUStack", "DeepSeek"}
+    if factory in ("Tongyi-Qianwen", "Dashscope") and "compatible-mode" not in base_url:
         base_url = "https://dashscope.aliyuncs.com/compatible-mode/v1"
-    return AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=90.0), model_name
+    elif factory in local_openai_factories and not re.search(r"/v\d+(?:/|$)", base_url):
+        base_url = f"{base_url}/v1"
+
+    if not api_key:
+        api_key = "ollama"
+
+    # 本地/内网模型地址强制直连，避免被容器 HTTP_PROXY 劫持
+    hostname = (urlparse(base_url).hostname or "").lower()
+    is_local = hostname in ("localhost", "127.0.0.1", "0.0.0.0", "host.docker.internal") or hostname.startswith(("10.", "172.", "192.168."))
+    http_client = httpx.AsyncClient(timeout=120.0, trust_env=not is_local)
+    return AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=120.0, http_client=http_client), model_name
 
 
 def _extract_json_obj(text: str) -> dict[str, Any]:
