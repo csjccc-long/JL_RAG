@@ -19,6 +19,21 @@ import ThemeButton from './theme-button';
 import { useHeaderNavLayout } from './use-header-nav-layout';
 
 const GITHUB_REPO_URL = 'https://github.com/csjccc-long/JL_RAG';
+const FALLBACK_ACCENT_PRIMARY = '#00BEB4';
+
+function resolveAccentPrimaryColor(): string {
+  if (typeof window === 'undefined') return FALLBACK_ACCENT_PRIMARY;
+  const raw = window
+    .getComputedStyle(document.documentElement)
+    .getPropertyValue('--accent-primary')
+    .trim();
+  if (!raw) return FALLBACK_ACCENT_PRIMARY;
+  const channels = raw.split(/\s+/).filter(Boolean);
+  if (channels.length >= 3) {
+    return `rgb(${channels[0]}, ${channels[1]}, ${channels[2]})`;
+  }
+  return raw;
+}
 
 function GithubMarkIcon({ className }: { className?: string }) {
   return (
@@ -40,6 +55,11 @@ export function Header({
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const isDark = useIsDarkTheme();
+  const accentPrimaryColor = useMemo(
+    () => resolveAccentPrimaryColor(),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isDark],
+  );
 
   const {
     data: { avatar, nickname },
@@ -160,7 +180,7 @@ export function Header({
             <span aria-hidden className="pointer-events-none block size-10">
               <CrystalizedBall
                 preset="plasma"
-                color="#F25BD0"
+                color={accentPrimaryColor}
                 theme={isDark ? 'dark' : 'light'}
                 size={0.7}
                 crackle={0.85}

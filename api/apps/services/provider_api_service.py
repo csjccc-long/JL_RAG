@@ -573,6 +573,9 @@ def list_provider_instances(tenant_id: str, provider_id_or_name: str):
     if not provider_obj:
         provider_obj = TenantModelProviderService.get_by_tenant_id_and_provider_name(tenant_id, provider_id_or_name)
     if not provider_obj:
+        allowed_factories = {f["name"] for f in FACTORY_LLM_INFOS}
+        if provider_id_or_name in allowed_factories:
+            return True, []
         return False, f"No provider found for provider '{provider_id_or_name}'"
     provider_id = provider_obj.id
     instance_objs = TenantModelInstanceService.get_all_by_provider_id(provider_id)

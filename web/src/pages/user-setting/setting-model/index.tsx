@@ -19,6 +19,7 @@ import { useTranslate } from '@/hooks/common-hooks';
 import {
   LlmKeys,
   useAddProviderInstance,
+  useFetchAddedProviders,
   useFetchProviderInstances,
   useUpdateProviderInstance,
 } from '@/hooks/use-llm-request';
@@ -97,14 +98,15 @@ const SettingModelV2: FC = () => {
     [],
   );
 
-  // Always load the instances of the selected provider. This used to be
-  // gated on the provider reporting `has_instance`, but older backends do
-  // not return that flag, which left the pane showing an empty "new
-  // instance" draft even though instances were already configured.
+  // Only fetch instances for providers that already exist for this tenant.
+  // Unconfigured providers have no TenantModelProvider record on the backend
+  // and would otherwise trigger a 102 "No provider found" error toast.
+  const { data: addedProviders, loading: addedProvidersLoading } =
+    useFetchAddedProviders();
   const providerQueryName = useMemo(() => {
     if (selection === 'default') return '';
-    return selection;
-  }, [selection]);
+    return addedProviders.some((p) => p.name === selection) ? selection : '';
+  }, [addedProviders, selection]);
   const { data: instances, loading: instancesLoading } =
     useFetchProviderInstances(providerQueryName);
   const queryClient = useQueryClient();
@@ -145,11 +147,18 @@ const SettingModelV2: FC = () => {
   // keeps the UI clean for providers that do have instances.
   useEffect(() => {
     if (selection === 'default' || cancelledRef.current) return;
-    if (instancesLoading) return;
+    if (addedProvidersLoading || instancesLoading) return;
     if (instances.length === 0 && draftIds.length === 0) {
       addDraft();
     }
-  }, [selection, instances, instancesLoading, draftIds, addDraft]);
+  }, [
+    selection,
+    addedProvidersLoading,
+    instances,
+    instancesLoading,
+    draftIds,
+    addDraft,
+  ]);
 
   const { addProviderInstance } = useAddProviderInstance();
   const { updateProviderInstance } = useUpdateProviderInstance();
