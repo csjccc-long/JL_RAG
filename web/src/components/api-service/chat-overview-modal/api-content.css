@@ -1,0 +1,343 @@
+/*
+ *  Copyright 2026 The InfiniFlow Authors. All Rights Reserved.
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ */
+
+.zl-api-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  padding-bottom: 28px;
+}
+
+.zl-api-card {
+  border-radius: 16px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  padding: 18px 20px;
+}
+
+.dark .zl-api-card {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(18, 22, 31, 0.82);
+  box-shadow: none;
+}
+
+.zl-api-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.zl-api-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #0f172a;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dark .zl-api-title {
+  color: #f1f5f9;
+}
+
+.zl-api-subtitle {
+  font-size: 12.5px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.dark .zl-api-subtitle {
+  color: #94a3b8;
+}
+
+.zl-api-ctx-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+
+.zl-api-ctx-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.zl-api-ctx-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: #475569;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dark .zl-api-ctx-label {
+  color: #cbd5e1;
+}
+
+.zl-api-select,
+.zl-api-readonly {
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: #f8fafc;
+  color: #0f172a;
+  padding: 0 10px;
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color 150ms ease;
+}
+
+.zl-api-select:focus {
+  border-color: #00beb4;
+}
+
+.dark .zl-api-select,
+.dark .zl-api-readonly {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #f1f5f9;
+}
+
+.zl-api-readonly {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zl-api-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.zl-api-tab {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: transparent;
+  color: #475569;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 150ms ease;
+}
+
+.dark .zl-api-tab {
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #94a3b8;
+}
+
+.zl-api-tab:hover {
+  border-color: rgba(0, 190, 180, 0.45);
+  color: #0f172a;
+}
+
+.dark .zl-api-tab:hover {
+  color: #f8fafc;
+}
+
+.zl-api-tab[data-active='true'] {
+  background: #00beb4;
+  border-color: #00beb4;
+  color: #ffffff;
+}
+
+.zl-api-endpoints {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.zl-ep-item {
+  border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(248, 250, 252, 0.72);
+  padding: 14px 16px;
+}
+
+.dark .zl-ep-item {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.zl-ep-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.zl-ep-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.zl-method-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.zl-method-badge--GET {
+  background: rgba(0, 190, 180, 0.14);
+  color: #0f766e;
+}
+
+.dark .zl-method-badge--GET {
+  color: #2dd4bf;
+}
+
+.zl-method-badge--POST {
+  background: rgba(59, 130, 246, 0.14);
+  color: #1d4ed8;
+}
+
+.dark .zl-method-badge--POST {
+  color: #60a5fa;
+}
+
+.zl-ep-path {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #0f172a;
+  word-break: break-all;
+}
+
+.dark .zl-ep-path {
+  color: #e2e8f0;
+}
+
+.zl-ep-name {
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+.dark .zl-ep-name {
+  color: #94a3b8;
+}
+
+.zl-ep-desc {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: #475569;
+  line-height: 1.5;
+}
+
+.dark .zl-ep-desc {
+  color: #94a3b8;
+}
+
+.zl-ep-code {
+  margin-top: 10px;
+  border-radius: 10px;
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 12px 14px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.zl-ep-response {
+  margin-top: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(0, 190, 180, 0.28);
+  background: rgba(0, 190, 180, 0.05);
+  padding: 10px 12px;
+}
+
+.zl-ep-response-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #0f766e;
+  margin-bottom: 6px;
+}
+
+.dark .zl-ep-response-meta {
+  color: #2dd4bf;
+}
+
+.zl-ep-response pre {
+  margin: 0;
+  max-height: 220px;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #1e293b;
+}
+
+.dark .zl-ep-response pre {
+  color: #cbd5e1;
+}
+
+.zl-status-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.zl-status-table th,
+.zl-status-table td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+.dark .zl-status-table th,
+.dark .zl-status-table td {
+  border-bottom-color: rgba(255, 255, 255, 0.07);
+}
+
+.zl-status-table th {
+  font-weight: 600;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.dark .zl-status-table th {
+  color: #94a3b8;
+}

@@ -18,7 +18,6 @@ import { ChevronDown } from 'lucide-react';
 import {
   type CSSProperties,
   type ReactNode,
-  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -60,7 +59,6 @@ export interface BranchedMenuProps {
 }
 
 const PAD = 6;
-const MARK = 16;
 
 const toSet = (open: number | number[]) =>
   new Set(Array.isArray(open) ? open : open >= 0 ? [open] : []);
@@ -95,45 +93,8 @@ export function BranchedMenu({
 
   const active = activeValue !== undefined ? activeValue : innerActive;
 
-  const navRef = useRef<HTMLDivElement>(null);
-  const heads = useRef<Array<HTMLButtonElement | null>>([]);
-  const markerRef = useRef<HTMLSpanElement>(null);
   const latest = useRef({ onSelect, onToggle });
   latest.current = { onSelect, onToggle };
-
-  const activeSection = items.findIndex((it) =>
-    it.children?.some((kid) => kid.value === active),
-  );
-  const markerShown = activeSection >= 0 && open.has(activeSection);
-
-  useLayoutEffect(() => {
-    const place = (glide: boolean) => {
-      const m = markerRef.current;
-      const el = heads.current[activeSection];
-      if (!m) return;
-      const on = Boolean(markerShown && el);
-      if (!glide) m.style.transition = 'none';
-      if (on && el) {
-        m.style.top = `${el.offsetTop + (el.offsetHeight - MARK) / 2}px`;
-      }
-      m.toggleAttribute('data-on', on);
-      if (!glide) {
-        void m.offsetHeight;
-        m.style.transition = '';
-      }
-    };
-    place(true);
-    let first = true;
-    const ro = new ResizeObserver(() => {
-      if (first) {
-        first = false;
-        return;
-      }
-      place(false);
-    });
-    if (navRef.current) ro.observe(navRef.current);
-    return () => ro.disconnect();
-  }, [activeSection, markerShown, items, fontSize, rowHeight]);
 
   const select = (value: string, item: BranchedMenuChild | BranchedMenuSection) => {
     if (activeValue === undefined) {
@@ -176,11 +137,9 @@ export function BranchedMenu({
 
   return (
     <div
-      ref={navRef}
       className={`branched-menu${className ? ` ${className}` : ''}`}
       style={cssVars as CSSProperties}
     >
-      <span ref={markerRef} className="branched-menu__marker" aria-hidden="true" />
       {items.map((item, i) => {
         const kids = item.children;
         const isOpen = kids ? open.has(i) : false;
@@ -195,9 +154,6 @@ export function BranchedMenu({
             data-open={isOpen ? '' : undefined}
           >
             <button
-              ref={(el) => {
-                heads.current[i] = el;
-              }}
               type="button"
               className="branched-menu__head"
               aria-expanded={kids ? isOpen : undefined}

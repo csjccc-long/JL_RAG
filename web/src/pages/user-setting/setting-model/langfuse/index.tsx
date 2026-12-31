@@ -23,9 +23,11 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { useFetchLangfuseConfig } from '@/hooks/use-user-setting-request';
-import { Eye, Settings2 } from 'lucide-react';
+import { Routes } from '@/routes';
+import { ExternalLink, Eye, Settings2 } from 'lucide-react';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
 import { LangfuseConfigurationDialog } from './langfuse-configuration-dialog';
 import { useSaveLangfuseConfiguration } from './use-save-langfuse-configuration';
 
@@ -39,13 +41,17 @@ export function LangfuseCard() {
   } = useSaveLangfuseConfiguration();
   const { t } = useTranslation();
   const { data } = useFetchLangfuseConfig();
+  const navigate = useNavigate();
 
-  const handleView = useCallback(() => {
-    window.open(
-      `https://cloud.langfuse.com/project/${data?.project_id}`,
-      '_blank',
-    );
-  }, [data?.project_id]);
+  const handleOpenInApp = useCallback(() => {
+    navigate(`${Routes.UserSetting}${Routes.Langfuse}`);
+  }, [navigate]);
+
+  const handleOpenExternal = useCallback(() => {
+    const base = (data?.host || 'https://cloud.langfuse.com').replace(/\/+$/, '');
+    const target = data?.project_id ? `${base}/project/${data.project_id}` : base;
+    window.open(target, '_blank', 'noopener,noreferrer');
+  }, [data?.host, data?.project_id]);
 
   return (
     <Card>
@@ -55,11 +61,21 @@ export function LangfuseCard() {
             <SvgIcon name={'langfuse'} width={24} height={24}></SvgIcon>
             Langfuse
           </div>
-          <div className="flex gap-4 items-center">
+          <div className="flex gap-2 items-center">
             {data && (
-              <Button variant={'outline'} size={'sm'} onClick={handleView}>
-                <Eye /> {t('setting.view')}
-              </Button>
+              <>
+                <Button variant={'outline'} size={'sm'} onClick={handleOpenInApp}>
+                  <Eye /> 站内观测
+                </Button>
+                <Button
+                  variant={'ghost'}
+                  size={'sm'}
+                  title="打开外部 Langfuse 控制台"
+                  onClick={handleOpenExternal}
+                >
+                  <ExternalLink className="size-3.5" />
+                </Button>
+              </>
             )}
             <Button size={'sm'} onClick={showSaveLangfuseConfigurationModal}>
               <Settings2 />

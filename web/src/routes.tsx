@@ -111,6 +111,7 @@ export enum Routes {
   DataHubOperations = '/datahub/operations',
   DataHubEvaluation = '/datahub/evaluation',
   Evaluation = '/evaluation',
+  Langfuse = '/langfuse',
   Admin = '/admin',
   AdminServices = `${Admin}/services`,
   AdminUserManagement = `${Admin}/users`,
@@ -305,6 +306,10 @@ const routeConfigOptions = [
         Component: () => import('@/pages/datahub/evaluation'),
       },
       {
+        path: Routes.Langfuse,
+        Component: () => import('@/pages/user-setting/langfuse-dashboard'),
+      },
+      {
         path: Routes.AgentTeam,
         Component: () => import('@/pages/agent-team'),
       },
@@ -387,6 +392,10 @@ const routeConfigOptions = [
           {
             path: `${Routes.UserSetting}${Routes.Evaluation}`,
             Component: () => import('@/pages/datahub/evaluation'),
+          },
+          {
+            path: `${Routes.UserSetting}${Routes.Langfuse}`,
+            Component: () => import('@/pages/user-setting/langfuse-dashboard'),
           },
           {
             path: `${Routes.UserSetting}/profile`,
