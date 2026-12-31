@@ -46,7 +46,7 @@ class Base(ABC):
         url = self._get_model_list_url()
         if not url:
             return None
-        async with aiohttp.ClientSession() as session:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15), trust_env=True) as session:
             async with session.get(url, headers={"Authorization": f"Bearer {self._get_api_key()}"}) as resp:
                 if resp.status != 200:
                     return None
@@ -134,7 +134,7 @@ class Ollama(Base):
         headers = {}
         if self.api_key:
             headers.update({"Authorization": f"Bearer {self._get_api_key()}"})
-        async with aiohttp.ClientSession() as session:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15), trust_env=True) as session:
             async with session.get(self._get_model_tags_url(), headers=headers) as resp:
                 if resp.status != 200:
                     return []
@@ -230,7 +230,7 @@ class LocalAI(Base):
         headers = {}
         if self.api_key:
             headers.update({"Authorization": f"Bearer {self._get_api_key()}"})
-        async with aiohttp.ClientSession() as session:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15), trust_env=True) as session:
             async with session.get(self._get_model_tags_url(), headers=headers) as resp:
                 if resp.status != 200:
                     return []
@@ -537,7 +537,7 @@ class MWS(OpenAIAPICompatible):
         logging.info("mws_model_discovery_request", extra=log_context)
 
         try:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as session:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30), trust_env=True) as session:
                 async with session.get(url, headers={"Authorization": f"Bearer {self._get_api_key()}"}) as response:
                     if response.status != 200:
                         logging.warning(
@@ -704,7 +704,7 @@ class NVIDIA(OpenAIAPICompatible):
         if not self._uses_hosted_catalog():
             return await super().get_model_list()
 
-        async with aiohttp.ClientSession(timeout=self._MODEL_LIST_TIMEOUT) as session:
+        async with aiohttp.ClientSession(timeout=self._MODEL_LIST_TIMEOUT, trust_env=True) as session:
             async with session.get(self._get_model_list_url(), headers={"Authorization": f"Bearer {self._get_api_key()}"}) as response:
                 response.raise_for_status()
                 raw_models = await response.json()
@@ -965,7 +965,7 @@ class AIMLAPI(Base):
             logging.warning("[aimlapi.com] Model list skipped: no base URL configured")
             return None
         headers = {"Authorization": f"Bearer {self._get_api_key()}", **attribution_headers()}
-        async with aiohttp.ClientSession(timeout=self._MODEL_LIST_TIMEOUT) as session:
+        async with aiohttp.ClientSession(timeout=self._MODEL_LIST_TIMEOUT, trust_env=True) as session:
             async with session.get(url, headers=headers) as resp:
                 if resp.status != 200:
                     logging.warning("[aimlapi.com] Model list request to %s failed with HTTP %s", url, resp.status)

@@ -14,6 +14,7 @@
 #  limitations under the License.
 #
 import os
+import glob
 import json
 import logging
 import asyncio
@@ -41,6 +42,65 @@ def _factory_model_types(llm: dict) -> list[str]:
     if isinstance(model_type, list):
         return model_type
     return [model_type] if model_type else []
+
+
+_CONF_MODELS_CACHE: dict[str, list[dict]] | None = None
+
+
+def _load_conf_models_cache() -> dict[str, list[dict]]:
+    global _CONF_MODELS_CACHE
+    if _CONF_MODELS_CACHE is not None:
+        return _CONF_MODELS_CACHE
+
+    cache: dict[str, list[dict]] = {}
+    models_dir = os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", "..", "..", "conf", "models")
+    )
+    if os.path.isdir(models_dir):
+        for path in glob.glob(os.path.join(models_dir, "*.json")):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    data = json.load(f)
+                name = data.get("name")
+                raw_models = data.get("models") or []
+                if not name or not raw_models:
+                    continue
+                parsed = []
+                for m in raw_models:
+                    m_name = m.get("name")
+                    if not m_name:
+                        continue
+                    features = []
+                    tools_cfg = m.get("tools")
+                    if isinstance(tools_cfg, dict) and tools_cfg.get("support"):
+                        features.append("is_tools")
+                    elif tools_cfg is True:
+                        features.append("is_tools")
+                    thinking_cfg = m.get("thinking")
+                    if isinstance(thinking_cfg, dict) and thinking_cfg.get("default_value") is not None:
+                        features.append("thinking")
+                    elif thinking_cfg is True:
+                        features.append("thinking")
+                    parsed.append(
+                        {
+                            "name": m_name,
+                            "max_tokens": _to_int(
+                                m.get("max_tokens") or m.get("content_length"), 8192
+                            ),
+                            "model_types": m.get("model_types") or [],
+                            "features": features,
+                        }
+                    )
+                if parsed:
+                    cache[name] = parsed
+            except Exception as exc:
+                logging.warning("Failed to load fallback model config %s: %s", path, exc)
+    _CONF_MODELS_CACHE = cache
+    return _CONF_MODELS_CACHE
+
+
+def _get_fallback_models_from_conf(provider_name: str) -> list[dict]:
+    return [dict(m) for m in _load_conf_models_cache().get(provider_name, [])]
 
 
 def _normalize_provider_base_url(provider_name: str, base_url: str | None):
@@ -208,11 +268,20 @@ async def list_provider_models(provider_id_or_name: str, api_key: str = None, ba
         }
         for llm in factory_info[0]["llm"]
     ]
+    if not static_llms:
+        static_llms = _get_fallback_models_from_conf(provider_name)
 
     model_base_url = _normalize_provider_base_url(provider_name, base_url) or factory_info[0].get("url", "")
     remote_models = []
     if provider_name in ModelMeta:
-        remote_models = await ModelMeta[provider_name](api_key, model_base_url).get_model_list()
+        try:
+            remote_models = await ModelMeta[provider_name](api_key, model_base_url).get_model_list()
+        except Exception as exc:
+            logging.warning(
+                "Failed to fetch remote model list for provider '%s': %s",
+                provider_name,
+                exc,
+            )
 
     if not static_llms and not remote_models:
         return True, []
@@ -688,7 +757,18 @@ async def verify_api_key(provider_id_or_name: str, api_key: str | dict, base_url
             except Exception:
                 pass
             if not factory_llms:
-                return False, f"No models found for provider '{provider_id_or_name}'", {}
+                fallback_models = _get_fallback_models_from_conf(provider_name)
+                if fallback_models:
+                    factory_llms = [
+                        {
+                            "model_type": mt,
+                            "llm_name": m["name"],
+                        }
+                        for m in fallback_models
+                        for mt in m.get("model_types", [])
+                    ]
+            if not factory_llms:
+                return False, f"No models found for provider '{provider_id_or_name}'. Please add at least one model before verifying.", {}
 
     model_verify_result = {}
     # test if api key works

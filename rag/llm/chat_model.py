@@ -1127,7 +1127,7 @@ class MWSChat(Base):
     async def _post_json(self, body):
         """Send a non-streaming MWS chat request and decode its JSON response."""
         timeout = aiohttp.ClientTimeout(total=int(os.environ.get("LLM_TIMEOUT_SECONDS", 600)))
-        async with aiohttp.ClientSession(timeout=timeout) as session:
+        async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
             async with session.post(
                 self.chat_url,
                 headers=self.headers,
@@ -1162,7 +1162,7 @@ class MWSChat(Base):
         estimated_tokens = 0
         reported_tokens = 0
 
-        async with aiohttp.ClientSession(timeout=timeout) as session:
+        async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
             async with session.post(
                 self.chat_url,
                 headers=self.headers,
