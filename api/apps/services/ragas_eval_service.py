@@ -37,7 +37,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import httpx
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, RateLimitError
 
 from api.db.db_models import Knowledgebase, Tenant
 from api.db.joint_services.tenant_model_service import resolve_model_config
@@ -356,6 +356,53 @@ def _cosine_similarity(v1: list[float], v2: list[float]) -> float:
     return max(0.0, min(1.0, dot / (n1 * n2)))
 
 
+_RATE_LIMIT_DELAYS = (3.0, 6.0, 12.0, 24.0, 45.0)
+
+
+def _is_rate_limit_error(exc: Exception) -> bool:
+    if isinstance(exc, RateLimitError):
+        return True
+    msg = str(exc).lower()
+    return "429" in msg or "rate limit" in msg or "limit_requests" in msg or "too many requests" in msg
+
+
+async def _call_with_rate_limit_retry(
+    fn,
+    *,
+    sem: asyncio.Semaphore | None = None,
+    on_retry=None,
+):
+    """对 Chat / Embedding / 检索请求统一提供 429 指数退避自动续跑，彻底避免云端限流中断评测。"""
+    for attempt in range(len(_RATE_LIMIT_DELAYS) + 1):
+        try:
+            if sem is not None:
+                async with sem:
+                    return await fn()
+            return await fn()
+        except Exception as exc:
+            if not _is_rate_limit_error(exc) or attempt >= len(_RATE_LIMIT_DELAYS):
+                raise
+            delay = _RATE_LIMIT_DELAYS[attempt]
+            resp = getattr(exc, "response", None)
+            if resp is not None:
+                ra = resp.headers.get("retry-after") or resp.headers.get("Retry-After")
+                if ra:
+                    try:
+                        delay = max(delay, min(60.0, float(ra)))
+                    except ValueError:
+                        pass
+            _logger.warning(
+                "[RAGAS] Hit rate limit (429), retrying in %.1fs (attempt %d/%d): %s",
+                delay,
+                attempt + 1,
+                len(_RATE_LIMIT_DELAYS),
+                exc,
+            )
+            if on_retry is not None:
+                on_retry(delay, attempt + 1, len(_RATE_LIMIT_DELAYS))
+            await asyncio.sleep(delay)
+
+
 async def _chat_complete(
     client: AsyncOpenAI,
     model: str,
@@ -364,8 +411,10 @@ async def _chat_complete(
     *,
     is_local: bool = False,
     json_mode: bool = False,
+    sem: asyncio.Semaphore | None = None,
+    on_retry=None,
 ) -> str:
-    """统一 Chat 调用：本地模型启用流式收集避免长生成 ReadTimeout，评审打分启用 JSON Mode 防止废话干扰。"""
+    """统一 Chat 调用：本地模型启用流式收集避免长生成 ReadTimeout，云端模型自带 429 退避与并发平滑。"""
     kwargs: dict[str, Any] = {
         "model": model,
         "messages": [
@@ -378,15 +427,18 @@ async def _chat_complete(
         kwargs["response_format"] = {"type": "json_object"}
 
     async def _invoke(call_kwargs: dict[str, Any]) -> str:
-        if is_local:
-            chunks: list[str] = []
-            stream = await client.chat.completions.create(stream=True, **call_kwargs)
-            async for event in stream:
-                if event.choices and event.choices[0].delta and event.choices[0].delta.content:
-                    chunks.append(event.choices[0].delta.content)
-            return "".join(chunks)
-        resp = await client.chat.completions.create(**call_kwargs)
-        return (resp.choices[0].message.content or "") if resp.choices else ""
+        async def _once() -> str:
+            if is_local:
+                chunks: list[str] = []
+                stream = await client.chat.completions.create(stream=True, **call_kwargs)
+                async for event in stream:
+                    if event.choices and event.choices[0].delta and event.choices[0].delta.content:
+                        chunks.append(event.choices[0].delta.content)
+                return "".join(chunks)
+            resp = await client.chat.completions.create(**call_kwargs)
+            return (resp.choices[0].message.content or "") if resp.choices else ""
+
+        return await _call_with_rate_limit_retry(_once, sem=sem, on_retry=on_retry)
 
     try:
         return await _invoke(kwargs)
@@ -399,14 +451,30 @@ async def _chat_complete(
 
 
 async def _chat_json(
-    client: AsyncOpenAI, model: str, system: str, user: str, *, is_local: bool = False
+    client: AsyncOpenAI,
+    model: str,
+    system: str,
+    user: str,
+    *,
+    is_local: bool = False,
+    sem: asyncio.Semaphore | None = None,
+    on_retry=None,
 ) -> dict[str, Any]:
-    content = await _chat_complete(client, model, system, user, is_local=is_local, json_mode=True)
+    content = await _chat_complete(
+        client, model, system, user, is_local=is_local, json_mode=True, sem=sem, on_retry=on_retry
+    )
     return _extract_json_obj(content)
 
 
 async def _eval_faithfulness(
-    client: AsyncOpenAI, model: str, answer: str, contexts: list[str], *, is_local: bool = False
+    client: AsyncOpenAI,
+    model: str,
+    answer: str,
+    contexts: list[str],
+    *,
+    is_local: bool = False,
+    sem: asyncio.Semaphore | None = None,
+    on_retry=None,
 ) -> float:
     if not answer.strip() or not contexts:
         return 0.0
@@ -417,6 +485,8 @@ async def _eval_faithfulness(
         "你是严格的 RAGAS Faithfulness（忠实度）评测器。请将回答拆解为原子事实声明，并逐条判断是否可以完全由参考上下文推导得出。只输出 JSON：{\"verdicts\": [{\"statement\": \"...\", \"supported\": true}]}。",
         f"参考上下文：\n{ctx_text}\n\n待评测回答：\n{answer}",
         is_local=is_local,
+        sem=sem,
+        on_retry=on_retry,
     )
     verdicts = data.get("verdicts")
     if not isinstance(verdicts, list) or not verdicts:
@@ -426,7 +496,13 @@ async def _eval_faithfulness(
 
 
 async def _generate_reverse_question(
-    chat_client: AsyncOpenAI, chat_model: str, answer: str, *, is_local: bool = False
+    chat_client: AsyncOpenAI,
+    chat_model: str,
+    answer: str,
+    *,
+    is_local: bool = False,
+    sem: asyncio.Semaphore | None = None,
+    on_retry=None,
 ) -> str:
     if not answer.strip():
         return ""
@@ -436,6 +512,8 @@ async def _generate_reverse_question(
         "你是 RAGAS Answer Relevancy（答案相关性）评测器。根据给定回答反向推导最可能对应的用户原始问题，并判断该回答是否拒绝作答（noncommittal）。只输出 JSON：{\"generated_question\": \"...\", \"noncommittal\": false}。",
         f"回答：\n{answer}",
         is_local=is_local,
+        sem=sem,
+        on_retry=on_retry,
     )
     if data.get("noncommittal"):
         return ""
@@ -451,11 +529,19 @@ async def _eval_answer_relevancy(
     answer: str,
     *,
     is_local: bool = False,
+    sem: asyncio.Semaphore | None = None,
+    on_retry=None,
 ) -> float:
-    gen_q = await _generate_reverse_question(chat_client, chat_model, answer, is_local=is_local)
+    gen_q = await _generate_reverse_question(
+        chat_client, chat_model, answer, is_local=is_local, sem=sem, on_retry=on_retry
+    )
     if not gen_q:
         return 0.0
-    emb = await embd_client.embeddings.create(model=embd_model, input=[question, gen_q])
+    emb = await _call_with_rate_limit_retry(
+        lambda: embd_client.embeddings.create(model=embd_model, input=[question, gen_q]),
+        sem=sem,
+        on_retry=on_retry,
+    )
     if len(emb.data) < 2:
         return 0.0
     return round(_cosine_similarity(emb.data[0].embedding, emb.data[1].embedding), 4)
@@ -465,6 +551,9 @@ async def _batch_compute_relevancy_scores(
     embd_client: AsyncOpenAI,
     embd_model: str,
     pairs: list[tuple[int, str, str]],
+    *,
+    sem: asyncio.Semaphore | None = None,
+    on_retry=None,
 ) -> dict[int, float]:
     """批量调用 Embedding 模型一次性计算全部题目的 Answer Relevancy，全精度无损且避免频繁显存切换。"""
     scores: dict[int, float] = {}
@@ -478,7 +567,11 @@ async def _batch_compute_relevancy_scores(
         for _, q, gq in chunk:
             texts.append(q)
             texts.append(gq)
-        emb = await embd_client.embeddings.create(model=embd_model, input=texts)
+        emb = await _call_with_rate_limit_retry(
+            lambda t=texts: embd_client.embeddings.create(model=embd_model, input=t),
+            sem=sem,
+            on_retry=on_retry,
+        )
         vecs = [d.embedding for d in emb.data]
         for offset, (detail_idx, _, _) in enumerate(chunk):
             i_q = offset * 2
@@ -491,7 +584,15 @@ async def _batch_compute_relevancy_scores(
 
 
 async def _eval_context_precision(
-    client: AsyncOpenAI, model: str, question: str, ground_truth: str, contexts: list[str], *, is_local: bool = False
+    client: AsyncOpenAI,
+    model: str,
+    question: str,
+    ground_truth: str,
+    contexts: list[str],
+    *,
+    is_local: bool = False,
+    sem: asyncio.Semaphore | None = None,
+    on_retry=None,
 ) -> float:
     if not contexts:
         return 0.0
@@ -502,6 +603,8 @@ async def _eval_context_precision(
         f"你是 RAGAS Context Precision（上下文精确度）评测器。请逐条判断以下 {len(contexts)} 个参考上下文是否包含得出标准答案所需的有用信息。只输出 JSON：{{\"verdicts\": [true, false, ...]}}，数组长度必须为 {len(contexts)}。",
         f"问题：{question}\n标准答案：{ground_truth}\n\n召回上下文列表：\n{ctx_text}",
         is_local=is_local,
+        sem=sem,
+        on_retry=on_retry,
     )
     verdicts = data.get("verdicts")
     if not isinstance(verdicts, list) or not verdicts:
@@ -520,7 +623,14 @@ async def _eval_context_precision(
 
 
 async def _eval_context_recall(
-    client: AsyncOpenAI, model: str, ground_truth: str, contexts: list[str], *, is_local: bool = False
+    client: AsyncOpenAI,
+    model: str,
+    ground_truth: str,
+    contexts: list[str],
+    *,
+    is_local: bool = False,
+    sem: asyncio.Semaphore | None = None,
+    on_retry=None,
 ) -> float:
     if not ground_truth.strip() or not contexts:
         return 0.0
@@ -531,6 +641,8 @@ async def _eval_context_recall(
         "你是 RAGAS Context Recall（上下文召回率）评测器。请将标准答案拆解为关键事实要点，并逐条判断是否可以归因于给定参考上下文。只输出 JSON：{\"verdicts\": [{\"fact\": \"...\", \"attributed\": true}]}。",
         f"标准答案：{ground_truth}\n\n参考上下文：\n{ctx_text}",
         is_local=is_local,
+        sem=sem,
+        on_retry=on_retry,
     )
     verdicts = data.get("verdicts")
     if not isinstance(verdicts, list) or not verdicts:
@@ -638,6 +750,14 @@ async def _execute_eval_run(run_record: dict[str, Any]) -> None:
         run_record["total"] = len(samples)
         _upsert_run(run_record)
 
+        cloud_sem = asyncio.Semaphore(2) if not use_local_pipeline else None
+
+        def _on_rate_limit_retry(delay: float, attempt: int, total_attempts: int) -> None:
+            run_record["current_question"] = (
+                f"触发模型 API 限流（429），等待 {int(delay)}s 后自动续跑（第 {attempt}/{total_attempts} 次重试）…"
+            )
+            _upsert_run(run_record)
+
         # Phase 0（本地模型 + 知识库模式）：一次性完成所有题目检索，避免 Embedding 与 Chat 显存反复切换
         pre_contexts: list[list[str]] = []
         if use_local_pipeline:
@@ -645,7 +765,12 @@ async def _execute_eval_run(run_record: dict[str, Any]) -> None:
                 if mode == "dataset":
                     run_record["current_question"] = f"[检索 {idx}/{len(samples)}] {sample['question']}"
                     _upsert_run(run_record)
-                    pre_contexts.append(await _retrieve_dataset_contexts(tenant_id, dataset_id, sample["question"], top_k=top_k))
+                    pre_contexts.append(
+                        await _call_with_rate_limit_retry(
+                            lambda q=sample["question"]: _retrieve_dataset_contexts(tenant_id, dataset_id, q, top_k=top_k),
+                            on_retry=_on_rate_limit_retry,
+                        )
+                    )
                 else:
                     pre_contexts.append(_build_benchmark_contexts(sample, top_k, noise_ratio))
 
@@ -662,7 +787,11 @@ async def _execute_eval_run(run_record: dict[str, Any]) -> None:
             if use_local_pipeline:
                 contexts = pre_contexts[idx - 1]
             elif mode == "dataset":
-                contexts = await _retrieve_dataset_contexts(tenant_id, dataset_id, question, top_k=top_k)
+                contexts = await _call_with_rate_limit_retry(
+                    lambda q=question: _retrieve_dataset_contexts(tenant_id, dataset_id, q, top_k=top_k),
+                    sem=cloud_sem,
+                    on_retry=_on_rate_limit_retry,
+                )
             else:
                 contexts = _build_benchmark_contexts(sample, top_k, noise_ratio)
 
@@ -677,6 +806,8 @@ async def _execute_eval_run(run_record: dict[str, Any]) -> None:
                         f"参考文档：\n{ctx_block}\n\n问题：{question}",
                         is_local=chat_is_local,
                         json_mode=False,
+                        sem=cloud_sem,
+                        on_retry=_on_rate_limit_retry,
                     )
                 ).strip()
             else:
@@ -685,25 +816,62 @@ async def _execute_eval_run(run_record: dict[str, Any]) -> None:
             # 3. Compute 4 RAGAS metrics
             if use_local_pipeline:
                 # 本地模型串行执行纯 Chat 评审，保持单请求零队列等待与 Chat 模型常驻显存
-                f_score = await _eval_faithfulness(chat_client, chat_model, answer, contexts, is_local=chat_is_local)
+                f_score = await _eval_faithfulness(
+                    chat_client, chat_model, answer, contexts, is_local=chat_is_local, on_retry=_on_rate_limit_retry
+                )
                 cp_score = await _eval_context_precision(
-                    chat_client, chat_model, question, ground_truth, contexts, is_local=chat_is_local
+                    chat_client,
+                    chat_model,
+                    question,
+                    ground_truth,
+                    contexts,
+                    is_local=chat_is_local,
+                    on_retry=_on_rate_limit_retry,
                 )
                 cr_score = await _eval_context_recall(
-                    chat_client, chat_model, ground_truth, contexts, is_local=chat_is_local
+                    chat_client, chat_model, ground_truth, contexts, is_local=chat_is_local, on_retry=_on_rate_limit_retry
                 )
-                rev_q = await _generate_reverse_question(chat_client, chat_model, answer, is_local=chat_is_local)
+                rev_q = await _generate_reverse_question(
+                    chat_client, chat_model, answer, is_local=chat_is_local, on_retry=_on_rate_limit_retry
+                )
                 ar_score = 0.0
                 if rev_q:
                     pending_relevancy_pairs.append((len(details), question, rev_q))
             else:
                 f_score, ar_score, cp_score, cr_score = await asyncio.gather(
-                    _eval_faithfulness(chat_client, chat_model, answer, contexts, is_local=False),
-                    _eval_answer_relevancy(
-                        chat_client, chat_model, embd_client, embd_model, question, answer, is_local=False
+                    _eval_faithfulness(
+                        chat_client, chat_model, answer, contexts, is_local=False, sem=cloud_sem, on_retry=_on_rate_limit_retry
                     ),
-                    _eval_context_precision(chat_client, chat_model, question, ground_truth, contexts, is_local=False),
-                    _eval_context_recall(chat_client, chat_model, ground_truth, contexts, is_local=False),
+                    _eval_answer_relevancy(
+                        chat_client,
+                        chat_model,
+                        embd_client,
+                        embd_model,
+                        question,
+                        answer,
+                        is_local=False,
+                        sem=cloud_sem,
+                        on_retry=_on_rate_limit_retry,
+                    ),
+                    _eval_context_precision(
+                        chat_client,
+                        chat_model,
+                        question,
+                        ground_truth,
+                        contexts,
+                        is_local=False,
+                        sem=cloud_sem,
+                        on_retry=_on_rate_limit_retry,
+                    ),
+                    _eval_context_recall(
+                        chat_client,
+                        chat_model,
+                        ground_truth,
+                        contexts,
+                        is_local=False,
+                        sem=cloud_sem,
+                        on_retry=_on_rate_limit_retry,
+                    ),
                 )
 
             details.append(
@@ -732,7 +900,9 @@ async def _execute_eval_run(run_record: dict[str, Any]) -> None:
         if use_local_pipeline and pending_relevancy_pairs:
             run_record["current_question"] = "正在使用向量模型批量计算答案相关性（Answer Relevancy）…"
             _upsert_run(run_record)
-            rel_scores = await _batch_compute_relevancy_scores(embd_client, embd_model, pending_relevancy_pairs)
+            rel_scores = await _batch_compute_relevancy_scores(
+                embd_client, embd_model, pending_relevancy_pairs, on_retry=_on_rate_limit_retry
+            )
             for detail_idx, score in rel_scores.items():
                 details[detail_idx]["metrics"]["answer_relevancy"] = score
             run_record["details"] = details
