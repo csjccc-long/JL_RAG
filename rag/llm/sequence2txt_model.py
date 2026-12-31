@@ -683,3 +683,92 @@ class FunASRSeq2txt(GPTSeq2txt):
             base_url = "http://localhost:8000/v1"
         super().__init__(key=key or "funasr", model_name=model_name, base_url=base_url, **kwargs)
         logging.info("[FunASR] Speech2Text initialized with model %s at %s", model_name, self.base_url)
+
+
+class VolcEngineSeq2txt(Base):
+    """VolcEngine (Doubao / Ark) multimodal audio-to-text adapter via Chat Completions `input_audio`."""
+
+    _FACTORY_NAME = "VolcEngine"
+    _DEFAULT_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3"
+    _MIME_BY_EXT = {
+        ".wav": "audio/wav",
+        ".mp3": "audio/mp3",
+        ".m4a": "audio/mp4",
+        ".mp4": "audio/mp4",
+        ".ogg": "audio/ogg",
+        ".opus": "audio/ogg",
+        ".flac": "audio/flac",
+        ".aac": "audio/aac",
+        ".webm": "audio/webm",
+    }
+
+    def __init__(self, key, model_name="doubao-seed-2-2-turbo-261215", base_url=None, **kwargs):
+        self.base_url = (base_url or self._DEFAULT_BASE_URL).rstrip("/")
+        ark_api_key = key
+        resolved_model = model_name
+        if isinstance(key, str):
+            try:
+                cfg = json.loads(key)
+                if isinstance(cfg, dict):
+                    ark_api_key = cfg.get("ark_api_key", "")
+                    ep = (cfg.get("ep_id") or "") + (cfg.get("endpoint_id") or "")
+                    if ep:
+                        resolved_model = ep
+            except json.JSONDecodeError:
+                pass
+        self.api_key = ark_api_key
+        self.model_name = resolved_model
+        self.client = OpenAI(api_key=self.api_key, base_url=self.base_url)
+
+    def _read_audio_base64_and_mime(self, audio_input) -> tuple[str, str]:
+        if isinstance(audio_input, (bytes, io.BytesIO)):
+            return self.audio2base64(audio_input), "audio/wav"
+        if isinstance(audio_input, (str, os.PathLike)):
+            path_str = os.fspath(audio_input)
+            ext = os.path.splitext(path_str)[1].lower()
+            mime = self._MIME_BY_EXT.get(ext, "audio/wav")
+            with open(path_str, "rb") as f:
+                raw = f.read()
+            return base64.b64encode(raw).decode("utf-8"), mime
+        raise TypeError("The input audio must be a file path, bytes, or BytesIO.")
+
+    def transcription(self, audio_path, **kwargs):
+        prompt = kwargs.get(
+            "prompt",
+            "请将这段音频准确转写为纯文本，只输出转写内容，不要添加任何解释或额外说明。",
+        )
+        try:
+            audio_b64, mime = self._read_audio_base64_and_mime(audio_path)
+            response = self.client.chat.completions.create(
+                model=self.model_name,
+                messages=[
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "input_audio",
+                                "input_audio": {
+                                    "data": f"data:{mime};base64,{audio_b64}",
+                                },
+                            },
+                            {
+                                "type": "text",
+                                "text": prompt,
+                            },
+                        ],
+                    }
+                ],
+                temperature=0,
+            )
+            content = ""
+            if response.choices and response.choices[0].message:
+                content = (response.choices[0].message.content or "").strip()
+            total_tokens = 0
+            if getattr(response, "usage", None) and getattr(response.usage, "total_tokens", None):
+                total_tokens = int(response.usage.total_tokens)
+            elif content:
+                total_tokens = num_tokens_from_string(content)
+            return content, total_tokens
+        except Exception as exc:
+            logger.exception("VolcEngineSeq2txt transcription failed for model %s", self.model_name)
+            return f"**ERROR**: {exc}", 0
