@@ -457,15 +457,30 @@ export default function MemoryList() {
             )}
           </>
         ) : (
-          <div className="mem-stage__content mem-stage__content--solo flex flex-1 items-center justify-center px-5">
-            <EmptyAppCard
-              showIcon
-              size="large"
-              type={EmptyCardType.Memory}
-              className="mem-stage__empty"
-              onClick={() => openCreateModalFun()}
-            />
-          </div>
+          <>
+            <header className="mem-stage__header mb-4 flex min-w-0 items-center justify-between px-5">
+              <div className="flex items-center gap-2 text-2xl font-semibold text-white">
+                <BrainLogo className="size-[1.1em] shrink-0" />
+                <span>{t("memory")}</span>
+              </div>
+              <Button
+                variant="outline"
+                onClick={() => navigate(Routes.Hindsight)}
+              >
+                <BrainCircuit className="size-[1em]" />
+                {tHindsight("hindsight.enterConsole")}
+              </Button>
+            </header>
+            <div className="mem-stage__content mem-stage__content--solo flex flex-1 items-center justify-center px-5">
+              <EmptyAppCard
+                showIcon
+                size="large"
+                type={EmptyCardType.Memory}
+                className="mem-stage__empty"
+                onClick={() => openCreateModalFun()}
+              />
+            </div>
+          </>
         )}
 
         {import.meta.env.DEV && (

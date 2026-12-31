@@ -113,7 +113,9 @@ async def _chunk_graph(dataset_id, doc_ids, max_chunks, granularity):
         return get_error_data_result(message=f"You don't own the dataset {dataset_id}.")
     raw_docs = _dataset_documents(dataset_id, doc_ids)
     if not raw_docs:
-        return get_error_data_result(message="No documents found in this dataset.")
+        data = build_graph([], {}, granularity)
+        data["dataset_id"] = dataset_id
+        return get_result(data=data)
     docs = [
         {"id": d.id, "name": d.name, "parser_id": d.parser_id}
         for d in raw_docs
