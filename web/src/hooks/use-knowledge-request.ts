@@ -775,7 +775,7 @@ export const useUpdateArtifactPage = () => {
 export function useFetchKnowledgeGraph() {
   const knowledgeBaseId = useKnowledgeBaseId();
 
-  const { data, isFetching: loading } = useQuery<IKnowledgeGraph>({
+  const { data, isFetching: loading, refetch } = useQuery<IKnowledgeGraph>({
     queryKey: [KnowledgeApiAction.FetchKnowledgeGraph, knowledgeBaseId],
     initialData: { graph: {}, mind_map: {} } as IKnowledgeGraph,
     enabled: !!knowledgeBaseId,
@@ -786,7 +786,7 @@ export function useFetchKnowledgeGraph() {
     },
   });
 
-  return { data, loading };
+  return { data, loading, refetch };
 }
 
 export const chunkGraphKeys = {

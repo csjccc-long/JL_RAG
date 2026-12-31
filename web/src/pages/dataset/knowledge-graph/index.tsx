@@ -140,13 +140,23 @@ export default function KnowledgeGraphPage({
       ? traceLogLines[traceLogLines.length - 1]
       : '';
 
+  const refreshEntityGraph = useCallback(() => {
+    if (typeof refetchEntityGraph === 'function') {
+      refetchEntityGraph();
+    } else {
+      queryClient.invalidateQueries({
+        queryKey: [KnowledgeApiAction.FetchKnowledgeGraph, knowledgeBaseId],
+      });
+    }
+  }, [knowledgeBaseId, queryClient, refetchEntityGraph]);
+
   // 从“生成中”切换为“完成”或“失败”时，自动刷新实体图谱并给出明确反馈
   useEffect(() => {
     if (prevGraphRunningRef.current && !isGraphRunning) {
       if (isGraphCompleted) {
         setNoticeTone('success');
         setNotice('实体图谱生成完成，已自动刷新最新图谱数据');
-        refetchEntityGraph();
+        refreshEntityGraph();
       } else if (isGraphFailed) {
         setNoticeTone('error');
         setNotice(
@@ -160,7 +170,7 @@ export default function KnowledgeGraphPage({
     isGraphFailed,
     isGraphRunning,
     latestTraceLine,
-    refetchEntityGraph,
+    refreshEntityGraph,
   ]);
 
   const entityNodes = useMemo<ChunkGraphNode[]>(() => {
@@ -307,12 +317,12 @@ export default function KnowledgeGraphPage({
 
   const handleRefresh = useCallback(() => {
     if (view === 'entity') {
-      refetchEntityGraph();
+      refreshEntityGraph();
       graphTraceQuery.refetch();
     } else {
       refetch();
     }
-  }, [graphTraceQuery, refetch, refetchEntityGraph, view]);
+  }, [graphTraceQuery, refetch, refreshEntityGraph, view]);
 
   const isEmpty = nodes.length === 0;
   const layout: GraphLayout = view === 'structure' ? 'radial' : 'force';
