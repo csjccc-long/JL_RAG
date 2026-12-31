@@ -32,6 +32,7 @@ import {
   ChevronsRight,
   LucideBox,
   LucideDatabase,
+  LucideFlaskConical,
   LucideLayoutDashboard,
   LucideLogOut,
   LucideMessagesSquare,
@@ -42,6 +43,7 @@ import {
 } from 'lucide-react';
 import { ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { BranchedMenu } from './branched-menu';
 import { useHandleMenuClick } from './hooks';
 
 interface SidebarNavItem {
@@ -73,6 +75,11 @@ const buildMenuGroups = (t: TFunction): SidebarNavGroup[] => [
         icon: <LucideDatabase className="size-[15px] stroke-[1.8]" />,
         label: '数据中台',
         key: Routes.DataHub,
+      },
+      {
+        icon: <LucideFlaskConical className="size-[15px] stroke-[1.8]" />,
+        label: '自动化评测',
+        key: Routes.Evaluation,
       },
     ],
   },
@@ -223,103 +230,129 @@ export function SideBar() {
       <nav className="flex-1 min-h-0 overflow-y-auto px-2.5 py-3">
         {groups.map((group, groupIndex) => {
           const isClosed = Boolean(closedGroups[group.id]);
-          const isTree = group.variant === 'tree' && !collapsed;
+          const isTree = group.variant === 'tree';
 
           return (
             <div
               key={group.id}
               className={cn(groupIndex > 0 && (collapsed ? 'mt-3' : 'mt-4'))}
             >
-              {/* 分组标题（仅展开态显示；收起态用极细短线分隔） */}
-              {group.title ? (
-                collapsed ? (
-                  <div className="mx-auto mb-2 h-px w-6 bg-black/[0.08] dark:bg-white/[0.08]" />
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => toggleGroup(group.id)}
-                    aria-expanded={!isClosed}
-                    className={cn(
-                      'hidden md:flex items-center gap-1 w-full px-2.5 mb-1.5',
-                      'text-[11.5px] font-medium text-slate-400 hover:text-slate-600',
-                      'dark:text-slate-500 dark:hover:text-slate-300 transition-colors',
-                    )}
-                  >
-                    <span>{group.title}</span>
-                    <ChevronDown
+              {/* 账户与工作区在宽屏展开态使用 BranchedMenu 树枝绘制展开动效 */}
+              {isTree && !collapsed ? (
+                <div className="hidden md:block">
+                  <BranchedMenu
+                    items={[
+                      {
+                        label: group.title || '账户与工作区',
+                        children: group.items.map((item) => ({
+                          value: item.key,
+                          label: item.label,
+                          icon: item.icon,
+                        })),
+                      },
+                    ]}
+                    defaultOpen={[0]}
+                    activeValue={activeItemKey ?? ''}
+                    onSelect={(value) => handleMenuClick(value as Routes)()}
+                    rowHeight={34}
+                    indent={34}
+                    trunk={12}
+                    radius={9}
+                    lineWidth={1.5}
+                    fontSize={13}
+                    drawDuration={400}
+                    foldDuration={300}
+                  />
+                </div>
+              ) : null}
+
+              {/* 窄屏或折叠态，以及非 tree 分组的标准导航渲染 */}
+              <div className={cn(isTree && !collapsed && 'md:hidden')}>
+                {/* 分组标题（仅展开态显示；收起态用极细短线分隔） */}
+                {group.title ? (
+                  collapsed ? (
+                    <div className="mx-auto mb-2 h-px w-6 bg-black/[0.08] dark:bg-white/[0.08]" />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => toggleGroup(group.id)}
+                      aria-expanded={!isClosed}
                       className={cn(
-                        'size-3 transition-transform duration-150',
-                        isClosed && '-rotate-90',
+                        'hidden md:flex items-center gap-1 w-full px-2.5 mb-1.5',
+                        'text-[11.5px] font-medium text-slate-400 hover:text-slate-600',
+                        'dark:text-slate-500 dark:hover:text-slate-300 transition-colors',
                       )}
-                    />
-                  </button>
-                )
-              ) : null}
+                    >
+                      <span>{group.title}</span>
+                      <ChevronDown
+                        className={cn(
+                          'size-3 transition-transform duration-150',
+                          isClosed && '-rotate-90',
+                        )}
+                      />
+                    </button>
+                  )
+                ) : null}
 
-              {!isClosed || collapsed ? (
-                <ul
-                  className={cn(
-                    'flex flex-col gap-0.5',
-                    isTree &&
-                      'md:ml-[18px] md:pl-2.5 md:border-l md:border-black/[0.08] md:dark:border-white/[0.09]',
-                  )}
-                >
-                  {group.items.map((item) => {
-                    const { key, icon, label, badgeClass, ...rest } = item;
-                    const isActive = activeItemKey === key;
+                {!isClosed || collapsed ? (
+                  <ul className="flex flex-col gap-0.5">
+                    {group.items.map((item) => {
+                      const { key, icon, label, badgeClass, ...rest } = item;
+                      const isActive = activeItemKey === key;
 
-                    return (
-                      <li key={key}>
-                        <button
-                          {...rest}
-                          type="button"
-                          aria-label={label}
-                          title={collapsed ? label : undefined}
-                          aria-current={isActive ? 'page' : undefined}
-                          onClick={handleMenuClick(key)}
-                          className={cn(
-                            'group relative flex items-center w-full h-[34px] rounded-lg text-[13px] transition-all duration-150',
-                            collapsed
-                              ? 'justify-center px-0'
-                              : 'justify-center md:justify-start px-0 md:px-2.5 gap-2.5',
-                            isActive
-                              ? 'bg-white text-slate-900 font-medium shadow-[0_1px_2px_rgba(15,23,42,0.06)] ring-1 ring-black/[0.06] dark:bg-white/[0.09] dark:text-white dark:shadow-none dark:ring-1 dark:ring-white/[0.09]'
-                              : 'text-slate-600 hover:text-slate-900 hover:bg-black/[0.04] dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-white/[0.05]',
-                          )}
-                        >
-                          {group.variant === 'badges' ? (
-                            <span
-                              className={cn(
-                                'inline-flex items-center justify-center size-5 rounded-[6px] shrink-0 shadow-[0_1px_1px_rgba(0,0,0,0.08)]',
-                                badgeClass,
-                              )}
-                            >
-                              {icon}
-                            </span>
-                          ) : (
-                            <span
-                              className={cn(
-                                'inline-flex items-center justify-center size-5 shrink-0 transition-colors',
-                                isActive
-                                  ? 'text-slate-900 dark:text-white'
-                                  : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-500 dark:group-hover:text-slate-300',
-                              )}
-                            >
-                              {icon}
-                            </span>
-                          )}
+                      return (
+                        <li key={key}>
+                          <button
+                            {...rest}
+                            type="button"
+                            aria-label={label}
+                            title={collapsed ? label : undefined}
+                            aria-current={isActive ? 'page' : undefined}
+                            onClick={handleMenuClick(key)}
+                            className={cn(
+                              'group relative flex items-center w-full h-[34px] rounded-lg text-[13px] transition-all duration-150',
+                              collapsed
+                                ? 'justify-center px-0'
+                                : 'justify-center md:justify-start px-0 md:px-2.5 gap-2.5',
+                              isActive
+                                ? 'bg-white text-slate-900 font-medium shadow-[0_1px_2px_rgba(15,23,42,0.06)] ring-1 ring-black/[0.06] dark:bg-white/[0.09] dark:text-white dark:shadow-none dark:ring-1 dark:ring-white/[0.09]'
+                                : 'text-slate-600 hover:text-slate-900 hover:bg-black/[0.04] dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-white/[0.05]',
+                            )}
+                          >
+                            {group.variant === 'badges' ? (
+                              <span
+                                className={cn(
+                                  'inline-flex items-center justify-center size-5 rounded-[6px] shrink-0 shadow-[0_1px_1px_rgba(0,0,0,0.08)]',
+                                  badgeClass,
+                                )}
+                              >
+                                {icon}
+                              </span>
+                            ) : (
+                              <span
+                                className={cn(
+                                  'inline-flex items-center justify-center size-5 shrink-0 transition-colors',
+                                  isActive
+                                    ? 'text-slate-900 dark:text-white'
+                                    : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-500 dark:group-hover:text-slate-300',
+                                )}
+                              >
+                                {icon}
+                              </span>
+                            )}
 
-                          {!collapsed ? (
-                            <span className="hidden md:inline truncate">
-                              {label}
-                            </span>
-                          ) : null}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : null}
+                            {!collapsed ? (
+                              <span className="hidden md:inline truncate">
+                                {label}
+                              </span>
+                            ) : null}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : null}
+              </div>
             </div>
           );
         })}

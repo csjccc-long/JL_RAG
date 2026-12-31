@@ -36,7 +36,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import datahubService from '@/services/datahub-service';
-import { DataHubShell } from '../components/datahub-shell';
+import '../components/datahub.css';
 import './evaluation.css';
 
 interface RagasBenchmarkItem {
@@ -316,10 +316,23 @@ export function Component() {
       : 0;
 
   return (
-    <DataHubShell
-      title="自动化评测"
-      description="内置 AAAI 2024 权威中文 RGB 基准与 AI 学术论文评测集，基于 RAGAS 四维指标自动化评估当前账号模型与知识库质量"
-    >
+    <div className="dh-shell">
+      <header className="dh-header-card">
+        <div className="dh-header-left">
+          <div className="dh-header-icon" aria-hidden="true">
+            <LucideFlaskConical className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="dh-header-eyebrow">RAGAS AUTOMATED EVALUATION</div>
+            <h1 className="dh-header-title">自动化评测</h1>
+            <p className="dh-header-desc">
+              内置 AAAI 2024 权威中文 RGB 基准与 AI 学术论文评测集，基于 RAGAS 四维指标自动化评估当前账号模型与知识库质量
+            </p>
+          </div>
+        </div>
+      </header>
+
+      <div className="dh-body">
       {/* 顶部四维 RAGAS 核心指标 KPI 卡片 */}
       <section className="re-kpi-grid" aria-label="RAGAS 四维核心指标">
         {KPI_META.map((item) => {
@@ -757,7 +770,8 @@ export function Component() {
           )}
         </section>
       ) : null}
-    </DataHubShell>
+      </div>
+    </div>
   );
 }
 

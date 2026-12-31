@@ -19,7 +19,6 @@ import {
   LucideActivity,
   LucideBarChart3,
   LucideDatabase,
-  LucideFlaskConical,
   LucideGitBranch,
   LucideShieldCheck,
 } from 'lucide-react';
@@ -36,7 +35,6 @@ export const DATAHUB_PAGES = [
   { sub: '/lineage', label: '血缘', icon: LucideGitBranch },
   { sub: '/quality', label: '质量', icon: LucideShieldCheck },
   { sub: '/operations', label: '运维', icon: LucideActivity },
-  { sub: '/evaluation', label: '自动化评测', icon: LucideFlaskConical },
 ];
 
 /** Returns '/user-setting/datahub' inside Personal Center, or '/datahub' when standalone. */
