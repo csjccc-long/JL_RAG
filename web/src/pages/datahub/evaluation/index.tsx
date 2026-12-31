@@ -88,6 +88,7 @@ interface RagasRunRecord {
   total: number;
   current_question: string;
   llm_model: string;
+  judge_model?: string;
   embedding_model: string;
   summary: RagasSummary;
   details?: RagasDetailItem[];
@@ -166,6 +167,7 @@ export function Component() {
   const [datasetId, setDatasetId] = useState('');
   const [sampleCount, setSampleCount] = useState(5);
   const [noiseRatio, setNoiseRatio] = useState(0.5);
+  const [judgeLlmId, setJudgeLlmId] = useState('');
   const [selectedRunId, setSelectedRunId] = useState<string>('');
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
@@ -178,6 +180,7 @@ export function Component() {
         benchmarks: RagasBenchmarkItem[];
         datasets: RagasDatasetOption[];
         tenant_models: { llm_id: string; embd_id: string; rerank_id: string };
+        available_chat_models?: Array<{ id: string; label: string }>;
       };
     },
   });
@@ -197,6 +200,7 @@ export function Component() {
   const benchmarks = benchmarksQuery.data?.benchmarks ?? [];
   const datasets = benchmarksQuery.data?.datasets ?? [];
   const tenantModels = benchmarksQuery.data?.tenant_models;
+  const availableChatModels = benchmarksQuery.data?.available_chat_models ?? [];
   const runs = runsQuery.data ?? [];
 
   // Default dataset selection when entering dataset mode
@@ -266,6 +270,7 @@ export function Component() {
         noise_ratio: noiseRatio,
         top_k: 4,
         dataset_id: mode === 'dataset' ? datasetId : '',
+        judge_llm_id: judgeLlmId,
       });
       if (res?.data?.code !== 0) {
         throw new Error(res?.data?.message || '启动自动化评测失败');
@@ -497,12 +502,35 @@ export function Component() {
             </div>
           </div>
 
+          {/* 裁判模型选择（被测模型与裁判解耦） */}
+          <div className="re-field">
+            <label className="re-label" htmlFor="re-judge-select">
+              裁判模型（Judge LLM，可选）
+            </label>
+            <select
+              id="re-judge-select"
+              className="re-select"
+              value={judgeLlmId}
+              onChange={(e) => setJudgeLlmId(e.target.value)}
+            >
+              <option value="">跟随当前默认对话模型</option>
+              {availableChatModels.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+            <p className="re-benchmark-desc">
+              评测本地 3B 等小模型时，建议选择云端强模型或 7B+ 模型担任裁判，避免小模型 JSON 格式错误导致误判 0 分
+            </p>
+          </div>
+
           {/* 当前账号模型状态条 */}
           <div className="re-model-strip">
             <LucideCpu className="size-3.5 shrink-0 text-[rgb(var(--accent-primary))]" />
             <div className="re-model-strip-text">
               <span>
-                Chat：<b>{tenantModels?.llm_id || '未配置'}</b>
+                被测 Chat：<b>{tenantModels?.llm_id || '未配置'}</b>
               </span>
               <span>
                 Embedding：<b>{tenantModels?.embd_id || '未配置'}</b>

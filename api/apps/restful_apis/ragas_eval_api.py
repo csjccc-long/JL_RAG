@@ -64,6 +64,7 @@ async def datahub_ragas_start_run(tenant_id):
             noise_ratio=float(body.get("noise_ratio") if body.get("noise_ratio") is not None else 0.5),
             top_k=int(body.get("top_k") or 4),
             dataset_id=str(body.get("dataset_id") or ""),
+            judge_llm_id=str(body.get("judge_llm_id") or ""),
         )
         return get_result(data=run)
     except ValueError as e:

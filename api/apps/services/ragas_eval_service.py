@@ -39,7 +39,7 @@ from urllib.parse import urlparse
 import httpx
 from openai import AsyncOpenAI, RateLimitError
 
-from api.db.db_models import Knowledgebase, Tenant
+from api.db.db_models import Knowledgebase, Tenant, TenantLLM
 from api.db.joint_services.tenant_model_service import resolve_model_config
 from api.db.services.knowledgebase_service import KnowledgebaseService
 from api.db.services.llm_service import LLMBundle
@@ -166,13 +166,24 @@ def _load_benchmark_samples(benchmark_id: str, limit: int | None = None) -> list
                 continue
             item = json.loads(line)
             pos = item.get("positive") or []
-            # zh_int has nested positive lists [[...], [...]]
+            # zh_int 原始结构为按子问题分组的二维列表 [[subq1_docs...], [subq2_docs...]]
+            # 保留分组结构，供轮询采样（Round-Robin）确保每个子问题都至少获得正例证据
+            positive_groups: list[list[str]] = []
             flat_pos: list[str] = []
-            for p in pos:
-                if isinstance(p, list):
-                    flat_pos.extend(str(x) for x in p if x)
-                elif p:
-                    flat_pos.append(str(p))
+            if pos and any(isinstance(p, list) for p in pos):
+                for group in pos:
+                    if isinstance(group, list):
+                        docs = [str(x) for x in group if x]
+                        if docs:
+                            positive_groups.append(docs)
+                            flat_pos.extend(docs)
+                    elif group:
+                        positive_groups.append([str(group)])
+                        flat_pos.append(str(group))
+            else:
+                flat_pos = [str(p) for p in pos if p]
+                if flat_pos:
+                    positive_groups = [flat_pos]
             neg = [str(n) for n in (item.get("negative") or []) if n]
             samples.append(
                 {
@@ -180,6 +191,7 @@ def _load_benchmark_samples(benchmark_id: str, limit: int | None = None) -> list
                     "question": str(item.get("query") or "").strip(),
                     "ground_truth": _normalize_rgb_answer(item.get("answer")),
                     "positive": flat_pos,
+                    "positive_groups": positive_groups,
                     "negative": neg,
                 }
             )
@@ -242,6 +254,68 @@ def list_benchmarks(tenant_id: str) -> dict[str, Any]:
         for kb in Knowledgebase.select().where(Knowledgebase.tenant_id == tenant_id).order_by(Knowledgebase.update_time.desc())
     ]
 
+    # 汇总当前账号可用的全部对话模型，供前端选择独立裁判模型（Judge LLM）
+    available_chat_models: list[dict[str, str]] = []
+    seen_ids: set[str] = set()
+    if tenant and tenant.llm_id:
+        seen_ids.add(tenant.llm_id)
+        available_chat_models.append(
+            {
+                "id": tenant.llm_id,
+                "label": f"{tenant.llm_id}（当前默认）",
+            }
+        )
+    try:
+        from api.db.db_models import TenantModel, TenantModelInstance, TenantModelProvider
+
+        ps = {
+            p.id: p
+            for p in TenantModelProvider.select().where(TenantModelProvider.tenant_id == tenant_id)
+        }
+        if ps:
+            ins = {
+                i.id: i
+                for i in TenantModelInstance.select().where(TenantModelInstance.provider_id.in_(list(ps.keys())))
+            }
+            if ins:
+                for m in TenantModel.select().where(TenantModel.instance_id.in_(list(ins.keys()))):
+                    mtypes = str(getattr(m, "model_type", "") or "").lower()
+                    if "chat" not in mtypes:
+                        continue
+                    if getattr(m, "status", "1") == "0":
+                        continue
+                    inst = ins.get(m.instance_id)
+                    prov = ps.get(inst.provider_id) if inst else None
+                    mname = str(getattr(m, "llm_name", None) or getattr(m, "name", "") or "").strip()
+                    if not (inst and prov and mname):
+                        continue
+                    mid = f"{mname}@{inst.instance_name}@{prov.provider_name}"
+                    if mid not in seen_ids:
+                        seen_ids.add(mid)
+                        available_chat_models.append(
+                            {
+                                "id": mid,
+                                "label": f"{mname}（{prov.provider_name} / {inst.instance_name}）",
+                            }
+                        )
+    except Exception:
+        pass
+    try:
+        for row in TenantLLM.select().where(
+            (TenantLLM.tenant_id == tenant_id) & (TenantLLM.model_type == LLMType.CHAT.value)
+        ):
+            mid = f"{row.llm_name}@{row.llm_factory}"
+            if mid not in seen_ids:
+                seen_ids.add(mid)
+                available_chat_models.append(
+                    {
+                        "id": mid,
+                        "label": f"{row.llm_name}（{row.llm_factory}）",
+                    }
+                )
+    except Exception:
+        pass
+
     return {
         "benchmarks": items,
         "datasets": kbs,
@@ -250,6 +324,7 @@ def list_benchmarks(tenant_id: str) -> dict[str, Any]:
             "embd_id": (tenant.embd_id or "") if tenant else "",
             "rerank_id": (tenant.rerank_id or "") if tenant else "",
         },
+        "available_chat_models": available_chat_models,
     }
 
 
@@ -329,17 +404,47 @@ def _resolve_openai_client(cfg: dict[str, Any], default_base: str) -> tuple[Asyn
     return client, model_name, is_local
 
 
+def _parse_bool(val: Any) -> bool:
+    """容错解析裁判模型返回的布尔值（兼容 bool、数字、中英文字符串、对象包装）。"""
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return val > 0
+    if isinstance(val, str):
+        s = val.strip().lower()
+        return s in {"true", "yes", "y", "1", "是", "相关", "支持", "准确", "成立", "supported", "relevant"}
+    if isinstance(val, dict):
+        for k in ("relevant", "supported", "attributed", "verdict", "useful", "is_relevant", "value", "result"):
+            if k in val:
+                return _parse_bool(val[k])
+    return False
+
+
+def _extract_list_field(data: dict[str, Any], candidate_keys: tuple[str, ...]) -> list[Any]:
+    for key in candidate_keys:
+        val = data.get(key)
+        if isinstance(val, list) and val:
+            return val
+    # 兜底：若模型换了其他键名，取字典里第一个非空列表
+    for val in data.values():
+        if isinstance(val, list) and val:
+            return val
+    return []
+
+
 def _extract_json_obj(text: str) -> dict[str, Any]:
     raw = str(text or "").strip()
     # Strip markdown code fences if present
     raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE | re.DOTALL).strip()
     decoder = json.JSONDecoder()
     for i, ch in enumerate(raw):
-        if ch == "{":
+        if ch in ("{", "["):
             try:
                 obj, _ = decoder.raw_decode(raw[i:])
                 if isinstance(obj, dict):
                     return obj
+                if isinstance(obj, list):
+                    return {"verdicts": obj}
             except Exception:
                 continue
     return {}
@@ -488,10 +593,10 @@ async def _eval_faithfulness(
         sem=sem,
         on_retry=on_retry,
     )
-    verdicts = data.get("verdicts")
-    if not isinstance(verdicts, list) or not verdicts:
+    verdicts = _extract_list_field(data, ("verdicts", "statements", "claims", "results", "judgments"))
+    if not verdicts:
         return 0.0
-    supported = sum(1 for v in verdicts if isinstance(v, dict) and bool(v.get("supported")))
+    supported = sum(1 for v in verdicts if _parse_bool(v))
     return round(supported / len(verdicts), 4)
 
 
@@ -606,10 +711,10 @@ async def _eval_context_precision(
         sem=sem,
         on_retry=on_retry,
     )
-    verdicts = data.get("verdicts")
-    if not isinstance(verdicts, list) or not verdicts:
+    verdicts = _extract_list_field(data, ("verdicts", "relevance", "results", "scores", "judgments"))
+    if not verdicts:
         return 0.0
-    flags = [1 if bool(v) else 0 for v in verdicts[: len(contexts)]]
+    flags = [1 if _parse_bool(v) else 0 for v in verdicts[: len(contexts)]]
     total_rel = sum(flags)
     if total_rel == 0:
         return 0.0
@@ -644,10 +749,10 @@ async def _eval_context_recall(
         sem=sem,
         on_retry=on_retry,
     )
-    verdicts = data.get("verdicts")
-    if not isinstance(verdicts, list) or not verdicts:
+    verdicts = _extract_list_field(data, ("verdicts", "facts", "claims", "results", "judgments"))
+    if not verdicts:
         return 0.0
-    attributed = sum(1 for v in verdicts if isinstance(v, dict) and bool(v.get("attributed")))
+    attributed = sum(1 for v in verdicts if _parse_bool(v))
     return round(attributed / len(verdicts), 4)
 
 
@@ -688,10 +793,32 @@ async def _retrieve_dataset_contexts(
 
 
 def _build_benchmark_contexts(sample: dict[str, Any], top_k: int, noise_ratio: float) -> list[str]:
-    neg_k = round(top_k * noise_ratio)
-    pos_k = max(1, top_k - neg_k)
-    pos = sample.get("positive", [])[:pos_k]
-    neg = sample.get("negative", [])[:neg_k]
+    """构造基准测试上下文：对多文档整合（zh_int）采用跨分组轮询采样（Round-Robin），确保每个子问题均分到正例证据。"""
+    groups: list[list[str]] = sample.get("positive_groups") or []
+    if not groups:
+        flat = sample.get("positive") or []
+        groups = [flat] if flat else []
+
+    group_count = len(groups)
+    effective_top_k = max(top_k, group_count)
+    # 保证 pos_k 至少覆盖全部子问题分组，不因噪声比例把某一子问题的正例完全挤掉
+    pos_k = max(group_count, effective_top_k - round(effective_top_k * noise_ratio))
+    neg_k = max(0, effective_top_k - pos_k)
+
+    # Round-Robin 轮询抽样：第 1 组取 1 篇 -> 第 2 组取 1 篇 -> ... 循环补齐至 pos_k 篇
+    pos: list[str] = []
+    if groups:
+        max_len = max(len(g) for g in groups)
+        for round_idx in range(max_len):
+            for g in groups:
+                if round_idx < len(g):
+                    pos.append(g[round_idx])
+                    if len(pos) >= pos_k:
+                        break
+            if len(pos) >= pos_k:
+                break
+
+    neg = (sample.get("negative") or [])[:neg_k]
     contexts: list[str] = []
     for i in range(max(len(pos), len(neg))):
         if i < len(pos):
@@ -718,6 +845,7 @@ async def _execute_eval_run(run_record: dict[str, Any]) -> None:
     run_id = run_record["id"]
     t0 = time.monotonic()
     chat_client: AsyncOpenAI | None = None
+    judge_client: AsyncOpenAI | None = None
     embd_client: AsyncOpenAI | None = None
 
     try:
@@ -731,9 +859,21 @@ async def _execute_eval_run(run_record: dict[str, Any]) -> None:
         embd_client, embd_model, embd_is_local = _resolve_openai_client(
             embd_cfg, "https://dashscope.aliyuncs.com/compatible-mode/v1"
         )
-        use_local_pipeline = chat_is_local or embd_is_local
+
+        # 支持独立裁判模型（Judge LLM）：为空或与被测模型相同时复用 chat_client
+        judge_llm_id = str(run_record.get("judge_llm_id") or "").strip()
+        if judge_llm_id and judge_llm_id != tenant.llm_id:
+            judge_cfg = resolve_model_config(tenant_id, LLMType.CHAT, judge_llm_id)
+            judge_client, judge_model, judge_is_local = _resolve_openai_client(judge_cfg, "https://api.deepseek.com/v1")
+        else:
+            judge_client = chat_client
+            judge_model = chat_model
+            judge_is_local = chat_is_local
+
+        use_local_pipeline = chat_is_local or judge_is_local or embd_is_local
 
         run_record["llm_model"] = chat_model
+        run_record["judge_model"] = judge_model
         run_record["embedding_model"] = embd_model
         _upsert_run(run_record)
 
@@ -795,14 +935,19 @@ async def _execute_eval_run(run_record: dict[str, Any]) -> None:
             else:
                 contexts = _build_benchmark_contexts(sample, top_k, noise_ratio)
 
-            # 2. Generate RAG answer (完整保留参考文档内容与自然语言回答质量)
+            # 2. Generate RAG answer (P1：强制完整主语陈述句 + 严禁外部常识脑补或覆盖文档事实)
             if contexts:
                 ctx_block = "\n\n".join(f"[文档{i+1}] {c[:1400]}" for i, c in enumerate(contexts))
                 answer = (
                     await _chat_complete(
                         chat_client,
                         chat_model,
-                        "你是一个严谨的知识库问答助手。请严格依据提供的参考文档回答问题，忽略无关噪声，简洁准确作答，不要编造文档中未提及的信息。",
+                        (
+                            "你是一个严谨的知识库问答助手。请严格遵循以下规则作答：\n"
+                            "1. 严格忠于提供的参考文档，只使用文档中明确记载的事实，禁止引入文档外的常识推测，也禁止用自身已有记忆推翻或覆盖文档中的内容。\n"
+                            "2. 自动忽略与问题无关的干扰噪声片段，综合多篇相关文档中的全部关键信息作答。\n"
+                            "3. 必须使用包含问题主语的完整、简洁中文陈述句作答，不要只输出孤立的数字、日期或实体名称。"
+                        ),
                         f"参考文档：\n{ctx_block}\n\n问题：{question}",
                         is_local=chat_is_local,
                         json_mode=False,
@@ -813,26 +958,26 @@ async def _execute_eval_run(run_record: dict[str, Any]) -> None:
             else:
                 answer = "知识库中未检索到与该问题相关的参考文档。"
 
-            # 3. Compute 4 RAGAS metrics
+            # 3. Compute 4 RAGAS metrics（统一由 judge_client 担任裁判，实现被测模型与裁判解耦）
             if use_local_pipeline:
-                # 本地模型串行执行纯 Chat 评审，保持单请求零队列等待与 Chat 模型常驻显存
+                # 含本地模型时串行执行评审，保持单请求零队列等待与显存稳定
                 f_score = await _eval_faithfulness(
-                    chat_client, chat_model, answer, contexts, is_local=chat_is_local, on_retry=_on_rate_limit_retry
+                    judge_client, judge_model, answer, contexts, is_local=judge_is_local, on_retry=_on_rate_limit_retry
                 )
                 cp_score = await _eval_context_precision(
-                    chat_client,
-                    chat_model,
+                    judge_client,
+                    judge_model,
                     question,
                     ground_truth,
                     contexts,
-                    is_local=chat_is_local,
+                    is_local=judge_is_local,
                     on_retry=_on_rate_limit_retry,
                 )
                 cr_score = await _eval_context_recall(
-                    chat_client, chat_model, ground_truth, contexts, is_local=chat_is_local, on_retry=_on_rate_limit_retry
+                    judge_client, judge_model, ground_truth, contexts, is_local=judge_is_local, on_retry=_on_rate_limit_retry
                 )
                 rev_q = await _generate_reverse_question(
-                    chat_client, chat_model, answer, is_local=chat_is_local, on_retry=_on_rate_limit_retry
+                    judge_client, judge_model, answer, is_local=judge_is_local, on_retry=_on_rate_limit_retry
                 )
                 ar_score = 0.0
                 if rev_q:
@@ -840,11 +985,11 @@ async def _execute_eval_run(run_record: dict[str, Any]) -> None:
             else:
                 f_score, ar_score, cp_score, cr_score = await asyncio.gather(
                     _eval_faithfulness(
-                        chat_client, chat_model, answer, contexts, is_local=False, sem=cloud_sem, on_retry=_on_rate_limit_retry
+                        judge_client, judge_model, answer, contexts, is_local=False, sem=cloud_sem, on_retry=_on_rate_limit_retry
                     ),
                     _eval_answer_relevancy(
-                        chat_client,
-                        chat_model,
+                        judge_client,
+                        judge_model,
                         embd_client,
                         embd_model,
                         question,
@@ -854,8 +999,8 @@ async def _execute_eval_run(run_record: dict[str, Any]) -> None:
                         on_retry=_on_rate_limit_retry,
                     ),
                     _eval_context_precision(
-                        chat_client,
-                        chat_model,
+                        judge_client,
+                        judge_model,
                         question,
                         ground_truth,
                         contexts,
@@ -864,8 +1009,8 @@ async def _execute_eval_run(run_record: dict[str, Any]) -> None:
                         on_retry=_on_rate_limit_retry,
                     ),
                     _eval_context_recall(
-                        chat_client,
-                        chat_model,
+                        judge_client,
+                        judge_model,
                         ground_truth,
                         contexts,
                         is_local=False,
@@ -922,6 +1067,11 @@ async def _execute_eval_run(run_record: dict[str, Any]) -> None:
         run_record["finished_at"] = _now_iso()
         _upsert_run(run_record)
     finally:
+        if judge_client is not None and judge_client is not chat_client:
+            try:
+                await judge_client.close()
+            except Exception:
+                pass
         if chat_client is not None:
             try:
                 await chat_client.close()
@@ -944,6 +1094,7 @@ def start_eval_run(
     noise_ratio: float = 0.5,
     top_k: int = 4,
     dataset_id: str = "",
+    judge_llm_id: str = "",
 ) -> dict[str, Any]:
     if mode not in ("benchmark", "dataset"):
         raise ValueError("mode must be 'benchmark' or 'dataset'")
@@ -983,6 +1134,8 @@ def start_eval_run(
         "total": sample_count,
         "current_question": "正在初始化评测模型...",
         "llm_model": "",
+        "judge_llm_id": judge_llm_id,
+        "judge_model": "",
         "embedding_model": "",
         "summary": {
             "faithfulness": 0.0,
