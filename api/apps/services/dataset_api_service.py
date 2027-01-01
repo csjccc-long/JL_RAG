@@ -52,7 +52,7 @@ _STRUCTURE_INDEX_TYPES = frozenset(_STRUCTURE_INDEX_TYPE_TO_KIND)
 _VALID_INDEX_TYPES = {"graph", "raptor", "mindmap", "wiki", "skill"} | set(_STRUCTURE_INDEX_TYPES)
 
 _INDEX_TYPE_TO_TASK_TYPE = {
-    "graph": "structure_graph",
+    "graph": "graphrag",
     "raptor": "raptor",
     "mindmap": "structure_mindmap",
     "wiki": "wiki",

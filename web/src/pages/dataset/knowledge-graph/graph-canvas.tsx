@@ -550,17 +550,18 @@ export function GraphCanvas({
       const b = simNodes[edge.t];
       const rgb = EDGE_RGB[edge.type] ?? '150,151,159';
       const soft = layout === 'radial' && edge.type === 'mentions' ? 0.3 : 1;
-      const fade =
-        clamp(
-          Math.min(a.scale, b.scale) * 0.55 * (dark ? 1 : 1.3),
-          0.05,
-          highlight ? 0.9 : 0.68,
-        ) * soft;
+      const fade = highlight
+        ? clamp(Math.min(a.scale, b.scale) * 0.85 * (dark ? 1 : 1.25), 0.55, 0.95)
+        : clamp(
+            Math.min(a.scale, b.scale) * 0.55 * (dark ? 1 : 1.3),
+            0.05,
+            0.68,
+          ) * soft;
       ctx.beginPath();
       ctx.moveTo(a.sx, a.sy);
       ctx.lineTo(b.sx, b.sy);
       ctx.strokeStyle = 'rgba(' + rgb + ',' + fade + ')';
-      ctx.lineWidth = highlight ? 1.9 : edge.type === 'contains' ? 1.15 : 0.85;
+      ctx.lineWidth = highlight ? 2.1 : edge.type === 'contains' ? 1.15 : 0.85;
       ctx.stroke();
     };
 
@@ -651,9 +652,16 @@ export function GraphCanvas({
       const focusMode = Boolean(selected) || Boolean(query);
 
       simEdges.forEach((edge) => {
+        if (selectedIndex >= 0) {
+          // 选中节点时仅显示与该节点直接关联的线段，隐藏其他所有无关线段
+          if (edge.s !== selectedIndex && edge.t !== selectedIndex) return;
+          drawEdge(edge, true);
+          return;
+        }
         const highlighted =
-          (selected !== null && neighborIds.has(simNodes[edge.s].data.id) && neighborIds.has(simNodes[edge.t].data.id)) ||
-          (matchedIds.size > 0 && matchedIds.has(simNodes[edge.s].data.id) && matchedIds.has(simNodes[edge.t].data.id));
+          matchedIds.size > 0 &&
+          matchedIds.has(simNodes[edge.s].data.id) &&
+          matchedIds.has(simNodes[edge.t].data.id);
         drawEdge(edge, highlighted);
       });
 
