@@ -32,6 +32,7 @@ import { getRealModelName } from "@/utils/llm-util";
 import { Check, ChevronDown, Search, Sparkles, Square, X } from "lucide-react";
 import {
   ChangeEvent,
+  CSSProperties,
   KeyboardEvent,
   ReactNode,
   useCallback,
@@ -41,6 +42,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
 export const SPRING_TRANSITION =
@@ -202,9 +204,15 @@ export function ModelChipSelect({
   const { data: allModels, loading } = useFetchAllAddedModels();
   const [open, setOpen] = useState(false);
   const [openUp, setOpenUp] = useState(true);
+  const [panelPos, setPanelPos] = useState<{
+    left: number;
+    top?: number;
+    bottom?: number;
+  } | null>(null);
   const [hovered, setHovered] = useState(-1);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   const models = useMemo(
     () =>
@@ -229,15 +237,56 @@ export function ModelChipSelect({
       ? (value.split("@")[0] ?? value)
       : t("chat.model");
 
+  const updatePanelPosition = useCallback(() => {
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const panelWidth = 240;
+    const need = Math.min(Math.max(models.length, 1), 6) * 38 + 16;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const spaceAbove = rect.top;
+    const shouldOpenUp = spaceBelow < need && spaceAbove > spaceBelow;
+    setOpenUp(shouldOpenUp);
+
+    const rawLeft = align === "right" ? rect.right - panelWidth : rect.left;
+    const clampedLeft = Math.max(
+      8,
+      Math.min(rawLeft, window.innerWidth - panelWidth - 8),
+    );
+    if (shouldOpenUp) {
+      setPanelPos({
+        left: clampedLeft,
+        bottom: window.innerHeight - rect.top + 8,
+      });
+    } else {
+      setPanelPos({
+        left: clampedLeft,
+        top: rect.bottom + 8,
+      });
+    }
+  }, [align, models.length]);
+
   useEffect(() => {
     if (!open) return;
     setHovered(selectedIndex);
-  }, [open, selectedIndex]);
+    updatePanelPosition();
+    const onScrollOrResize = () => updatePanelPosition();
+    window.addEventListener("resize", onScrollOrResize);
+    window.addEventListener("scroll", onScrollOrResize, true);
+    return () => {
+      window.removeEventListener("resize", onScrollOrResize);
+      window.removeEventListener("scroll", onScrollOrResize, true);
+    };
+  }, [open, selectedIndex, updatePanelPosition]);
 
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (
+        rootRef.current &&
+        !rootRef.current.contains(target) &&
+        (!panelRef.current || !panelRef.current.contains(target))
+      ) {
         setOpen(false);
       }
     };
@@ -247,18 +296,87 @@ export function ModelChipSelect({
 
   const toggle = useCallback(() => {
     if (disabled) return;
-    const rect = triggerRef.current?.getBoundingClientRect();
-    // Drop the panel on whichever side of the chip has room for it.
-    if (!rect) {
-      setOpenUp(true);
-    } else {
-      const need = Math.min(Math.max(models.length, 1), 6) * 38 + 16;
-      const spaceBelow = window.innerHeight - rect.bottom;
-      const spaceAbove = rect.top;
-      setOpenUp(spaceBelow < need && spaceAbove > spaceBelow);
-    }
+    updatePanelPosition();
     setOpen((prev) => !prev);
-  }, [disabled, models.length]);
+  }, [disabled, updatePanelPosition]);
+
+  const panelStyle: CSSProperties = panelPos
+    ? {
+        position: "fixed",
+        left: panelPos.left,
+        top: panelPos.top,
+        bottom: panelPos.bottom,
+        zIndex: 9999,
+      }
+    : { position: "fixed", left: -9999, top: -9999, zIndex: 9999 };
+
+  const dropdownPanel = (
+    <div
+      ref={panelRef}
+      role="listbox"
+      style={panelStyle}
+      className={cn(
+        "w-60 rounded-xl border border-border-button bg-bg-card p-1 shadow-[0_16px_40px_rgba(0,0,0,0.35)] transition-[opacity,transform] duration-200",
+        open
+          ? "pointer-events-auto translate-y-0 scale-100 opacity-100"
+          : "pointer-events-none scale-95 opacity-0",
+        openUp ? "origin-bottom" : "origin-top",
+      )}
+    >
+      <div className="relative flex max-h-[240px] flex-col gap-0.5 overflow-y-auto scrollbar-thin p-0.5">
+        <div
+          className="pointer-events-none absolute left-0.5 right-0.5 top-0.5 h-9 rounded-lg bg-bg-component transition-transform duration-200 ease-out"
+          style={{
+            transform: `translateY(${Math.max(hovered, 0) * 38}px)`,
+            opacity: hovered >= 0 ? 1 : 0,
+          }}
+        />
+        {models.length === 0 && (
+          <div className="px-2 py-3 text-xs text-text-secondary">
+            {loading
+              ? t("common.loading")
+              : t("search.noChatModel", "No chat model available")}
+          </div>
+        )}
+        {models.map((model, index) => {
+          const optionValue = modelOptionValue(model);
+          const isSelected = optionValue === value;
+          return (
+            <button
+              key={optionValue}
+              type="button"
+              role="option"
+              aria-selected={isSelected}
+              onMouseDown={(event) => event.preventDefault()}
+              onMouseEnter={() => setHovered(index)}
+              onClick={() => {
+                onChange?.(optionValue);
+                setOpen(false);
+              }}
+              className="relative flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs text-text-primary outline-none"
+            >
+              <LlmIcon
+                name={model.provider_name}
+                width={18}
+                height={18}
+                imgClass="size-[18px] flex-shrink-0"
+              />
+              <span className="truncate">{getRealModelName(model.name)}</span>
+              <span className="ml-auto flex-shrink-0 truncate text-[11px] text-text-secondary">
+                {model.instance_name}
+              </span>
+              {isSelected && (
+                <Check
+                  size={13}
+                  className="flex-shrink-0 text-text-primary"
+                />
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 
   return (
     <div ref={rootRef} className={cn("relative", className)}>
@@ -292,72 +410,9 @@ export function ModelChipSelect({
         />
       </button>
 
-      <div
-        role="listbox"
-        className={cn(
-          "absolute z-50 w-60 rounded-xl border border-border-button bg-bg-card p-1 shadow-[0_16px_40px_rgba(0,0,0,0.35)] transition-all duration-200",
-          open
-            ? "pointer-events-auto translate-y-0 scale-100 opacity-100"
-            : "pointer-events-none scale-95 opacity-0",
-          openUp
-            ? "bottom-full mb-2 origin-bottom"
-            : "top-full mt-2 origin-top",
-          align === "right" ? "right-0" : "left-0",
-        )}
-      >
-        <div className="relative flex max-h-[240px] flex-col gap-0.5 overflow-y-auto scrollbar-thin p-0.5">
-          <div
-            className="pointer-events-none absolute left-0.5 right-0.5 top-0.5 h-9 rounded-lg bg-bg-component transition-transform duration-200 ease-out"
-            style={{
-              transform: `translateY(${Math.max(hovered, 0) * 38}px)`,
-              opacity: hovered >= 0 ? 1 : 0,
-            }}
-          />
-          {models.length === 0 && (
-            <div className="px-2 py-3 text-xs text-text-secondary">
-              {loading
-                ? t("common.loading")
-                : t("search.noChatModel", "No chat model available")}
-            </div>
-          )}
-          {models.map((model, index) => {
-            const optionValue = modelOptionValue(model);
-            const isSelected = optionValue === value;
-            return (
-              <button
-                key={optionValue}
-                type="button"
-                role="option"
-                aria-selected={isSelected}
-                onMouseDown={(event) => event.preventDefault()}
-                onMouseEnter={() => setHovered(index)}
-                onClick={() => {
-                  onChange?.(optionValue);
-                  setOpen(false);
-                }}
-                className="relative flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs text-text-primary outline-none"
-              >
-                <LlmIcon
-                  name={model.provider_name}
-                  width={18}
-                  height={18}
-                  imgClass="size-[18px] flex-shrink-0"
-                />
-                <span className="truncate">{getRealModelName(model.name)}</span>
-                <span className="ml-auto flex-shrink-0 truncate text-[11px] text-text-secondary">
-                  {model.instance_name}
-                </span>
-                {isSelected && (
-                  <Check
-                    size={13}
-                    className="flex-shrink-0 text-text-primary"
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      {open && typeof document !== "undefined"
+        ? createPortal(dropdownPanel, document.body)
+        : null}
     </div>
   );
 }
