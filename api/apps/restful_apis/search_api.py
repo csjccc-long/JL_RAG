@@ -16,6 +16,7 @@
 
 import json
 import logging
+import time
 from numbers import Real
 
 from quart import Response, request
@@ -253,3 +254,224 @@ async def completion(search_id):
     resp.headers.add_header("X-Accel-Buffering", "no")
     resp.headers.add_header("Content-Type", "text/event-stream; charset=utf-8")
     return resp
+
+
+_SEARCH_HISTORY_TABLE_READY = False
+
+
+def _ensure_search_history_table():
+    global _SEARCH_HISTORY_TABLE_READY
+    if _SEARCH_HISTORY_TABLE_READY:
+        return
+    DB.execute_sql(
+        """
+        CREATE TABLE IF NOT EXISTS search_history (
+            id VARCHAR(32) PRIMARY KEY,
+            search_id VARCHAR(32) NOT NULL,
+            user_id VARCHAR(32) NOT NULL,
+            query TEXT NOT NULL,
+            summary_answer LONGTEXT NULL,
+            total_chunks INT DEFAULT 0,
+            summary_enabled TINYINT(1) DEFAULT 0,
+            create_time BIGINT NOT NULL,
+            update_time BIGINT NOT NULL,
+            INDEX idx_sh_search_user_time (search_id, user_id, update_time)
+        )
+        """
+    )
+    _SEARCH_HISTORY_TABLE_READY = True
+
+
+def _has_search_permission(search_id: str, user_id: str) -> bool:
+    tenants = UserTenantService.query(user_id=user_id)
+    for tenant in tenants:
+        if SearchService.query(tenant_id=tenant.tenant_id, id=search_id):
+            return True
+    return False
+
+
+@manager.route("/searches/<search_id>/history", methods=["GET"])  # noqa: F821
+@login_required
+def list_search_history(search_id):
+    try:
+        if not _has_search_permission(search_id, current_user.id):
+            return get_json_result(data=[], message="Has no permission for this operation.", code=RetCode.OPERATING_ERROR)
+        _ensure_search_history_table()
+        limit = min(max(int(request.args.get("limit", 60)), 1), 200)
+        cursor = DB.execute_sql(
+            """
+            SELECT id, search_id, query, summary_answer, total_chunks, summary_enabled, create_time, update_time
+            FROM search_history
+            WHERE search_id = %s AND user_id = %s
+            ORDER BY update_time DESC
+            LIMIT %s
+            """,
+            (search_id, current_user.id, limit),
+        )
+        rows = cursor.fetchall() or []
+        records = [
+            {
+                "id": row[0],
+                "search_id": row[1],
+                "query": row[2] or "",
+                "summary_answer": row[3] or "",
+                "total_chunks": int(row[4] or 0),
+                "summary_enabled": bool(row[5]),
+                "create_time": int(row[6] or 0),
+                "update_time": int(row[7] or 0),
+            }
+            for row in rows
+        ]
+        return get_json_result(data={"records": records, "total": len(records)})
+    except Exception as e:
+        return server_error_response(e)
+
+
+@manager.route("/searches/<search_id>/history", methods=["POST"])  # noqa: F821
+@login_required
+async def save_search_history(search_id):
+    try:
+        if not _has_search_permission(search_id, current_user.id):
+            return get_json_result(data=False, message="Has no permission for this operation.", code=RetCode.OPERATING_ERROR)
+        _ensure_search_history_table()
+        req = await get_request_json()
+        query = (req.get("query") or "").strip()
+        if not query:
+            return get_data_error_result(message="Query cannot be empty.")
+
+        record_id = (req.get("id") or "").strip()
+        summary_answer = req.get("summary_answer")
+        if isinstance(summary_answer, str) and len(summary_answer) > 8000:
+            summary_answer = summary_answer[:8000]
+        total_chunks = int(req.get("total_chunks") or 0)
+        summary_enabled = 1 if req.get("summary_enabled") else 0
+        now_ms = int(time.time() * 1000)
+
+        with DB.atomic():
+            if record_id:
+                cur = DB.execute_sql(
+                    """
+                    SELECT id, create_time FROM search_history
+                    WHERE id = %s AND search_id = %s AND user_id = %s
+                    """,
+                    (record_id, search_id, current_user.id),
+                )
+                existing = cur.fetchone()
+                if existing:
+                    DB.execute_sql(
+                        """
+                        UPDATE search_history
+                        SET query = %s,
+                            summary_answer = COALESCE(%s, summary_answer),
+                            total_chunks = %s,
+                            summary_enabled = %s,
+                            update_time = %s
+                        WHERE id = %s AND search_id = %s AND user_id = %s
+                        """,
+                        (query, summary_answer, total_chunks, summary_enabled, now_ms, record_id, search_id, current_user.id),
+                    )
+                    return get_json_result(
+                        data={
+                            "id": record_id,
+                            "search_id": search_id,
+                            "query": query,
+                            "summary_answer": summary_answer or "",
+                            "total_chunks": total_chunks,
+                            "summary_enabled": bool(summary_enabled),
+                            "create_time": int(existing[1] or now_ms),
+                            "update_time": now_ms,
+                        }
+                    )
+
+            # 若同搜索实例下已存在完全相同的查询词，直接更新并置顶，避免左侧列表被重复词刷屏
+            cur = DB.execute_sql(
+                """
+                SELECT id, create_time, summary_answer, total_chunks, summary_enabled
+                FROM search_history
+                WHERE search_id = %s AND user_id = %s AND query = %s
+                ORDER BY update_time DESC
+                LIMIT 1
+                """,
+                (search_id, current_user.id, query),
+            )
+            dup = cur.fetchone()
+            if dup:
+                dup_id = dup[0]
+                merged_summary = summary_answer if summary_answer is not None else (dup[2] or "")
+                merged_chunks = total_chunks if "total_chunks" in req else int(dup[3] or 0)
+                merged_enabled = summary_enabled if "summary_enabled" in req else int(dup[4] or 0)
+                DB.execute_sql(
+                    """
+                    UPDATE search_history
+                    SET summary_answer = %s,
+                        total_chunks = %s,
+                        summary_enabled = %s,
+                        update_time = %s
+                    WHERE id = %s
+                    """,
+                    (merged_summary, merged_chunks, merged_enabled, now_ms, dup_id),
+                )
+                return get_json_result(
+                    data={
+                        "id": dup_id,
+                        "search_id": search_id,
+                        "query": query,
+                        "summary_answer": merged_summary,
+                        "total_chunks": merged_chunks,
+                        "summary_enabled": bool(merged_enabled),
+                        "create_time": int(dup[1] or now_ms),
+                        "update_time": now_ms,
+                    }
+                )
+
+            new_id = get_uuid()
+            DB.execute_sql(
+                """
+                INSERT INTO search_history
+                    (id, search_id, user_id, query, summary_answer, total_chunks, summary_enabled, create_time, update_time)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (new_id, search_id, current_user.id, query, summary_answer or "", total_chunks, summary_enabled, now_ms, now_ms),
+            )
+            return get_json_result(
+                data={
+                    "id": new_id,
+                    "search_id": search_id,
+                    "query": query,
+                    "summary_answer": summary_answer or "",
+                    "total_chunks": total_chunks,
+                    "summary_enabled": bool(summary_enabled),
+                    "create_time": now_ms,
+                    "update_time": now_ms,
+                }
+            )
+    except Exception as e:
+        return server_error_response(e)
+
+
+@manager.route("/searches/<search_id>/history", methods=["DELETE"])  # noqa: F821
+@login_required
+def delete_search_history(search_id):
+    try:
+        if not _has_search_permission(search_id, current_user.id):
+            return get_json_result(data=False, message="Has no permission for this operation.", code=RetCode.OPERATING_ERROR)
+        _ensure_search_history_table()
+        record_id = (request.args.get("record_id") or "").strip()
+        clear_all = (request.args.get("clear_all") or "").lower() == "true"
+
+        with DB.atomic():
+            if clear_all:
+                DB.execute_sql(
+                    "DELETE FROM search_history WHERE search_id = %s AND user_id = %s",
+                    (search_id, current_user.id),
+                )
+            elif record_id:
+                DB.execute_sql(
+                    "DELETE FROM search_history WHERE id = %s AND search_id = %s AND user_id = %s",
+                    (record_id, search_id, current_user.id),
+                )
+            else:
+                return get_data_error_result(message="record_id or clear_all=true is required.")
+        return get_json_result(data=True)
+    except Exception as e:
+        return server_error_response(e)

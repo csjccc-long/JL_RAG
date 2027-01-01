@@ -439,6 +439,12 @@ export default {
   getSearchDetailShare: `${restAPIv1}/searchbots/detail`,
   updateSearchSetting: (params: { search_id: string }) =>
     `${restAPIv1}/searches/${params.search_id}`,
+  getSearchHistory: (params: { search_id: string }) =>
+    `${restAPIv1}/searches/${params.search_id}/history`,
+  saveSearchHistory: (params: { search_id: string }) =>
+    `${restAPIv1}/searches/${params.search_id}/history`,
+  deleteSearchHistory: (params: { search_id: string }) =>
+    `${restAPIv1}/searches/${params.search_id}/history`,
   askShare: `${restAPIv1}/searchbots/ask`,
   mindmapShare: `${restAPIv1}/searchbots/mindmap`,
   getRelatedQuestionsShare: `${restAPIv1}/searchbots/related_questions`,

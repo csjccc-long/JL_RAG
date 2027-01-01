@@ -21,22 +21,36 @@ import './index.less';
 import SearchingView from './search-view';
 export default function SearchingPage({
   searchText,
+  replayToken,
   data: searchData,
   setIsSearching,
   setSearchText,
   showEmbedLogo,
+  onSearchExecuted,
+  onSearchSettled,
 }: {
   searchText: string;
+  replayToken?: number;
   setIsSearching: Dispatch<SetStateAction<boolean>>;
   setSearchText: Dispatch<SetStateAction<string>>;
   data: ISearchAppDetailProps;
   showEmbedLogo?: boolean;
+  onSearchExecuted?: (query: string) => void;
+  onSearchSettled?: (payload: {
+    query: string;
+    total: number;
+    answer?: string;
+    summaryEnabled: boolean;
+  }) => void;
 }) {
   const searchingParam = useSearching({
     searchText,
+    replayToken,
     data: searchData,
     setIsSearching,
     setSearchText,
+    onSearchExecuted,
+    onSearchSettled,
   });
   return (
     <SearchingView

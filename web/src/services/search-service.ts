@@ -23,6 +23,9 @@ const {
   deleteSearch,
   getSearchDetail,
   updateSearchSetting,
+  getSearchHistory,
+  saveSearchHistory,
+  deleteSearchHistory,
   askShare,
   mindmapShare,
   getRelatedQuestionsShare,
@@ -46,6 +49,18 @@ const methods = {
   updateSearchSetting: {
     url: updateSearchSetting,
     method: 'put',
+  },
+  getSearchHistory: {
+    url: getSearchHistory,
+    method: 'get',
+  },
+  saveSearchHistory: {
+    url: saveSearchHistory,
+    method: 'post',
+  },
+  deleteSearchHistory: {
+    url: deleteSearchHistory,
+    method: 'delete',
   },
   askShare: {
     url: askShare,

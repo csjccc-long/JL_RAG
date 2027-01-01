@@ -51,9 +51,17 @@ import { useClickDrawer } from './document-preview-modal/hooks';
 
 export interface ISearchingProps {
   searchText?: string;
+  replayToken?: number;
   data: ISearchAppDetailProps;
   setIsSearching?: Dispatch<SetStateAction<boolean>>;
   setSearchText?: Dispatch<SetStateAction<string>>;
+  onSearchExecuted?: (query: string) => void;
+  onSearchSettled?: (payload: {
+    query: string;
+    total: number;
+    answer?: string;
+    summaryEnabled: boolean;
+  }) => void;
 }
 
 export type ISearchReturnProps = ReturnType<typeof useSearching>;
@@ -477,13 +485,16 @@ export const useSendQuestion = (
 
 export const useSearching = ({
   searchText,
+  replayToken,
   data: searchData,
   setSearchText,
+  onSearchExecuted,
+  onSearchSettled,
 }: ISearchingProps) => {
   const { tenantId } = useGetSharedSearchParams();
   const {
     sendQuestion,
-    handleClickRelatedQuestion,
+    handleClickRelatedQuestion: rawHandleClickRelatedQuestion,
     handleTestChunk,
     setSelectedDocumentIds,
     answer,
@@ -517,15 +528,21 @@ export const useSearching = ({
 
   useEffect(() => {
     if (searchText) {
+      const trimmed = searchText.trim();
       setSearchStr(searchText);
       sendQuestion(searchText, searchData.search_config.summary);
+      if (trimmed) {
+        onSearchExecuted?.(trimmed);
+      }
       setSearchText?.('');
     }
   }, [
     searchText,
+    replayToken,
     sendQuestion,
     setSearchStr,
     setSearchText,
+    onSearchExecuted,
     searchData.search_config.summary,
   ]);
 
@@ -544,17 +561,62 @@ export const useSearching = ({
 
   const handleSearch = useCallback(
     (value: string) => {
+      const trimmed = value.trim();
       sendQuestion(value, searchData.search_config.summary);
       setSearchStr?.(value);
       hideMindMapModal();
+      if (trimmed) {
+        onSearchExecuted?.(trimmed);
+      }
     },
     [
       setSearchStr,
       sendQuestion,
       hideMindMapModal,
+      onSearchExecuted,
       searchData.search_config.summary,
     ],
   );
+
+  const handleClickRelatedQuestion = useCallback(
+    (question: string, enableAI: boolean = true) => {
+      const handler = rawHandleClickRelatedQuestion(question, enableAI);
+      return () => {
+        handler();
+        const trimmed = question.trim();
+        if (trimmed && !sendingLoading) {
+          onSearchExecuted?.(trimmed);
+        }
+      };
+    },
+    [rawHandleClickRelatedQuestion, onSearchExecuted, sendingLoading],
+  );
+
+  const lastSettledSigRef = useRef('');
+  useEffect(() => {
+    const trimmed = searchStr.trim();
+    if (!trimmed || loading || sendingLoading) return;
+    const summaryText = answer?.answer || '';
+    const sig = `${trimmed}::${total}::${summaryText.length}`;
+    if (sig === lastSettledSigRef.current) return;
+    if (total > 0 || summaryText.length > 0) {
+      lastSettledSigRef.current = sig;
+      onSearchSettled?.({
+        query: trimmed,
+        total,
+        answer: summaryText,
+        summaryEnabled: Boolean(searchData.search_config.summary),
+      });
+    }
+  }, [
+    answer?.answer,
+    loading,
+    onSearchSettled,
+    searchData.search_config.summary,
+    searchStr,
+    sendingLoading,
+    total,
+  ]);
 
   const handleTopChange = useCallback(
     (size: number) => {
