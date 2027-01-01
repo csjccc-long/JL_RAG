@@ -6,6 +6,7 @@ import { useNavigatePage } from '@/hooks/logic-hooks/navigate-hooks';
 import { useEffect } from 'react';
 import { useFetchSearchList, useRenameSearch } from '../next-searches/hooks';
 import { SearchDropdown } from '../next-searches/search-dropdown';
+import { SearchPokerAvatar } from '../next-searches/search-poker-avatar';
 
 export function SearchList({
   setListLength,
@@ -41,6 +42,13 @@ export function SearchList({
           key={x.id}
           data={x}
           onClick={navigateToSearch(x.id)}
+          avatarNode={
+            <SearchPokerAvatar
+              seed={x.id || x.name}
+              name={x.name}
+              className="w-[34px] h-[34px]"
+            />
+          }
           moreDropdown={
             <SearchDropdown
               dataset={x}

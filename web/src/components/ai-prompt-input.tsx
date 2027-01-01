@@ -204,12 +204,12 @@ export function ModelChipSelect({
   const { data: allModels, loading } = useFetchAllAddedModels();
   const [open, setOpen] = useState(false);
   const [openUp, setOpenUp] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
   const [panelPos, setPanelPos] = useState<{
     left: number;
     top?: number;
     bottom?: number;
   } | null>(null);
-  const [hovered, setHovered] = useState(-1);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -222,14 +222,44 @@ export function ModelChipSelect({
     [allModels],
   );
 
+  const groupedModels = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = q
+      ? models.filter((model) => {
+          const realName = getRealModelName(model.name).toLowerCase();
+          const inst = (model.instance_name ?? "").toLowerCase();
+          const prov = (model.provider_name ?? "").toLowerCase();
+          return realName.includes(q) || inst.includes(q) || prov.includes(q);
+        })
+      : models;
+
+    const map = new Map<
+      string,
+      {
+        key: string;
+        provider: string;
+        instance: string;
+        items: IAddedModel[];
+      }
+    >();
+    for (const model of filtered) {
+      const provider = model.provider_name || "Model";
+      const instance = model.instance_name || "";
+      const key = `${provider}@@${instance}`;
+      let group = map.get(key);
+      if (!group) {
+        group = { key, provider, instance, items: [] };
+        map.set(key, group);
+      }
+      group.items.push(model);
+    }
+    return Array.from(map.values());
+  }, [models, searchQuery]);
+
   const selected = useMemo(
     () => models.find((model) => modelOptionValue(model) === value),
     [models, value],
   );
-
-  const selectedIndex = selected
-    ? models.findIndex((model) => modelOptionValue(model) === value)
-    : -1;
 
   const label = selected
     ? getRealModelName(selected.name)
@@ -240,8 +270,8 @@ export function ModelChipSelect({
   const updatePanelPosition = useCallback(() => {
     const rect = triggerRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const panelWidth = 240;
-    const need = Math.min(Math.max(models.length, 1), 6) * 38 + 16;
+    const panelWidth = Math.min(340, window.innerWidth - 16);
+    const need = Math.min(Math.max(models.length, 1) * 36 + 76, 360);
     const spaceBelow = window.innerHeight - rect.bottom;
     const spaceAbove = rect.top;
     const shouldOpenUp = spaceBelow < need && spaceAbove > spaceBelow;
@@ -266,17 +296,24 @@ export function ModelChipSelect({
   }, [align, models.length]);
 
   useEffect(() => {
-    if (!open) return;
-    setHovered(selectedIndex);
+    if (!open) {
+      setSearchQuery("");
+      return;
+    }
     updatePanelPosition();
     const onScrollOrResize = () => updatePanelPosition();
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
     window.addEventListener("resize", onScrollOrResize);
     window.addEventListener("scroll", onScrollOrResize, true);
+    window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("resize", onScrollOrResize);
       window.removeEventListener("scroll", onScrollOrResize, true);
+      window.removeEventListener("keydown", onKeyDown);
     };
-  }, [open, selectedIndex, updatePanelPosition]);
+  }, [open, updatePanelPosition]);
 
   useEffect(() => {
     if (!open) return;
@@ -315,65 +352,119 @@ export function ModelChipSelect({
       ref={panelRef}
       role="listbox"
       style={panelStyle}
+      onMouseDown={(event) => event.stopPropagation()}
       className={cn(
-        "w-60 rounded-xl border border-border-button bg-bg-card p-1 shadow-[0_16px_40px_rgba(0,0,0,0.35)] transition-[opacity,transform] duration-200",
+        "w-[340px] max-w-[calc(100vw-16px)] rounded-xl border border-border-default bg-bg-base shadow-[0_18px_48px_rgba(0,0,0,0.22)] ring-1 ring-black/5 transition-[opacity,transform] duration-200 dark:shadow-[0_18px_48px_rgba(0,0,0,0.55)] dark:ring-white/10",
         open
           ? "pointer-events-auto translate-y-0 scale-100 opacity-100"
           : "pointer-events-none scale-95 opacity-0",
         openUp ? "origin-bottom" : "origin-top",
       )}
     >
-      <div className="relative flex max-h-[240px] flex-col gap-0.5 overflow-y-auto scrollbar-thin p-0.5">
-        <div
-          className="pointer-events-none absolute left-0.5 right-0.5 top-0.5 h-9 rounded-lg bg-bg-component transition-transform duration-200 ease-out"
-          style={{
-            transform: `translateY(${Math.max(hovered, 0) * 38}px)`,
-            opacity: hovered >= 0 ? 1 : 0,
-          }}
-        />
-        {models.length === 0 && (
-          <div className="px-2 py-3 text-xs text-text-secondary">
+      {models.length > 6 && (
+        <div className="border-b border-border-default px-2.5 py-2">
+          <div className="flex items-center gap-1.5 rounded-lg border border-border-button bg-bg-component/60 px-2 py-1 focus-within:border-accent-primary/60">
+            <Search size={13} className="flex-shrink-0 text-text-secondary" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder={t("common.search", "搜索模型或实例...")}
+              className="w-full bg-transparent text-xs text-text-primary placeholder:text-text-secondary/70 focus:outline-none"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className="flex-shrink-0 text-text-secondary hover:text-text-primary"
+                aria-label="Clear search"
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="max-h-[300px] overflow-y-auto scrollbar-thin p-1.5">
+        {models.length === 0 ? (
+          <div className="px-2.5 py-4 text-center text-xs text-text-secondary">
             {loading
               ? t("common.loading")
               : t("search.noChatModel", "No chat model available")}
           </div>
+        ) : groupedModels.length === 0 ? (
+          <div className="px-2.5 py-4 text-center text-xs text-text-secondary">
+            {t("common.noData", "未找到匹配的模型")}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {groupedModels.map((group) => (
+              <div key={group.key} className="flex flex-col gap-0.5">
+                <div className="flex items-center gap-1.5 px-2 py-1 text-[11px] font-medium text-text-secondary">
+                  <LlmIcon
+                    name={group.provider}
+                    width={14}
+                    height={14}
+                    imgClass="size-3.5 flex-shrink-0"
+                  />
+                  <span className="flex-shrink-0 text-text-primary/80">
+                    {group.provider}
+                  </span>
+                  {group.instance && (
+                    <>
+                      <span className="opacity-40">·</span>
+                      <span
+                        className="min-w-0 flex-1 truncate opacity-75"
+                        title={group.instance}
+                      >
+                        {group.instance}
+                      </span>
+                    </>
+                  )}
+                  <span className="ml-auto flex-shrink-0 rounded-full bg-bg-component px-1.5 py-0.5 text-[10px] leading-none text-text-secondary">
+                    {group.items.length}
+                  </span>
+                </div>
+                {group.items.map((model) => {
+                  const optionValue = modelOptionValue(model);
+                  const realName = getRealModelName(model.name);
+                  const isSelected = optionValue === value;
+                  return (
+                    <button
+                      key={optionValue}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      title={`${realName}${model.instance_name ? ` (${model.instance_name})` : ""}`}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => {
+                        onChange?.(optionValue);
+                        setOpen(false);
+                      }}
+                      className={cn(
+                        "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors outline-none",
+                        isSelected
+                          ? "bg-accent-primary/10 font-medium text-accent-primary"
+                          : "text-text-primary hover:bg-bg-component",
+                      )}
+                    >
+                      <span className="min-w-0 flex-1 truncate">
+                        {realName}
+                      </span>
+                      {isSelected && (
+                        <Check
+                          size={14}
+                          className="flex-shrink-0 text-accent-primary"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
         )}
-        {models.map((model, index) => {
-          const optionValue = modelOptionValue(model);
-          const isSelected = optionValue === value;
-          return (
-            <button
-              key={optionValue}
-              type="button"
-              role="option"
-              aria-selected={isSelected}
-              onMouseDown={(event) => event.preventDefault()}
-              onMouseEnter={() => setHovered(index)}
-              onClick={() => {
-                onChange?.(optionValue);
-                setOpen(false);
-              }}
-              className="relative flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs text-text-primary outline-none"
-            >
-              <LlmIcon
-                name={model.provider_name}
-                width={18}
-                height={18}
-                imgClass="size-[18px] flex-shrink-0"
-              />
-              <span className="truncate">{getRealModelName(model.name)}</span>
-              <span className="ml-auto flex-shrink-0 truncate text-[11px] text-text-secondary">
-                {model.instance_name}
-              </span>
-              {isSelected && (
-                <Check
-                  size={13}
-                  className="flex-shrink-0 text-text-primary"
-                />
-              )}
-            </button>
-          );
-        })}
       </div>
     </div>
   );

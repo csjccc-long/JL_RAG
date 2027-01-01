@@ -1,7 +1,6 @@
 import { HalftoneVeil } from "@/components/halftone-veil";
 import { HoloFoil, HoloSheen } from "@/components/holo-foil";
 import { MoreButton } from "@/components/more-button";
-import { RAGFlowAvatar } from "@/components/ragflow-avatar";
 import { TruncatedText } from "@/components/truncated-text";
 import { useNavigatePage } from "@/hooks/logic-hooks/navigate-hooks";
 import { formatDate } from "@/utils/date";
@@ -11,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { ISearchAppProps } from "./hooks";
 import { SearchDropdown } from "./search-dropdown";
 import { SearchLens } from "./search-lens";
+import { SearchPokerAvatar } from "./search-poker-avatar";
 
 interface IProps {
   data: ISearchAppProps;
@@ -123,9 +123,9 @@ export function SearchCard({
       className="halftone-card holo-card group relative flex aspect-[1.48/1] w-full cursor-pointer flex-col overflow-hidden rounded-[18px] border-[1.5px] border-border-default bg-bg-component p-5 text-left outline-none transition-[border-color,box-shadow] duration-300 hover:border-text-secondary/45 hover:shadow-[0_18px_36px_-28px_rgba(0,0,0,.8)] focus-visible:border-accent-primary"
     >
       <div className="relative z-20 flex items-start gap-3">
-        <RAGFlowAvatar
+        <SearchPokerAvatar
+          seed={data.id || data.name}
           name={data.name}
-          avatar={data.avatar}
           className="h-11 w-11 shrink-0"
         />
         <div className="min-w-0 flex-1 pr-7">

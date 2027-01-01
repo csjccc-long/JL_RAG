@@ -33,6 +33,7 @@ interface IProps {
   moreDropdown: React.ReactNode;
   sharedBadge?: ReactNode;
   icon?: React.ReactNode;
+  avatarNode?: React.ReactNode;
   testId?: string;
   showReleaseTime?: boolean;
   extra?: ReactNode;
@@ -48,6 +49,7 @@ export function HomeCard({
   moreDropdown,
   sharedBadge,
   icon,
+  avatarNode,
   testId,
   showReleaseTime = false,
   extra,
@@ -67,11 +69,13 @@ export function HomeCard({
       className="px-2.5 py-4 flex gap-2 items-start group h-full w-full hover:shadow-md"
     >
       <div>
-        <RAGFlowAvatar
-          className="w-[32px] h-[32px]"
-          avatar={data.avatar}
-          name={data.name}
-        />
+        {avatarNode ?? (
+          <RAGFlowAvatar
+            className="w-[32px] h-[32px]"
+            avatar={data.avatar}
+            name={data.name}
+          />
+        )}
       </div>
 
       <div className="flex-1 w-0">
