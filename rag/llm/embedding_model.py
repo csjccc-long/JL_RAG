@@ -404,10 +404,19 @@ class QWenEmbed(Base):
         token_count = 0
         texts = [truncate(t, 2048) for t in texts]
         for i in range(0, len(texts), batch_size):
-            retry_max, retry_wait_secs = 5, 10
+            retry_max = 5
+            resp = None
             for retry in range(retry_max):
-                with _dashscope_native_api_url_scope(self._dashscope_http_api_url):
-                    resp = dashscope.TextEmbedding.call(model=self.model_name, input=texts[i : i + batch_size], api_key=self.key, text_type="document")
+                try:
+                    with _dashscope_native_api_url_scope(self._dashscope_http_api_url):
+                        resp = dashscope.TextEmbedding.call(model=self.model_name, input=texts[i : i + batch_size], api_key=self.key, text_type="document")
+                except Exception as net_err:
+                    if retry < retry_max - 1:
+                        wait_s = min(20, 2 ** (retry + 1))
+                        logging.warning(f"QWenEmbed network/SSL error ({net_err}). Wait {wait_s}s and retry ({retry + 1}/{retry_max})...")
+                        time.sleep(wait_s)
+                        continue
+                    raise
                 status_code = resp.status_code
                 if status_code >= 400 and status_code < 500 and status_code not in [408, 429]:
                     # No need to retry for 4XX error
@@ -415,8 +424,9 @@ class QWenEmbed(Base):
                 if status_code == 200:
                     break
                 if retry < retry_max - 1:
-                    logging.warning(f"Got error response from DashScope API (status: {status_code}, response: {resp}). Wait {retry_wait_secs} seconds. Retrying...")
-                    time.sleep(retry_wait_secs)
+                    wait_s = 10
+                    logging.warning(f"Got error response from DashScope API (status: {status_code}, response: {resp}). Wait {wait_s} seconds. Retrying...")
+                    time.sleep(wait_s)
                 else:
                     raise ModelException(f"Error after {retry_max} retries, status: {status_code}, response: {resp}")
             try:
@@ -431,12 +441,32 @@ class QWenEmbed(Base):
         return np.array(res), token_count
 
     def encode_queries(self, text):
-        with _dashscope_native_api_url_scope(self._dashscope_http_api_url):
-            resp = dashscope.TextEmbedding.call(model=self.model_name, input=text[:2048], api_key=self.key, text_type="query")
-        status_code = resp.status_code
-        if status_code != 200:
-            raise ModelException(f"Error: status: {status_code}: code: {resp.get('code')}, message: {resp.get('message')}")
-            # No need to retry for 4XX error
+        import time
+
+        import dashscope
+
+        retry_max = 5
+        resp = None
+        for retry in range(retry_max):
+            try:
+                with _dashscope_native_api_url_scope(self._dashscope_http_api_url):
+                    resp = dashscope.TextEmbedding.call(model=self.model_name, input=text[:2048], api_key=self.key, text_type="query")
+            except Exception as net_err:
+                if retry < retry_max - 1:
+                    wait_s = min(16, 2 ** (retry + 1))
+                    logging.warning(f"QWenEmbed query network/SSL error ({net_err}). Wait {wait_s}s and retry ({retry + 1}/{retry_max})...")
+                    time.sleep(wait_s)
+                    continue
+                raise
+            status_code = resp.status_code
+            if status_code == 200:
+                break
+            if status_code >= 400 and status_code < 500 and status_code not in [408, 429]:
+                raise ModelException(f"Error: status: {status_code}: code: {resp.get('code')}, message: {resp.get('message')}")
+            if retry < retry_max - 1:
+                time.sleep(min(10, 2 ** (retry + 1)))
+            else:
+                raise ModelException(f"Error: status: {status_code}: code: {resp.get('code')}, message: {resp.get('message')}")
         try:
             return np.array(resp["output"]["embeddings"][0]["embedding"]), total_token_count_from_response(resp)
         except Exception as _e:
