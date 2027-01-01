@@ -1537,7 +1537,7 @@ async def do_handle_task(task):
                         "retry_backoff_max_seconds": 60.0,
                         "build_subgraph_timeout_per_chunk_seconds": 300,
                         "build_subgraph_min_timeout_seconds": 600,
-                        "merge_timeout_seconds": 180,
+                        "merge_timeout_seconds": 900,
                         "resolution_timeout_seconds": 1800,
                         "community_timeout_seconds": 1800,
                         "lock_acquire_timeout_seconds": 600,

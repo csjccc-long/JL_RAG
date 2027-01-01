@@ -399,7 +399,8 @@ class QWenEmbed(Base):
 
         import dashscope
 
-        batch_size = 4
+        # text-embedding-v3/v4 官方单批上限为 10，提升 batch_size 减少 60% 串行请求避免大图谱合并超时
+        batch_size = 10
         res = []
         token_count = 0
         texts = [truncate(t, 2048) for t in texts]
