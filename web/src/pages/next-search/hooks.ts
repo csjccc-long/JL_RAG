@@ -526,13 +526,18 @@ export const useSearching = ({
   const { visible, hideModal, documentId, selectedChunk, clickDocumentButton } =
     useClickDrawer();
 
+  const onSearchExecutedRef = useRef(onSearchExecuted);
+  onSearchExecutedRef.current = onSearchExecuted;
+  const onSearchSettledRef = useRef(onSearchSettled);
+  onSearchSettledRef.current = onSearchSettled;
+
   useEffect(() => {
     if (searchText) {
       const trimmed = searchText.trim();
       setSearchStr(searchText);
       sendQuestion(searchText, searchData.search_config.summary);
       if (trimmed) {
-        onSearchExecuted?.(trimmed);
+        onSearchExecutedRef.current?.(trimmed);
       }
       setSearchText?.('');
     }
@@ -542,7 +547,6 @@ export const useSearching = ({
     sendQuestion,
     setSearchStr,
     setSearchText,
-    onSearchExecuted,
     searchData.search_config.summary,
   ]);
 
@@ -566,14 +570,13 @@ export const useSearching = ({
       setSearchStr?.(value);
       hideMindMapModal();
       if (trimmed) {
-        onSearchExecuted?.(trimmed);
+        onSearchExecutedRef.current?.(trimmed);
       }
     },
     [
       setSearchStr,
       sendQuestion,
       hideMindMapModal,
-      onSearchExecuted,
       searchData.search_config.summary,
     ],
   );
@@ -585,11 +588,11 @@ export const useSearching = ({
         handler();
         const trimmed = question.trim();
         if (trimmed && !sendingLoading) {
-          onSearchExecuted?.(trimmed);
+          onSearchExecutedRef.current?.(trimmed);
         }
       };
     },
-    [rawHandleClickRelatedQuestion, onSearchExecuted, sendingLoading],
+    [rawHandleClickRelatedQuestion, sendingLoading],
   );
 
   const lastSettledSigRef = useRef('');
@@ -601,7 +604,7 @@ export const useSearching = ({
     if (sig === lastSettledSigRef.current) return;
     if (total > 0 || summaryText.length > 0) {
       lastSettledSigRef.current = sig;
-      onSearchSettled?.({
+      onSearchSettledRef.current?.({
         query: trimmed,
         total,
         answer: summaryText,
@@ -611,7 +614,6 @@ export const useSearching = ({
   }, [
     answer?.answer,
     loading,
-    onSearchSettled,
     searchData.search_config.summary,
     searchStr,
     sendingLoading,

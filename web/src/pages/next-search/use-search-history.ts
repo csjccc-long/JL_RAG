@@ -1,6 +1,6 @@
 import searchService from '@/services/search-service';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 export interface ISearchHistoryRecord {
   id: string;
@@ -56,12 +56,19 @@ export function useSearchHistory(searchId?: string) {
   const [localRecords, setLocalRecords] = useState<ISearchHistoryRecord[]>(() =>
     readLocalCache(searchId),
   );
+  const localRecordsRef = useRef<ISearchHistoryRecord[]>(localRecords);
+  localRecordsRef.current = localRecords;
 
   useEffect(() => {
-    setLocalRecords(readLocalCache(searchId));
+    const cached = readLocalCache(searchId);
+    setLocalRecords(cached);
+    localRecordsRef.current = cached;
   }, [searchId]);
 
-  const queryKey = ['searchHistory', searchId];
+  const queryKey = useMemo(
+    () => ['searchHistory', searchId] as const,
+    [searchId],
+  );
 
   const { data: remoteRecords, isLoading } = useQuery<ISearchHistoryRecord[]>({
     queryKey,
@@ -74,7 +81,6 @@ export function useSearchHistory(searchId?: string) {
       if (data?.code === 0 && Array.isArray(data?.data?.records)) {
         const list = data.data.records as ISearchHistoryRecord[];
         writeLocalCache(searchId, list);
-        setLocalRecords(list);
         return list;
       }
       return readLocalCache(searchId);
@@ -107,10 +113,10 @@ export function useSearchHistory(searchId?: string) {
         update_time: now,
       };
 
-      const nextOptimistic = upsertLocalRecord(
-        queryClient.getQueryData<ISearchHistoryRecord[]>(queryKey) ?? localRecords,
-        optimistic,
-      );
+      const baseList =
+        queryClient.getQueryData<ISearchHistoryRecord[]>(queryKey) ??
+        localRecordsRef.current;
+      const nextOptimistic = upsertLocalRecord(baseList, optimistic);
       setLocalRecords(nextOptimistic);
       writeLocalCache(searchId, nextOptimistic);
       queryClient.setQueryData(queryKey, nextOptimistic);
@@ -118,7 +124,10 @@ export function useSearchHistory(searchId?: string) {
       try {
         const { data } = await searchService.saveSearchHistory({
           search_id: searchId,
-          id: payload.id && !payload.id.startsWith('local_') ? payload.id : undefined,
+          id:
+            payload.id && !payload.id.startsWith('local_')
+              ? payload.id
+              : undefined,
           query: trimmed,
           summary_answer: payload.summary_answer,
           total_chunks: payload.total_chunks,
@@ -127,9 +136,10 @@ export function useSearchHistory(searchId?: string) {
         if (data?.code === 0 && data?.data?.id) {
           const saved = data.data as ISearchHistoryRecord;
           const synced = upsertLocalRecord(
-            (queryClient.getQueryData<ISearchHistoryRecord[]>(queryKey) ?? nextOptimistic).filter(
-              (item) => item.id !== optimistic.id,
-            ),
+            (
+              queryClient.getQueryData<ISearchHistoryRecord[]>(queryKey) ??
+              nextOptimistic
+            ).filter((item) => item.id !== optimistic.id),
             saved,
           );
           setLocalRecords(synced);
@@ -142,14 +152,15 @@ export function useSearchHistory(searchId?: string) {
       }
       return optimistic;
     },
-    [localRecords, queryClient, queryKey, searchId],
+    [queryClient, queryKey, searchId],
   );
 
   const deleteRecord = useCallback(
     async (recordId: string) => {
       if (!searchId || !recordId) return;
       const current =
-        queryClient.getQueryData<ISearchHistoryRecord[]>(queryKey) ?? localRecords;
+        queryClient.getQueryData<ISearchHistoryRecord[]>(queryKey) ??
+        localRecordsRef.current;
       const next = current.filter((item) => item.id !== recordId);
       setLocalRecords(next);
       writeLocalCache(searchId, next);
@@ -166,7 +177,7 @@ export function useSearchHistory(searchId?: string) {
         }
       }
     },
-    [localRecords, queryClient, queryKey, searchId],
+    [queryClient, queryKey, searchId],
   );
 
   const clearAllRecords = useCallback(async () => {
