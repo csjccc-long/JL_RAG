@@ -1423,8 +1423,9 @@ async def do_handle_task(task):
     if not task.get("language"):
         logging.warning("Task %s has no language set, falling back to Chinese", task_id)
     rag_tokenizer.tokenizer.set_language(task_language)
-    doc_task_llm_id = task["parser_config"].get("llm_id") or task["llm_id"]
-    kb_task_llm_id = task["kb_parser_config"].get("llm_id") or task["llm_id"]
+    # 优先跟随租户当前最新的系统默认对话模型，避免知识库/文档创建时残留的旧 llm_id 覆盖全局模型切换
+    doc_task_llm_id = task.get("llm_id") or task["parser_config"].get("llm_id")
+    kb_task_llm_id = task.get("llm_id") or task["kb_parser_config"].get("llm_id")
     task["llm_id"] = kb_task_llm_id
     task_dataset_id = task["kb_id"]
     task_doc_id = task["doc_id"]
