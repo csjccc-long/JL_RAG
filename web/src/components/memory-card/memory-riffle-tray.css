@@ -1,4 +1,4 @@
-/* Hairline Riffle — 1:1 复刻参考图等轴测文件夹托盘（带拉手圆角盒体 + 错落标签耳 + 2×4点阵 + 保留原粒子卡片样式） */
+/* Hairline Riffle — 1:1 复刻参考图等轴测文件夹托盘（零错位固定坐标系 + 实色前壁包边 + 完整容纳 8 张卡） */
 
 .hr-riffle {
   position: relative;
@@ -13,30 +13,28 @@
 .hr-riffle__stage {
   position: relative;
   width: 100%;
-  max-width: 720px;
-  aspect-ratio: 5 / 4;
-  min-height: 430px;
-  max-height: 540px;
+  max-width: 760px;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: visible;
 }
 
-/* 等比例缩放舞台内部固定坐标系 (700 x 540)，保证 SVG 盒体与每张文件夹卡片像素级严丝合缝 */
+/* 关键：flex: none 防止被 flex 容器压缩，确保 SVG 盒体与绝对定位文件夹卡片永远 1:1 同坐标系缩放 */
 .hr-riffle__canvas {
   position: relative;
-  width: 700px;
-  height: 540px;
-  transform-origin: center center;
+  flex: none;
+  width: 760px;
+  height: 520px;
+  transform-origin: top center;
 }
 
 .hr-riffle__svg-back,
 .hr-riffle__svg-front {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
+  width: 760px;
+  height: 520px;
   pointer-events: none;
   overflow: visible;
 }
@@ -49,13 +47,13 @@
   z-index: 60;
 }
 
-/* 单张文件夹卡片定位容器：绕底边左起点做精准等轴测矩阵变换 */
+/* 单张文件夹卡片：精确尺寸 240x186，绕底边左起点做 2:1 等轴测变换 */
 .hr-riffle__folder {
   position: absolute;
   left: 0;
   top: 0;
-  width: 246px;
-  height: 198px;
+  width: 240px;
+  height: 186px;
   transform-origin: 0% 100%;
   transition:
     transform 700ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -83,11 +81,11 @@
 .hr-riffle__folder-clip > .mcard {
   width: 100%;
   height: 100%;
-  min-height: 204px;
+  min-height: 0 !important;
   border: none !important;
   border-radius: 0 !important;
   box-shadow: none !important;
-  padding-top: 22px;
+  padding-top: 20px;
 }
 
 .hr-riffle__folder-clip > .mcard:hover {
@@ -95,7 +93,6 @@
   box-shadow: none !important;
 }
 
-/* 文件夹外轮廓描边 + 标签耳 2×4 点阵（叠在卡片最上层） */
 .hr-riffle__folder-outline {
   position: absolute;
   inset: 0;
@@ -106,7 +103,7 @@
 }
 
 .hr-riffle__folder[data-pulled='true'] {
-  filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.36));
+  filter: drop-shadow(0 16px 24px rgba(0, 0, 0, 0.34));
 }
 
 /* 底部无障碍实时字幕条 */
@@ -117,8 +114,8 @@
   justify-content: space-between;
   gap: 10px;
   width: 100%;
-  max-width: 720px;
-  margin-top: 4px;
+  max-width: 760px;
+  margin-top: 8px;
   padding: 8px 14px;
   border-radius: 12px;
   border: 1px solid rgba(148, 163, 184, 0.2);
