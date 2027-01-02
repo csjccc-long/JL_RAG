@@ -21,6 +21,7 @@ export function useChatSettingSchema() {
     agent_id: z.string().optional(),
     agent_title: z.string().optional(),
     memory_ids: z.array(z.string()).optional(),
+    memory_bank: z.string().optional(),
     quote: z.boolean(),
     keyword: z.boolean(),
     tts: z.boolean(),

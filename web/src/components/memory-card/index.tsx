@@ -17,6 +17,7 @@ export type MemoryCardProps = {
   removeLabel?: string;
   onRemove?: () => void;
   removePending?: boolean;
+  onClick?: () => void;
   className?: string;
 };
 
@@ -33,9 +34,25 @@ export const MemoryCard = ({
   removeLabel,
   onRemove,
   removePending = false,
+  onClick,
   className,
 }: MemoryCardProps) => (
-  <article className={cn('mcard', className)}>
+  <article
+    className={cn('mcard', onClick && 'cursor-pointer', className)}
+    onClick={onClick}
+    role={onClick ? 'button' : undefined}
+    tabIndex={onClick ? 0 : undefined}
+    onKeyDown={
+      onClick
+        ? (event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              onClick();
+            }
+          }
+        : undefined
+    }
+  >
     <ParticleField />
     <div className="mcard-head">
       <div className="mcard-tags">

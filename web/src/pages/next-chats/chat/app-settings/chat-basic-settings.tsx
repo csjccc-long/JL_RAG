@@ -15,14 +15,16 @@ import { Textarea } from '@/components/ui/textarea';
 import { AgentCategory } from '@/constants/agent';
 import { useTranslate } from '@/hooks/common-hooks';
 import { useFetchAgentList } from '@/hooks/use-agent-request';
+import { useHindsightBanks } from '@/hooks/use-hindsight-request';
 import { cn } from '@/lib/utils';
 import memoryService from '@/services/memory-service';
 import { prefixName } from '@/utils/form';
 import { getDirAttribute } from '@/utils/text-direction';
 import { useQuery } from '@tanstack/react-query';
-import { Bot, BrainCircuit, Check, Cpu } from 'lucide-react';
+import { Bot, BrainCircuit, Check, Cpu, Database } from 'lucide-react';
 import { useMemo } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
+import { useParams } from 'react-router';
 
 interface ChatBasicSettingProps {
   prefix?: string;
@@ -42,11 +44,13 @@ export default function ChatBasicSetting({
 }: ChatBasicSettingProps) {
   const { t } = useTranslate('chat');
   const form = useFormContext();
+  const { id: currentChatId } = useParams();
 
   const engineFieldName = prefixName(prefix, 'prompt_config.chat_engine');
   const agentIdFieldName = prefixName(prefix, 'prompt_config.agent_id');
   const agentTitleFieldName = prefixName(prefix, 'prompt_config.agent_title');
   const memoryIdsFieldName = prefixName(prefix, 'prompt_config.memory_ids');
+  const memoryBankFieldName = prefixName(prefix, 'prompt_config.memory_bank');
 
   const prologueValue = useWatch({
     control: form.control,
@@ -108,6 +112,32 @@ export default function ChatBasicSetting({
       }
     },
   });
+
+  // 拉取 Hindsight 长期记忆分库列表
+  const { data: hindsightBanks = [] } = useHindsightBanks();
+  const hindsightBankOptions = useMemo(() => {
+    const dedicatedId = currentChatId
+      ? `chat-${currentChatId.slice(0, 8)}`
+      : '';
+    const opts: Array<{ value: string; label: string }> = [
+      { value: 'ragflow', label: '默认共享库 (ragflow)' },
+    ];
+    if (dedicatedId) {
+      opts.push({
+        value: dedicatedId,
+        label: `当前对话专属分库 (${dedicatedId})`,
+      });
+    }
+    const seen = new Set(opts.map((o) => o.value));
+    hindsightBanks.forEach((b) => {
+      const id = b.bank_id || b.id || b.name || '';
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      const label = b.name && b.name !== id ? `${b.name} (${id})` : id;
+      opts.push({ value: id, label });
+    });
+    return opts;
+  }, [hindsightBanks, currentChatId]);
 
   const toggleMemoryId = (memId: string) => {
     const current = Array.isArray(selectedMemoryIds) ? selectedMemoryIds : [];
@@ -328,6 +358,31 @@ export default function ChatBasicSetting({
                 </FormControl>
                 <p className="text-[11.5px] text-text-secondary">
                   勾选后，每次对话将自动从这些记忆库召回相关记忆，并在回答完成后自动沉淀新记忆（可在「记忆」详情页查看）。
+                </p>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          {/* Hindsight 长期记忆分库选择 */}
+          <FormField
+            control={form.control}
+            name={memoryBankFieldName}
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel className="flex items-center gap-1.5">
+                  <Database className="size-3.5 text-accent-primary" />
+                  <span>长期记忆分库（Hindsight Bank）</span>
+                </FormLabel>
+                <FormControl>
+                  <RAGFlowSelect
+                    value={field.value || 'ragflow'}
+                    onChange={(val) => field.onChange(String(val))}
+                    options={hindsightBankOptions}
+                  />
+                </FormControl>
+                <p className="text-[11.5px] text-text-secondary">
+                  开启「工作记忆」时将自动读写此分库，可按对话/项目隔离记忆，提升检索速度与精准度（也可在 Hindsight 控制台新建自定义分库）。
                 </p>
                 <FormMessage />
               </FormItem>

@@ -16,6 +16,7 @@
 
 import { HumanoidParticleField } from '@/components/humanoid-particle-field';
 import { MemoryCard } from '@/components/memory-card';
+import { MemoryRiffleTray } from '@/components/memory-card/memory-riffle-tray';
 import { useIsDarkTheme } from '@/components/theme-provider';
 import { Button } from '@/components/ui/button';
 import {
@@ -37,11 +38,14 @@ import {
 } from '@/hooks/use-hindsight-request';
 import {
   HindsightIngestResult,
+  HindsightMemory,
   RecalledMemory,
 } from '@/interfaces/database/hindsight';
 import { asArray, formatTime, memoryScore, memoryText } from '@/utils/hindsight-util';
+import { Layers, LayoutGrid } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { MemoryDetailDialog } from './memory-detail-dialog';
 
 import OrbitalTab, { OrbitalPanel } from '@/components/orbital-tab';
 
@@ -66,6 +70,11 @@ const MemoriesTab = ({ bank }: MemoriesTabProps) => {
   const [file, setFile] = useState<File | null>(null);
   const [fileTags, setFileTags] = useState('');
   const [preview, setPreview] = useState<HindsightIngestResult | null>(null);
+  const [viewMode, setViewMode] = useState<'riffle' | 'grid'>('riffle');
+  const [selectedMemory, setSelectedMemory] = useState<{
+    memory: HindsightMemory;
+    indexLabel: string;
+  } | null>(null);
 
   const handleRetain = () => {
     if (!content.trim()) {
@@ -293,32 +302,89 @@ const MemoriesTab = ({ bank }: MemoriesTabProps) => {
 
         <OrbitalPanel id="memories">
       <Card>
-        <CardHeader>
-          <CardTitle className="text-base">
-            {t('hindsight.memoriesTitle')}
-          </CardTitle>
-          <CardDescription>{t('hindsight.memoriesHint')}</CardDescription>
+        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
+          <div>
+            <CardTitle className="text-base">
+              {t('hindsight.memoriesTitle')}
+              {memories?.length ? (
+                <span className="ml-2 font-mono text-xs font-normal text-text-secondary">
+                  ({memories.length})
+                </span>
+              ) : null}
+            </CardTitle>
+            <CardDescription>{t('hindsight.memoriesHint')}</CardDescription>
+          </div>
+          {memories?.length ? (
+            <div className="inline-flex items-center rounded-lg border border-border-default/65 bg-bg-card/50 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setViewMode('riffle')}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition-colors ${
+                  viewMode === 'riffle'
+                    ? 'bg-accent-primary/14 font-medium text-accent-primary'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                <Layers className="size-3.5" />
+                <span>3D 翻阅</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition-colors ${
+                  viewMode === 'grid'
+                    ? 'bg-accent-primary/14 font-medium text-accent-primary'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                <LayoutGrid className="size-3.5" />
+                <span>平铺</span>
+              </button>
+            </div>
+          ) : null}
         </CardHeader>
         <CardContent>
           {isLoading ? (
             <Spin />
           ) : memories?.length ? (
-            <div className="se-memory-grid">
-              {memories.map((memory, index) => (
-                <MemoryCard
-                  key={memory.id}
-                  heading={'记忆' + String(index + 1).padStart(2, '0')}
-                  title={memoryText(memory) || '-'}
-                  meta={String(
-                    formatTime(memory.mentioned_at || memory.created_at) || '',
-                  )}
-                  badge={String(memory.type || 'memory').toUpperCase()}
-                  removeLabel={t('hindsight.delete')}
-                  onRemove={() => remove.mutate(memory.id)}
-                  removePending={remove.isPending}
-                />
-              ))}
-            </div>
+            viewMode === 'riffle' ? (
+              <MemoryRiffleTray
+                memories={memories}
+                removeLabel={t('hindsight.delete')}
+                onRemove={(memory) => remove.mutate(memory.id)}
+                removePending={remove.isPending}
+                onSelect={(memory, globalIdx) =>
+                  setSelectedMemory({
+                    memory,
+                    indexLabel: `记忆${String(globalIdx + 1).padStart(2, '0')}`,
+                  })
+                }
+              />
+            ) : (
+              <div className="se-memory-grid">
+                {memories.map((memory, index) => {
+                  const indexLabel = '记忆' + String(index + 1).padStart(2, '0');
+                  return (
+                    <MemoryCard
+                      key={memory.id}
+                      heading={indexLabel}
+                      title={memoryText(memory) || '-'}
+                      meta={String(
+                        formatTime(memory.mentioned_at || memory.created_at) ||
+                          '',
+                      )}
+                      badge={String(memory.type || 'memory').toUpperCase()}
+                      removeLabel={t('hindsight.delete')}
+                      onRemove={() => remove.mutate(memory.id)}
+                      removePending={remove.isPending}
+                      onClick={() =>
+                        setSelectedMemory({ memory, indexLabel })
+                      }
+                    />
+                  );
+                })}
+              </div>
+            )
           ) : (
             <div className="se-empty-box">{t('hindsight.empty')}</div>
           )}
@@ -326,6 +392,18 @@ const MemoriesTab = ({ bank }: MemoriesTabProps) => {
       </Card>
         </OrbitalPanel>
       </OrbitalTab>
+
+      <MemoryDetailDialog
+        bank={bank}
+        memory={selectedMemory?.memory ?? null}
+        indexLabel={selectedMemory?.indexLabel}
+        open={Boolean(selectedMemory)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setSelectedMemory(null);
+        }}
+        onDelete={(memoryId) => remove.mutate(memoryId)}
+        deletePending={remove.isPending}
+      />
     </>
   );
 };

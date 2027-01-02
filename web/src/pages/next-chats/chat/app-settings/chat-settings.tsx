@@ -63,6 +63,7 @@ export function ChatSettings({
         agent_id: '',
         agent_title: '',
         memory_ids: [],
+        memory_bank: '',
         quote: true,
         keyword: false,
         tts: false,
@@ -158,6 +159,7 @@ export function ChatSettings({
         memory_ids: Array.isArray((data?.prompt_config as any)?.memory_ids)
           ? (data?.prompt_config as any).memory_ids
           : [],
+        memory_bank: (data?.prompt_config as any)?.memory_bank || '',
         web_search_provider: getWebSearchProvider(data.prompt_config),
         reference_metadata: normalizedReferenceMetadata,
       },
