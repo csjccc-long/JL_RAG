@@ -34,6 +34,7 @@ import { ReferenceImageList } from "../next-message-item/reference-image-list";
 import { UploadedMessageFiles } from "../next-message-item/uploaded-message-files";
 import { ChatMascotAvatar } from "@/pages/next-chats/chat/components/chat-mascot-avatar";
 import { RAGFlowAvatar } from "../ragflow-avatar";
+import { ThinkingAvatar } from "../thinking-orbs/avatar";
 import { ThoughtLine } from "../thought-line";
 import { useTheme } from "../theme-provider";
 import { AssistantGroupButton, UserGroupButton } from "./group-button";
@@ -138,12 +139,14 @@ const MessageItem = ({
                   isPerson
                   name={nickname}
                 />
+              ) : waiting ? (
+                <ThinkingAvatar size={36} className="text-accent-primary" />
               ) : (
                 <ChatMascotAvatar
                   seed={avatarSeed}
                   customAvatar={avatarDialog}
                   size={34}
-                  thinking={waiting || (loading && isAssistant)}
+                  thinking={loading && isAssistant}
                 />
               )}
             </div>

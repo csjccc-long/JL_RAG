@@ -46,6 +46,7 @@ import { LoadingDots } from '../loading-dots';
 import MarkdownContent from '../next-markdown-content';
 import { ChatMascotAvatar } from '@/pages/next-chats/chat/components/chat-mascot-avatar';
 import { RAGFlowAvatar } from '../ragflow-avatar';
+import { ThinkingAvatar } from '../thinking-orbs/avatar';
 import { useTheme } from '../theme-provider';
 import { Button } from '../ui/button';
 import { AssistantGroupButton, UserGroupButton } from './group-button';
@@ -214,6 +215,8 @@ function MessageItem({
                 name={nickname}
                 isPerson
               />
+            ) : (sendLoading || loading) && isEmpty(messageContent) ? (
+              <ThinkingAvatar size={38} className="text-accent-primary" />
             ) : (
               <ChatMascotAvatar
                 variant="fluffy"
