@@ -107,14 +107,13 @@ class MemoryRouter:
     def namespace_for(self, *, mode: str, dialog: Any = None, user_id: str = "") -> str:
         prompt_config = getattr(dialog, "prompt_config", None) or {}
         if mode == MODE_WORK:
-            # One bank per project. The path is hashed rather than stored so the
-            # name is short and two repositories never read each other's memory.
-            project = (
-                str(prompt_config.get("memory_project") or "").strip()
-                or self.settings.hindsight.project
-                or os.getcwd()
-            )
-            return project_bank(project, self.settings.hindsight.bank_prefix)
+            explicit_bank = str(prompt_config.get("memory_bank") or "").strip()
+            if explicit_bank:
+                return explicit_bank
+            explicit_project = str(prompt_config.get("memory_project") or "").strip()
+            if explicit_project:
+                return project_bank(explicit_project, self.settings.hindsight.bank_prefix)
+            return str(self.settings.hindsight.bank or "ragflow").strip() or "ragflow"
         if mode == MODE_CHAT:
             return str(user_id or prompt_config.get("memory_user") or UNKNOWN_NAMESPACE).strip() or UNKNOWN_NAMESPACE
         return ""
