@@ -165,6 +165,76 @@ const VoiceVisualizer = ({ isRecording }: { isRecording: boolean }) => {
   return <canvas ref={canvasRef} className="block size-full" />;
 };
 
+/**
+ * 将浏览器录制的 webm/ogg 等音频 Blob 在客户端原生解码并重采样为 16kHz 单声道 16-bit PCM WAV，
+ * 兼容豆包（火山方舟）、OpenAI Whisper、阿里云百炼、FunASR 等全部语音识别接口。
+ */
+async function convertBlobToWav16k(blob: Blob): Promise<Blob> {
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext })
+      .webkitAudioContext;
+  if (!AudioCtx) return blob;
+
+  const arrayBuffer = await blob.arrayBuffer();
+  const decodeCtx = new AudioCtx();
+  let audioBuffer: AudioBuffer;
+  try {
+    audioBuffer = await decodeCtx.decodeAudioData(arrayBuffer.slice(0));
+  } finally {
+    await decodeCtx.close().catch(() => undefined);
+  }
+
+  const targetSampleRate = 16000;
+  const frameCount = Math.max(
+    1,
+    Math.ceil(audioBuffer.duration * targetSampleRate),
+  );
+  const offlineCtx = new OfflineAudioContext(1, frameCount, targetSampleRate);
+  const source = offlineCtx.createBufferSource();
+  source.buffer = audioBuffer;
+  source.connect(offlineCtx.destination);
+  source.start(0);
+  const rendered = await offlineCtx.startRendering();
+  const pcm = rendered.getChannelData(0);
+
+  const dataByteLength = pcm.length * 2;
+  const wavBuffer = new ArrayBuffer(44 + dataByteLength);
+  const view = new DataView(wavBuffer);
+  const writeStr = (offset: number, text: string) => {
+    for (let i = 0; i < text.length; i += 1) {
+      view.setUint8(offset + i, text.charCodeAt(i));
+    }
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataByteLength, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // PCM format
+  view.setUint16(22, 1, true); // Mono
+  view.setUint32(24, targetSampleRate, true);
+  view.setUint32(28, targetSampleRate * 2, true); // Byte rate
+  view.setUint16(32, 2, true); // Block align
+  view.setUint16(34, 16, true); // Bits per sample
+  writeStr(36, 'data');
+  view.setUint32(40, dataByteLength, true);
+
+  let offset = 44;
+  for (let i = 0; i < pcm.length; i += 1) {
+    const sample = Math.max(-1, Math.min(1, pcm[i]));
+    view.setInt16(
+      offset,
+      sample < 0 ? sample * 0x8000 : sample * 0x7fff,
+      true,
+    );
+    offset += 2;
+  }
+
+  return new Blob([wavBuffer], { type: 'audio/wav' });
+}
+
 export const AudioButton = ({
   onOk,
   testId,
@@ -180,18 +250,22 @@ export const AudioButton = ({
   const handleRecordingComplete = async (blob: Blob) => {
     setIsRecording(false);
 
-    // const url = URL.createObjectURL(blob);
-    // const a = document.createElement('a');
-    // a.href = url;
-    // a.download = 'recording.webm';
-    // document.body.appendChild(a);
-    // a.click();
-
     setIsProcessing(true);
     try {
-      const audioFile = new File([blob], 'recording.webm', {
-        type: blob.type || 'audio/webm',
-        // type: 'audio/mpeg',
+      let uploadBlob: Blob = blob;
+      let fileName = 'recording.webm';
+      let mimeType = blob.type || 'audio/webm';
+
+      try {
+        uploadBlob = await convertBlobToWav16k(blob);
+        fileName = 'recording.wav';
+        mimeType = 'audio/wav';
+      } catch (convertErr) {
+        console.warn('Client WAV conversion failed, falling back to raw blob:', convertErr);
+      }
+
+      const audioFile = new File([uploadBlob], fileName, {
+        type: mimeType,
       });
 
       const formData = new FormData();
@@ -202,26 +276,23 @@ export const AudioButton = ({
         method: 'POST',
         headers: {
           [Authorization]: getAuthorization(),
-          // 'Content-Type': blob.type || 'audio/webm',
         },
         body: formData,
       });
 
-      // if (!response.ok) {
-      //   throw new Error(`HTTP error! status: ${response.status}`);
-      // }
-
-      // if (!response.body) {
-      //   throw new Error('ReadableStream not supported in this browser');
-      // }
-
-      const { data, code } = await response.json();
+      const { data, code, message: errMsg } = await response.json();
       if (code === 0 && data && data.text) {
-        onOk?.(data.text);
+        const text = String(data.text);
+        if (text.startsWith('**ERROR**')) {
+          message.error(text.replace(/^\*\*ERROR\*\*:\s*/, ''));
+        } else {
+          onOk?.(text);
+        }
+      } else if (errMsg) {
+        message.error(errMsg);
       }
     } catch (error) {
       console.error('Failed to process audio:', error);
-      // setTranscript(t('voiceRecorder.processingError'));
     } finally {
       setIsProcessing(false);
     }

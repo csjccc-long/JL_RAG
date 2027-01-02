@@ -690,6 +690,7 @@ class VolcEngineSeq2txt(Base):
 
     _FACTORY_NAME = "VolcEngine"
     _DEFAULT_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3"
+    _SUPPORTED_FORMATS = {"wav", "mp3", "m4a", "mp4", "ogg", "flac", "aac"}
     _FORMAT_BY_EXT = {
         ".wav": "wav",
         ".mp3": "mp3",
@@ -720,6 +721,39 @@ class VolcEngineSeq2txt(Base):
         self.model_name = resolved_model
         self.client = OpenAI(api_key=self.api_key, base_url=self.base_url)
 
+    @staticmethod
+    def _try_convert_to_wav(src_path: str) -> str | None:
+        import shutil
+        import subprocess
+        import tempfile
+
+        ffmpeg_bin = shutil.which("ffmpeg")
+        if not ffmpeg_bin:
+            try:
+                import imageio_ffmpeg
+
+                ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
+            except Exception:
+                return None
+
+        fd, out_path = tempfile.mkstemp(suffix=".wav")
+        os.close(fd)
+        try:
+            subprocess.run(
+                [ffmpeg_bin, "-y", "-i", src_path, "-ar", "16000", "-ac", "1", out_path],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            return out_path
+        except Exception:
+            if os.path.exists(out_path):
+                try:
+                    os.remove(out_path)
+                except OSError:
+                    pass
+            return None
+
     def _read_audio_base64_and_format(self, audio_input) -> tuple[str, str]:
         if isinstance(audio_input, (bytes, io.BytesIO)):
             return self.audio2base64(audio_input), "wav"
@@ -727,9 +761,22 @@ class VolcEngineSeq2txt(Base):
             path_str = os.fspath(audio_input)
             ext = os.path.splitext(path_str)[1].lower()
             audio_format = self._FORMAT_BY_EXT.get(ext, "wav")
-            with open(path_str, "rb") as f:
-                raw = f.read()
-            return base64.b64encode(raw).decode("utf-8"), audio_format
+            converted_path = None
+            try:
+                if audio_format not in self._SUPPORTED_FORMATS:
+                    converted_path = self._try_convert_to_wav(path_str)
+                    if converted_path:
+                        path_str = converted_path
+                        audio_format = "wav"
+                with open(path_str, "rb") as f:
+                    raw = f.read()
+                return base64.b64encode(raw).decode("utf-8"), audio_format
+            finally:
+                if converted_path and os.path.exists(converted_path):
+                    try:
+                        os.remove(converted_path)
+                    except OSError:
+                        pass
         raise TypeError("The input audio must be a file path, bytes, or BytesIO.")
 
     def transcription(self, audio_path, **kwargs):

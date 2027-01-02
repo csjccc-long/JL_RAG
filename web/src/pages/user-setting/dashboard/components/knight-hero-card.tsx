@@ -682,6 +682,169 @@ export function KnightHeroCard({
   const leftGlassShapeId = `dash-liquid-left-shape-${safeUid}`;
   const heroTwinClipId = `dash-hero-twin-clip-${safeUid}`;
   const heroOuterClipId = `dash-hero-outer-clip-${safeUid}`;
+  const chessBarGooeyId = `dash-chess-bar-gooey-${safeUid}`;
+  const chessBarEdgeId = `dash-chess-bar-edge-${safeUid}`;
+  const chessBarShapeId = `dash-chess-bar-shape-${safeUid}`;
+  const chessBarFluidMaskId = `dash-chess-bar-fluid-mask-${safeUid}`;
+  const chessBarCutoutMaskId = `dash-chess-bar-cutout-mask-${safeUid}`;
+  const chessBarGradId = `dash-chess-bar-grad-${safeUid}`;
+
+  // 顶部镂空棋子液态长条的实时 Gooey Metaball 流体驱动 refs（与中间连接处同源）
+  const chessSlotW = Math.max(196, Math.round(heroSize.w * 0.6 - 24));
+  const chessSlotH = 44;
+  const chessBarBodyY = 6;
+  const chessBarBodyH = 32;
+  const chessBarCoreRef = useRef<SVGRectElement | null>(null);
+  const chessBarLeadDropRef = useRef<SVGCircleElement | null>(null);
+  const chessBarFusedRefs = useRef<(SVGCircleElement | null)[]>([]);
+  const chessBarEmitDropRef = useRef<SVGCircleElement | null>(null);
+  const chessBarFlowRef = useRef(twinMode ? 1 : 0);
+  const twinModeRef = useRef(twinMode);
+  twinModeRef.current = twinMode;
+
+  useEffect(() => {
+    const bodyLeft = 4;
+    const bodyMaxW = chessSlotW - 14;
+    const cyMid = chessBarBodyY + chessBarBodyH / 2;
+
+    // 沿液态长条边缘分布的 5 颗呼吸半融液泡（模仿连接处有机液态边缘）
+    const barFused = [
+      { frac: 0.16, yOff: -12, r: 9.5, dx: 4.5, dy: 2.2, speed: 1.25, phase: 0.2 },
+      { frac: 0.38, yOff: 12.5, r: 10.5, dx: 5.2, dy: -2.4, speed: 1.05, phase: 1.5 },
+      { frac: 0.6, yOff: -12.5, r: 10, dx: 5.0, dy: 2.4, speed: 1.18, phase: 2.8 },
+      { frac: 0.8, yOff: 12, r: 9.5, dx: 4.6, dy: -2.2, speed: 1.1, phase: 4.0 },
+      { frac: 0.96, yOff: 0, r: 12.5, dx: 3.5, dy: 2.6, speed: 0.95, phase: 5.1 },
+    ];
+
+    // 右侧/下缘偶发拉丝逸出再回流的独立小液滴状态
+    let dropAge = 1.2;
+    let dropDur = 4.6;
+    let dropWait = 1.1;
+    let dropFrac = 0.72;
+    let dropDirY = 1;
+    let dropOutX = 10;
+    let dropOutY = 12;
+    let dropRMax = 5.4;
+
+    let raf = 0;
+    let last = performance.now();
+    const t0 = last;
+
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const elapsed = (now - t0) / 1000;
+
+      // 1. 驱动液态流动进度 flow ∈ [0, 1]：展开时从左向右涌出，收拢时平滑回流
+      const targetFlow = twinModeRef.current ? 1 : 0;
+      const curFlow = chessBarFlowRef.current;
+      const speed = targetFlow > curFlow ? 4.4 : 6.8;
+      let nextFlow = curFlow + (targetFlow - curFlow) * (1 - Math.exp(-dt * speed));
+      if (Math.abs(targetFlow - nextFlow) < 0.002) {
+        nextFlow = targetFlow;
+      }
+      chessBarFlowRef.current = nextFlow;
+
+      const curW = Math.max(0, bodyMaxW * nextFlow);
+
+      // 2. 更新主体液囊矩形宽度
+      const coreEl = chessBarCoreRef.current;
+      if (coreEl) {
+        coreEl.setAttribute('x', String(bodyLeft));
+        coreEl.setAttribute('width', curW.toFixed(2));
+        coreEl.setAttribute(
+          'rx',
+          Math.min(chessBarBodyH / 2, curW / 2).toFixed(2),
+        );
+      }
+
+      // 3. 流出/回流过程中的领航前锋液滴（拉丝领跑，静止时隐入右端）
+      const leadEl = chessBarLeadDropRef.current;
+      if (leadEl) {
+        const flowPulse = Math.sin(nextFlow * Math.PI); // 0 -> 1 -> 0
+        const leadR = nextFlow <= 0.01 ? 0 : 11.5 * flowPulse;
+        const leadX = bodyLeft + curW + 10 * flowPulse;
+        const leadY = cyMid + Math.sin(elapsed * 5.2) * 2.2 * flowPulse;
+        leadEl.setAttribute('cx', leadX.toFixed(2));
+        leadEl.setAttribute('cy', leadY.toFixed(2));
+        leadEl.setAttribute('r', Math.max(0, leadR).toFixed(2));
+      }
+
+      // 4. 沿边缘呼吸起伏的 5 颗半融液泡（随液体流过才依次显现）
+      for (let i = 0; i < barFused.length; i++) {
+        const el = chessBarFusedRefs.current[i];
+        if (!el) continue;
+        const b = barFused[i];
+        const reveal = Math.max(
+          0,
+          Math.min(1, (nextFlow - b.frac * 0.72) / 0.28),
+        );
+        const cx =
+          bodyLeft +
+          bodyMaxW * b.frac * nextFlow +
+          Math.sin(elapsed * b.speed + b.phase) * b.dx * reveal;
+        const cy =
+          cyMid +
+          b.yOff +
+          Math.cos(elapsed * b.speed * 0.9 + b.phase) * b.dy * reveal;
+        const r =
+          (b.r + Math.sin(elapsed * b.speed * 1.2 + b.phase) * 1.8) * reveal;
+        el.setAttribute('cx', cx.toFixed(2));
+        el.setAttribute('cy', cy.toFixed(2));
+        el.setAttribute('r', Math.max(0, r).toFixed(2));
+      }
+
+      // 5. 偶发拉丝逸出->短暂停留->回流融合的独立小液滴（仅完全展开后活跃）
+      const emitEl = chessBarEmitDropRef.current;
+      if (emitEl) {
+        if (nextFlow < 0.85) {
+          emitEl.setAttribute('r', '0');
+        } else {
+          dropAge += dt;
+          if (dropAge > dropDur + dropWait) {
+            dropAge = 0;
+            dropDur = 4.2 + Math.random() * 1.6;
+            dropWait = 0.9 + Math.random() * 1.6;
+            dropFrac = 0.22 + Math.random() * 0.66;
+            dropDirY = Math.random() < 0.5 ? -1 : 1;
+            dropOutX = (Math.random() - 0.5) * 14;
+            dropOutY = (11 + Math.random() * 4) * dropDirY;
+            dropRMax = 4.6 + Math.random() * 1.6;
+          }
+          if (dropAge < 0 || dropAge > dropDur) {
+            emitEl.setAttribute('r', '0');
+          } else {
+            const u = dropAge / dropDur;
+            let k = 0;
+            if (u < 0.34) {
+              const p = u / 0.34;
+              k = 1 - Math.pow(1 - p, 3);
+            } else if (u < 0.66) {
+              k = 1;
+            } else {
+              const p = (u - 0.66) / 0.34;
+              k = 1 - p * p * p;
+            }
+            const baseX = bodyLeft + bodyMaxW * dropFrac;
+            const baseY = cyMid + dropDirY * (chessBarBodyH * 0.32);
+            const cx = baseX + dropOutX * k;
+            const cy =
+              baseY +
+              dropOutY * k +
+              Math.sin(u * Math.PI * 2) * 1.4 * k;
+            const r = dropRMax * Math.min(1, k * 1.35) * ((nextFlow - 0.85) / 0.15);
+            emitEl.setAttribute('cx', cx.toFixed(2));
+            emitEl.setAttribute('cy', cy.toFixed(2));
+            emitEl.setAttribute('r', Math.max(0, r).toFixed(2));
+          }
+        }
+      }
+    };
+
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [chessSlotW]);
 
   // 实时形变动画（0 = 完整占满大海报，1 = 左上小玻璃卡 + 右下大海报双连组合态）
   const morphValRef = useRef(twinMode ? 1 : 0);
@@ -984,162 +1147,175 @@ export function KnightHeroCard({
           </svg>
         )}
 
-        {/* 上方凹槽内的液态镂空棋子长条容器：不依赖 hover，随左侧卡片展开（twinMode）从左侧小卡右壁以液体涌流特性向右流出 */}
+        {/* 上方凹槽内的 Gooey Metaball 流动液态镂空棋子容器：复刻中间连接处的实时液态融合流动 + 冰青折光液膜边缘，随左侧展开从左向右流出 */}
         {(() => {
-          const safeUid = uid.replace(/:/g, '');
-          const barMaskId = `hero-chess-bar-mask-${safeUid}`;
-          const barGradId = `hero-chess-bar-grad-${safeUid}`;
-          const barSpecId = `hero-chess-bar-spec-${safeUid}`;
-          const barCausticId = `hero-chess-bar-caustic-${safeUid}`;
-          const barSheenId = `hero-chess-bar-sheen-${safeUid}`;
-          const slotW = Math.max(196, Math.round(heroSize.w * 0.6 - 34));
-          const slotH = 34;
-          const padX = 12;
-          const usableW = slotW - padX * 2;
+          const padX = 14;
+          const usableW = chessSlotW - 14 - padX * 2;
           const cellW = usableW / CHESS_SILHOUETTES.length;
-          const pieceScale = Math.min(0.84, (cellW - 4) / 32);
+          const pieceScale = Math.min(0.8, (cellW - 4) / 32);
           const pieceSize = 32 * pieceScale;
-          const pieceY = (slotH - pieceSize) / 2;
+          const pieceY = chessBarBodyY + (chessBarBodyH - pieceSize) / 2;
 
           return (
-            <motion.div
+            <div
               aria-hidden="true"
               className="pointer-events-none absolute z-[1] text-[rgb(var(--accent-primary))]"
-              initial={false}
-              animate={
-                twinMode
-                  ? {
-                      clipPath: 'inset(-8px -8px -8px -12px round 17px)',
-                      scaleX: [0.84, 1.03, 1],
-                      scaleY: [0.76, 1.06, 1],
-                      x: 0,
-                      opacity: 1,
-                    }
-                  : {
-                      clipPath: 'inset(0px 100% 0px 0px round 17px)',
-                      scaleX: 0.84,
-                      scaleY: 0.78,
-                      x: -14,
-                      opacity: 0,
-                    }
-              }
-              transition={
-                twinMode
-                  ? {
-                      clipPath: {
-                        duration: 0.64,
-                        delay: 0.08,
-                        ease: [0.16, 1, 0.3, 1],
-                      },
-                      scaleX: {
-                        duration: 0.68,
-                        delay: 0.08,
-                        times: [0, 0.62, 1],
-                        ease: [0.22, 1, 0.36, 1],
-                      },
-                      scaleY: {
-                        duration: 0.68,
-                        delay: 0.08,
-                        times: [0, 0.58, 1],
-                        ease: [0.22, 1, 0.36, 1],
-                      },
-                      x: {
-                        duration: 0.58,
-                        delay: 0.08,
-                        ease: [0.22, 1, 0.36, 1],
-                      },
-                      opacity: { duration: 0.24, delay: 0.06 },
-                    }
-                  : {
-                      clipPath: { duration: 0.3, ease: [0.4, 0, 0.2, 1] },
-                      scaleX: { duration: 0.28, ease: [0.4, 0, 0.2, 1] },
-                      scaleY: { duration: 0.28, ease: [0.4, 0, 0.2, 1] },
-                      x: { duration: 0.28, ease: [0.4, 0, 0.2, 1] },
-                      opacity: { duration: 0.22 },
-                    }
-              }
               style={{
-                left: 'calc(40% + 18px)',
-                right: '14px',
-                top: '7px',
-                height: `${slotH}px`,
-                transformOrigin: 'left center',
+                left: 'calc(40% + 14px)',
+                right: '10px',
+                top: '2px',
+                height: `${chessSlotH}px`,
                 filter:
-                  'drop-shadow(0 5px 12px rgba(var(--accent-primary), 0.3)) drop-shadow(0 1px 2px rgba(0, 64, 68, 0.2))',
+                  'drop-shadow(0 4px 10px rgba(0, 148, 148, 0.24))',
               }}
             >
               <svg
-                viewBox={`0 0 ${slotW} ${slotH}`}
+                viewBox={`0 0 ${chessSlotW} ${chessSlotH}`}
                 width="100%"
                 height="100%"
                 className="block size-full overflow-visible"
               >
                 <defs>
-                  {/* 晶莹液态主体渐变（冰青镜面 -> 极光青 -> 深海琉璃青） */}
+                  {/* 与中间连接处同源的 Gooey Metaball 流体融合滤镜 */}
+                  <filter
+                    id={chessBarGooeyId}
+                    x="-20%"
+                    y="-40%"
+                    width="140%"
+                    height="180%"
+                    colorInterpolationFilters="sRGB"
+                  >
+                    <feGaussianBlur
+                      in="SourceGraphic"
+                      stdDeviation="5.2"
+                      result="blur"
+                    />
+                    <feColorMatrix
+                      in="blur"
+                      mode="matrix"
+                      values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9"
+                      result="goo"
+                    />
+                  </filter>
+
+                  {/* 自动提取实时流动液态边缘的冰青白光折光液膜描边 */}
+                  <filter
+                    id={chessBarEdgeId}
+                    x="-20%"
+                    y="-40%"
+                    width="140%"
+                    height="180%"
+                    colorInterpolationFilters="sRGB"
+                  >
+                    <feMorphology
+                      in="SourceAlpha"
+                      operator="dilate"
+                      radius="1.25"
+                      result="dilated"
+                    />
+                    <feComposite
+                      in="dilated"
+                      in2="SourceAlpha"
+                      operator="out"
+                      result="ring"
+                    />
+                    <feFlood
+                      floodColor="#c8fff8"
+                      floodOpacity="0.92"
+                      result="tint"
+                    />
+                    <feComposite in="tint" in2="ring" operator="in" />
+                  </filter>
+
+                  {/* 与左上液态玻璃卡片同源的极光青蓝通透液体渐变 */}
                   <linearGradient
-                    id={barGradId}
+                    id={chessBarGradId}
                     x1="0"
                     y1="0"
-                    x2={slotW}
-                    y2={slotH}
+                    x2={chessSlotW}
+                    y2={chessSlotH}
                     gradientUnits="userSpaceOnUse"
                   >
-                    <stop offset="0%" stopColor="#86f8ee" stopOpacity="0.92" />
+                    <stop offset="0%" stopColor="#7ffaf0" stopOpacity="0.88" />
                     <stop
-                      offset="38%"
+                      offset="42%"
                       stopColor="currentColor"
-                      stopOpacity="0.94"
+                      stopOpacity="0.86"
                     />
-                    <stop offset="78%" stopColor="#00a59f" stopOpacity="0.92" />
-                    <stop offset="100%" stopColor="#0c6e78" stopOpacity="0.9" />
+                    <stop offset="78%" stopColor="#0e7482" stopOpacity="0.88" />
+                    <stop offset="100%" stopColor="#144c6c" stopOpacity="0.88" />
                   </linearGradient>
 
-                  {/* 顶部水润凸面高光反射带 */}
-                  <linearGradient
-                    id={barSpecId}
-                    x1="0"
-                    y1="1"
-                    x2="0"
-                    y2="16"
-                    gradientUnits="userSpaceOnUse"
-                  >
-                    <stop offset="0%" stopColor="#ffffff" stopOpacity="0.72" />
-                    <stop offset="55%" stopColor="#d8fffb" stopOpacity="0.22" />
-                    <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
-                  </linearGradient>
-
-                  {/* 底部液体焦散反光带 */}
-                  <linearGradient
-                    id={barCausticId}
-                    x1="0"
-                    y1={slotH - 10}
-                    x2="0"
-                    y2={slotH}
-                    gradientUnits="userSpaceOnUse"
-                  >
-                    <stop offset="0%" stopColor="#7ffaf0" stopOpacity="0" />
-                    <stop offset="100%" stopColor="#b8fff8" stopOpacity="0.52" />
-                  </linearGradient>
-
-                  {/* 内部缓慢流动的液态柔光斑 */}
-                  <radialGradient id={barSheenId} cx="50%" cy="50%" r="50%">
-                    <stop offset="0%" stopColor="#ffffff" stopOpacity="0.46" />
-                    <stop offset="60%" stopColor="#7bf7ec" stopOpacity="0.16" />
-                    <stop offset="100%" stopColor="#7bf7ec" stopOpacity="0" />
-                  </radialGradient>
-
-                  {/* 真实镂空蒙版：外白内黑，6 枚极简几何棋子精准挖穿 */}
-                  <mask id={barMaskId}>
+                  {/* 动态 Gooey 液体整体形状（主体液囊 + 领航拉丝液滴 + 5 颗呼吸半融液泡 + 偶发逸出小液滴） */}
+                  <g id={chessBarShapeId} filter={`url(#${chessBarGooeyId})`}>
                     <rect
-                      x="0"
-                      y="0"
-                      width={slotW}
-                      height={slotH}
+                      ref={chessBarCoreRef}
+                      x="4"
+                      y={chessBarBodyY}
+                      width={twinMode ? chessSlotW - 14 : 0}
+                      height={chessBarBodyH}
+                      rx={chessBarBodyH / 2}
+                      fill="white"
+                    />
+                    <circle
+                      ref={chessBarLeadDropRef}
+                      cx="4"
+                      cy={chessBarBodyY + chessBarBodyH / 2}
+                      r="0"
+                      fill="white"
+                    />
+                    {[0, 1, 2, 3, 4].map((i) => (
+                      <circle
+                        key={`bar-fused-${i}`}
+                        ref={(el) => {
+                          chessBarFusedRefs.current[i] = el;
+                        }}
+                        cx="4"
+                        cy={chessBarBodyY + chessBarBodyH / 2}
+                        r="0"
+                        fill="white"
+                      />
+                    ))}
+                    <circle
+                      ref={chessBarEmitDropRef}
+                      cx="4"
+                      cy={chessBarBodyY + chessBarBodyH / 2}
+                      r="0"
+                      fill="white"
+                    />
+                  </g>
+
+                  {/* 第 1 层蒙版：实时流动的 Gooey 液体有机轮廓 */}
+                  <mask
+                    id={chessBarFluidMaskId}
+                    maskUnits="userSpaceOnUse"
+                    x="-16"
+                    y="-16"
+                    width={chessSlotW + 32}
+                    height={chessSlotH + 32}
+                  >
+                    <use href={`#${chessBarShapeId}`} />
+                  </mask>
+
+                  {/* 第 2 层蒙版：6 枚锐利极简几何棋子真实镂空挖穿（不受 Gooey 模糊影响，保持绝对清晰） */}
+                  <mask
+                    id={chessBarCutoutMaskId}
+                    maskUnits="userSpaceOnUse"
+                    x="-16"
+                    y="-16"
+                    width={chessSlotW + 32}
+                    height={chessSlotH + 32}
+                  >
+                    <rect
+                      x="-16"
+                      y="-16"
+                      width={chessSlotW + 32}
+                      height={chessSlotH + 32}
                       fill="white"
                     />
                     {CHESS_SILHOUETTES.map((piece, idx) => {
                       const tx =
-                        padX + idx * cellW + (cellW - pieceSize) / 2;
+                        4 + padX + idx * cellW + (cellW - pieceSize) / 2;
                       return (
                         <g
                           key={piece.key}
@@ -1161,73 +1337,34 @@ export function KnightHeroCard({
                   </mask>
                 </defs>
 
-                {/* 液态整体组：全部受统一镂空蒙版裁剪，棋子部分完全透出后方真实底色 */}
-                <g mask={`url(#${barMaskId})`}>
-                  {/* 液态胶囊主体 */}
-                  <rect
-                    x="0.5"
-                    y="0.5"
-                    width={slotW - 1}
-                    height={slotH - 1}
-                    rx={slotH / 2}
-                    fill={`url(#${barGradId})`}
-                  />
-
-                  {/* 液面内部缓缓流动的光波（营造真实液体呼吸感） */}
-                  <motion.ellipse
-                    cx={slotW * 0.35}
-                    cy={slotH * 0.48}
-                    rx={slotW * 0.28}
-                    ry={slotH * 0.72}
-                    fill={`url(#${barSheenId})`}
-                    animate={
-                      twinMode
-                        ? {
-                            cx: [slotW * 0.2, slotW * 0.82, slotW * 0.2],
-                          }
-                        : { cx: slotW * 0.2 }
-                    }
-                    transition={{
-                      duration: 5.6,
-                      repeat: Infinity,
-                      ease: 'easeInOut',
-                    }}
-                  />
-
-                  {/* 顶部水润液滴高光反射条 */}
-                  <rect
-                    x="6"
-                    y="2.2"
-                    width={slotW - 12}
-                    height="12"
-                    rx="6"
-                    fill={`url(#${barSpecId})`}
-                  />
-
-                  {/* 底部液体焦散折光带 */}
-                  <rect
-                    x="8"
-                    y={slotH - 9}
-                    width={slotW - 16}
-                    height="7.5"
-                    rx="4"
-                    fill={`url(#${barCausticId})`}
-                  />
+                {/* 液态填充层：先按 Gooey 流动轮廓裁剪，再按 6 枚棋子轮廓真实镂空透出底色 */}
+                <g mask={`url(#${chessBarFluidMaskId})`}>
+                  <g mask={`url(#${chessBarCutoutMaskId})`}>
+                    <rect
+                      x="-16"
+                      y="-16"
+                      width={chessSlotW + 32}
+                      height={chessSlotH + 32}
+                      fill={`url(#${chessBarGradId})`}
+                    />
+                    {/* 顶部柔和液面反光带 */}
+                    <rect
+                      x="8"
+                      y={chessBarBodyY + 2}
+                      width={chessSlotW - 22}
+                      height="10"
+                      rx="5"
+                      fill="rgba(224, 255, 252, 0.32)"
+                    />
+                  </g>
                 </g>
 
-                {/* 外缘晶莹冰青玻璃液膜描边 */}
-                <rect
-                  x="0.75"
-                  y="0.75"
-                  width={slotW - 1.5}
-                  height={slotH - 1.5}
-                  rx={(slotH - 1.5) / 2}
-                  fill="none"
-                  stroke="rgba(218, 255, 252, 0.78)"
-                  strokeWidth="1.15"
-                />
+                {/* 随液态呼吸与液滴拉丝实时贴合的冰青白光折光边缘线 */}
+                <g filter={`url(#${chessBarEdgeId})`} opacity="0.92">
+                  <use href={`#${chessBarShapeId}`} />
+                </g>
               </svg>
-            </motion.div>
+            </div>
           );
         })()}
 
