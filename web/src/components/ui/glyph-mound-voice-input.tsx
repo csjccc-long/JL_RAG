@@ -31,14 +31,16 @@ const smooth = (v: number) => {
   return x * x * (3 - 2 * x);
 };
 
-// 严格对齐参考代码的 4 档字符密度阶梯与粒子飞行/聚焦时间常数
+// 严格对齐参考代码的 4 档字符密度阶梯
 const TIER_FAINT = ".,:;~-=+'";
 const TIER_LOW = '()/|1?ijltfrxvnuczj';
 const TIER_MID = 'JUYXCLQ0Zmwqpdbkhao';
 const TIER_HIGH = '*#%&8$BMW@';
 
-const FLIGHT_DUR = 0.54;
-const RESOLVE_DUR = 0.44;
+// 连贯丝滑的粒子飞行与文字聚焦节奏
+const FLIGHT_DUR = 0.42;
+const RESOLVE_DUR = 0.32;
+const WORD_STAGGER = 0.065;
 
 function pickChar(v: number) {
   const tier =
@@ -65,20 +67,11 @@ interface Particle {
 }
 
 /**
- * 将已实时降采样为 16kHz Int16 的 PCM 片段零拷贝封装为 WAV（< 0.2ms，不阻塞主线程）
+ * 将一段 16kHz Int16 PCM 零拷贝封装为 WAV（< 0.1ms，不阻塞主线程）
  */
-function packInt16ChunksToWav16k(
-  chunks: Int16Array[],
-  maxSeconds = 20,
-): Blob {
-  const maxSamples = maxSeconds * 16000;
+function packInt16SegmentToWav16k(chunks: Int16Array[]): Blob {
   let totalSamples = 0;
-  let startChunk = chunks.length;
-  for (let i = chunks.length - 1; i >= 0; i -= 1) {
-    totalSamples += chunks[i].length;
-    startChunk = i;
-    if (totalSamples >= maxSamples) break;
-  }
+  for (let i = 0; i < chunks.length; i += 1) totalSamples += chunks[i].length;
   if (totalSamples === 0) return new Blob([], { type: 'audio/wav' });
 
   const dataByteLength = totalSamples * 2;
@@ -106,7 +99,7 @@ function packInt16ChunksToWav16k(
 
   const out = new Int16Array(wavBuffer, 44, totalSamples);
   let offset = 0;
-  for (let i = startChunk; i < chunks.length; i += 1) {
+  for (let i = 0; i < chunks.length; i += 1) {
     out.set(chunks[i], offset);
     offset += chunks[i].length;
   }
@@ -140,34 +133,36 @@ export async function convertBlobToWav16k(blob: Blob): Promise<Blob> {
     const s = Math.max(-1, Math.min(1, src[Math.floor(i * ratio)] || 0));
     pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
   }
-  return packInt16ChunksToWav16k([pcm16], 120);
+  return packInt16SegmentToWav16k([pcm16]);
 }
 
-/**
- * 将中英文识别结果拆分为自然视觉词块，保留英文词间空格标记
- */
-function splitToVisualWords(text: string): { text: string; spaceBefore: boolean }[] {
+function splitToVisualWords(
+  text: string,
+  prevEndsWithAscii: boolean,
+): { text: string; spaceBefore: boolean }[] {
   const trimmed = text.trim();
   if (!trimmed) return [];
   const res: { text: string; spaceBefore: boolean }[] = [];
   const regex = /(\s*)([A-Za-z0-9_.'-]+|[\u4e00-\u9fa5]{1,3}|[^\s])/g;
   let m: RegExpExecArray | null;
   while ((m = regex.exec(trimmed)) !== null) {
-    res.push({
-      spaceBefore: res.length > 0 && m[1].length > 0,
-      text: m[2],
-    });
+    const isFirst = res.length === 0;
+    const tokenText = m[2];
+    const spaceBefore = isFirst
+      ? prevEndsWithAscii && /^[A-Za-z0-9]/.test(tokenText)
+      : m[1].length > 0;
+    res.push({ spaceBefore, text: tokenText });
   }
   return res;
 }
 
-function joinPrefixAndSpeech(prefix: string, speech: string) {
-  const cleanSpeech = speech.trim();
-  if (!prefix) return cleanSpeech;
-  if (!cleanSpeech) return prefix;
+function appendSpeechText(existing: string, added: string): string {
+  const cleanAdd = added.trim();
+  if (!cleanAdd) return existing;
+  if (!existing) return cleanAdd;
   const needsSpace =
-    /[A-Za-z0-9]$/.test(prefix) && /^[A-Za-z0-9]/.test(cleanSpeech);
-  return needsSpace ? `${prefix} ${cleanSpeech}` : `${prefix}${cleanSpeech}`;
+    /[A-Za-z0-9]$/.test(existing) && /^[A-Za-z0-9]/.test(cleanAdd);
+  return needsSpace ? `${existing} ${cleanAdd}` : `${existing}${cleanAdd}`;
 }
 
 export interface UseInlineVoiceDictationOptions {
@@ -178,11 +173,11 @@ export interface UseInlineVoiceDictationOptions {
 }
 
 /**
- * 高性能 60fps 内嵌流式字符砂丘语音引擎：
- * 1. 音频采集实时一步降采样为 16kHz Int16，发送切片时零重采样、零主线程卡顿；
- * 2. 移除每帧全画布 CPU `ctx.filter = blur` 重绘，改为 GPU 合成器 `drop-shadow` + 聚焦中央砂丘绘制，60fps 丝滑；
- * 3. 严格还原参考代码：测量同位覆盖层每个词 `<span>` 的真实 `getBoundingClientRect()`，
- *    发光粒子从砂丘顶部精准飞向该词的真实像素位置，抵达后该词从 `blur(7px)` 聚焦凝结显现！
+ * VAD 短切片增量 + 严格保序纯累加流式字符砂丘语音引擎：
+ * 1. 只切新说出的增量短片段（停顿 450ms 自动断句，或连续说话满 2.2s 自动分段），
+ *    每段仅 1~2.2s，豆包极速返回且延迟恒定不越说越慢；
+ * 2. 严格按分段序号 0→1→2 保序累加到已有文本末尾：前面已上屏的字永远锁定不动、
+ *    绝不刷新替换或重播动画，新词紧跟在上一句后面由粒子精准飞向真实位置凝结成型！
  */
 export function useInlineVoiceDictation({
   currentValue,
@@ -208,25 +203,34 @@ export function useInlineVoiceDictation({
   const variantRef = useRef(variant);
   variantRef.current = variant;
 
-  const basePrefixRef = useRef('');
+  // 累积文本与已锁定词状态（只增不删，永不重置前文）
+  const accumulatedTextRef = useRef('');
   const wordTokensRef = useRef<VoiceWordToken[]>([]);
   wordTokensRef.current = wordTokens;
   const nextTokenIdRef = useRef(1);
   const spawnedIdsRef = useRef<Set<number>>(new Set());
+  const settledIdsRef = useRef<Set<number>>(new Set());
+  const lastSpawnScheduledRef = useRef(0);
 
-  const pcm16ChunksRef = useRef<Int16Array[]>([]);
-  const totalSamples16kRef = useRef(0);
-  const lastSentSamples16kRef = useRef(0);
-  const hasSpeechSinceSendRef = useRef(false);
-  const streamInFlightRef = useRef(false);
+  // VAD 增量切片缓冲状态
+  const pendingChunksRef = useRef<Int16Array[]>([]);
+  const pendingSamplesRef = useRef(0);
+  const pendingSpeechSamplesRef = useRef(0);
+  const silenceSamplesRef = useRef(0);
+
+  // 严格保序增量分段队列
   const sessionIdRef = useRef(0);
+  const nextSegSeqRef = useRef(0);
+  const nextCommitSeqRef = useRef(0);
+  const completedSegsRef = useRef<Map<number, string>>(new Map());
+  const inFlightCountRef = useRef(0);
+  const stoppingRef = useRef(false);
 
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const freqDataRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
-  const pollTimerRef = useRef<number | null>(null);
   const settleTimerRef = useRef<number | null>(null);
   const unmountedRef = useRef(false);
 
@@ -250,10 +254,6 @@ export function useInlineVoiceDictation({
   }, []);
 
   const stopAudioCapture = useCallback(() => {
-    if (pollTimerRef.current !== null) {
-      window.clearInterval(pollTimerRef.current);
-      pollTimerRef.current = null;
-    }
     if (processorRef.current) {
       processorRef.current.onaudioprocess = null;
       try {
@@ -275,114 +275,21 @@ export function useInlineVoiceDictation({
     freqDataRef.current = null;
   }, []);
 
-  /** 增量合并新识别文本：保留已落地前缀词块不重播，新增词块按错峰时间排队由粒子精准飞入 */
-  const mergeRecognizedText = useCallback((newSpeech: string) => {
-    const clean = newSpeech.trim();
-    if (!clean) return;
-
-    const incoming = splitToVisualWords(clean);
-    const prev = wordTokensRef.current;
-
-    let common = 0;
-    const minLen = Math.min(prev.length, incoming.length);
-    while (common < minLen && prev[common].text === incoming[common].text) {
-      common += 1;
-    }
-
-    if (common === prev.length && common === incoming.length) {
-      return;
-    }
-
-    const nowClock = eng.current.clock;
-    const kept = prev.slice(0, common);
-    const added: VoiceWordToken[] = incoming.slice(common).map((item, idx) => ({
-      id: nextTokenIdRef.current++,
-      text: item.text,
-      spaceBefore: item.spaceBefore,
-      spawnTime: nowClock + 0.03 + idx * 0.14,
-    }));
-
-    const merged = [...kept, ...added];
-    wordTokensRef.current = merged;
-    setWordTokens(merged);
-    onStreamTextRef.current(joinPrefixAndSpeech(basePrefixRef.current, clean));
-  }, []);
-
-  const requestTranscribe = useCallback(
-    async (
-      chunksSnapshot: Int16Array[],
-      sid: number,
-      isFinal: boolean,
-    ) => {
-      const wavBlob = packInt16ChunksToWav16k(chunksSnapshot, isFinal ? 60 : 18);
-      if (wavBlob.size <= 44) return;
-
-      const audioFile = new File([wavBlob], 'recording.wav', {
-        type: 'audio/wav',
-      });
-      const formData = new FormData();
-      formData.append('file', audioFile);
-      formData.append('stream', 'false');
-
-      const response = await fetch(api.chatsTranscriptions, {
-        method: 'POST',
-        headers: {
-          [Authorization]: getAuthorization(),
-        },
-        body: formData,
-      });
-
-      const { data, code, message: errMsg } = await response.json();
-      if (unmountedRef.current || sid !== sessionIdRef.current) return;
-
-      if (code === 0 && data && data.text) {
-        const text = String(data.text).trim();
-        if (text.startsWith('**ERROR**')) {
-          if (isFinal) {
-            message.error(text.replace(/^\*\*ERROR\*\*:\s*/, ''));
-          }
-        } else if (text) {
-          mergeRecognizedText(text);
-        }
-      } else if (isFinal && errMsg && wordTokensRef.current.length === 0) {
-        message.error(errMsg);
-      }
-    },
-    [mergeRecognizedText],
-  );
-
-  const triggerIncrementalStream = useCallback(async () => {
-    if (
-      eng.current.phase !== 'listening' ||
-      streamInFlightRef.current ||
-      !hasSpeechSinceSendRef.current
-    ) {
-      return;
-    }
-    // 至少新增 0.6s 语音才发增量请求
-    if (totalSamples16kRef.current - lastSentSamples16kRef.current < 9600) {
-      return;
-    }
-
-    const sid = sessionIdRef.current;
-    const snapshot = pcm16ChunksRef.current.slice();
-    lastSentSamples16kRef.current = totalSamples16kRef.current;
-    hasSpeechSinceSendRef.current = false;
-    streamInFlightRef.current = true;
-    try {
-      await requestTranscribe(snapshot, sid, false);
-    } catch {
-      // 中间流式切片偶发网络抖动静默忽略
-    } finally {
-      streamInFlightRef.current = false;
-    }
-  }, [requestTranscribe]);
-
   const scheduleOverlayDismiss = useCallback((sid: number) => {
     if (settleTimerRef.current !== null) {
       window.clearTimeout(settleTimerRef.current);
     }
-    // 等最后一批词的粒子完成飞行与聚焦（~1.05s）再无缝交还给原生 Textarea
+    const remainingAnimMs = Math.max(
+      0,
+      Math.round(
+        (lastSpawnScheduledRef.current +
+          FLIGHT_DUR +
+          RESOLVE_DUR -
+          eng.current.clock) *
+          1000,
+      ),
+    );
+    const delayMs = Math.min(1400, Math.max(450, remainingAnimMs + 220));
     settleTimerRef.current = window.setTimeout(() => {
       if (
         !unmountedRef.current &&
@@ -393,9 +300,139 @@ export function useInlineVoiceDictation({
         setWordTokens([]);
         wordTokensRef.current = [];
         spawnedIdsRef.current.clear();
+        settledIdsRef.current.clear();
       }
-    }, 1050);
+    }, delayMs);
   }, []);
+
+  /** 纯追加新增短句到末尾：已上屏的旧词完全不动、零闪烁、只为新增词触发粒子飞入 */
+  const appendSegmentTokens = useCallback((segmentText: string) => {
+    const clean = segmentText.trim();
+    if (!clean) return;
+
+    const prevFull = accumulatedTextRef.current;
+    const prevEndsWithAscii = /[A-Za-z0-9]$/.test(prevFull);
+    const newItems = splitToVisualWords(clean, prevEndsWithAscii);
+    if (newItems.length === 0) return;
+
+    // 从当前时钟或上一批排队的末尾连续错峰起飞，保持丝滑连贯
+    const baseTime = Math.max(
+      eng.current.clock + 0.02,
+      lastSpawnScheduledRef.current + WORD_STAGGER,
+    );
+    const added: VoiceWordToken[] = newItems.map((item, idx) => ({
+      id: nextTokenIdRef.current++,
+      text: item.text,
+      spaceBefore: item.spaceBefore,
+      spawnTime: baseTime + idx * WORD_STAGGER,
+    }));
+    lastSpawnScheduledRef.current = added[added.length - 1].spawnTime;
+
+    const nextTokens = [...wordTokensRef.current, ...added];
+    wordTokensRef.current = nextTokens;
+    setWordTokens(nextTokens);
+
+    const nextFull = appendSpeechText(prevFull, clean);
+    accumulatedTextRef.current = nextFull;
+    onStreamTextRef.current(nextFull);
+  }, []);
+
+  /** 按严格序号 0 -> 1 -> 2 冲刷已返回的分段结果，绝不乱序覆盖 */
+  const flushOrderedSegments = useCallback(
+    (sid: number) => {
+      if (unmountedRef.current || sid !== sessionIdRef.current) return;
+      const map = completedSegsRef.current;
+      while (map.has(nextCommitSeqRef.current)) {
+        const segText = map.get(nextCommitSeqRef.current) || '';
+        map.delete(nextCommitSeqRef.current);
+        nextCommitSeqRef.current += 1;
+        if (segText) {
+          appendSegmentTokens(segText);
+        }
+      }
+
+      if (stoppingRef.current && inFlightCountRef.current === 0) {
+        stoppingRef.current = false;
+        setVoicePhase('idle');
+        scheduleOverlayDismiss(sid);
+      }
+    },
+    [appendSegmentTokens, scheduleOverlayDismiss, setVoicePhase],
+  );
+
+  /** 切出当前已累积的增量短音频并异步发往后端识别，立即清空缓冲继续录下一句 */
+  const flushPendingAudioSegment = useCallback(
+    (sid: number, isFinal: boolean) => {
+      const chunks = pendingChunksRef.current;
+      const speechSamples = pendingSpeechSamplesRef.current;
+
+      pendingChunksRef.current = [];
+      pendingSamplesRef.current = 0;
+      pendingSpeechSamplesRef.current = 0;
+      silenceSamplesRef.current = 0;
+
+      // 没检测到足够有效语音能量（< 0.18s），跳过避免识别出幻觉噪音
+      if (chunks.length === 0 || speechSamples < 2880) {
+        if (isFinal && inFlightCountRef.current === 0) {
+          stoppingRef.current = false;
+          setVoicePhase('idle');
+          scheduleOverlayDismiss(sid);
+        }
+        return;
+      }
+
+      const seq = nextSegSeqRef.current++;
+      inFlightCountRef.current += 1;
+
+      const wavBlob = packInt16SegmentToWav16k(chunks);
+      const audioFile = new File([wavBlob], `seg_${seq}.wav`, {
+        type: 'audio/wav',
+      });
+      const formData = new FormData();
+      formData.append('file', audioFile);
+      formData.append('stream', 'false');
+
+      void (async () => {
+        let recognized = '';
+        try {
+          const response = await fetch(api.chatsTranscriptions, {
+            method: 'POST',
+            headers: {
+              [Authorization]: getAuthorization(),
+            },
+            body: formData,
+          });
+          const { data, code, message: errMsg } = await response.json();
+          if (unmountedRef.current || sid !== sessionIdRef.current) return;
+
+          if (code === 0 && data && data.text) {
+            const text = String(data.text).trim();
+            if (text.startsWith('**ERROR**')) {
+              if (isFinal && wordTokensRef.current.length === 0) {
+                message.error(text.replace(/^\*\*ERROR\*\*:\s*/, ''));
+              }
+            } else {
+              recognized = text;
+            }
+          } else if (isFinal && errMsg && wordTokensRef.current.length === 0) {
+            message.error(errMsg);
+          }
+        } catch (err) {
+          console.error('Segment transcription failed:', err);
+          if (isFinal && wordTokensRef.current.length === 0) {
+            message.error('语音识别请求失败');
+          }
+        } finally {
+          if (!unmountedRef.current && sid === sessionIdRef.current) {
+            completedSegsRef.current.set(seq, recognized);
+            inFlightCountRef.current = Math.max(0, inFlightCountRef.current - 1);
+            flushOrderedSegments(sid);
+          }
+        }
+      })();
+    },
+    [flushOrderedSegments, scheduleOverlayDismiss, setVoicePhase],
+  );
 
   const start = useCallback(async () => {
     if (
@@ -412,26 +449,34 @@ export function useInlineVoiceDictation({
     }
     stopAudioCapture();
     sessionIdRef.current += 1;
+    const sid = sessionIdRef.current;
 
+    // 保留输入框已有文字作为前缀，新识别内容全部累加在其后
     const prefix = currentValueRef.current.trimEnd();
-    basePrefixRef.current = prefix;
+    accumulatedTextRef.current = prefix;
     setBasePrefix(prefix);
     wordTokensRef.current = [];
     setWordTokens([]);
     wordRefs.current = [];
     spawnedIdsRef.current.clear();
+    settledIdsRef.current.clear();
+    lastSpawnScheduledRef.current = eng.current.clock;
     eng.current.particles = [];
 
-    pcm16ChunksRef.current = [];
-    totalSamples16kRef.current = 0;
-    lastSentSamples16kRef.current = 0;
-    hasSpeechSinceSendRef.current = false;
-    streamInFlightRef.current = false;
+    pendingChunksRef.current = [];
+    pendingSamplesRef.current = 0;
+    pendingSpeechSamplesRef.current = 0;
+    silenceSamplesRef.current = 0;
+    nextSegSeqRef.current = 0;
+    nextCommitSeqRef.current = 0;
+    completedSegsRef.current.clear();
+    inFlightCountRef.current = 0;
+    stoppingRef.current = false;
     setSeconds(0);
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (unmountedRef.current) {
+      if (unmountedRef.current || sid !== sessionIdRef.current) {
         stream.getTracks().forEach((tr) => tr.stop());
         return;
       }
@@ -456,10 +501,16 @@ export function useInlineVoiceDictation({
       analyser.smoothingTimeConstant = 0.78;
       src.connect(analyser);
 
-      // 实时轻量降采样为 16kHz Int16，避免后续整段重采样卡顿主线程
+      // VAD 参数（16kHz 采样率）
+      const MIN_SPEECH_FOR_PAUSE_SPLIT = 8000; // 至少说了 0.5s 有效语音
+      const PAUSE_SILENCE_SAMPLES = 7200; // 停顿 0.45s 立刻断句发送
+      const MAX_CONTINUOUS_SAMPLES = 35200; // 连续不停说话每 2.2s 自动分段发送
+
       const processor = audioCtx.createScriptProcessor(4096, 1, 1);
       processor.onaudioprocess = (ev) => {
-        if (eng.current.phase !== 'listening') return;
+        if (eng.current.phase !== 'listening' || sid !== sessionIdRef.current) {
+          return;
+        }
         const input = ev.inputBuffer.getChannelData(0);
         const outLen = Math.max(1, Math.floor(input.length / ratio));
         const pcm16 = new Int16Array(outLen);
@@ -471,11 +522,41 @@ export function useInlineVoiceDictation({
           pcm16[i] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
         }
         const rms = Math.sqrt(energy / outLen);
-        if (rms > 0.012) {
-          hasSpeechSinceSendRef.current = true;
+        const isVoiced = rms > 0.014;
+
+        // 尚未开口前的纯静音不积压，只保留最近一小帧前置缓冲防止吞字头
+        if (pendingSpeechSamplesRef.current === 0 && !isVoiced) {
+          if (pendingChunksRef.current.length >= 2) {
+            const dropped = pendingChunksRef.current.shift();
+            if (dropped) pendingSamplesRef.current -= dropped.length;
+          }
+          pendingChunksRef.current.push(pcm16);
+          pendingSamplesRef.current += outLen;
+          return;
         }
-        pcm16ChunksRef.current.push(pcm16);
-        totalSamples16kRef.current += outLen;
+
+        pendingChunksRef.current.push(pcm16);
+        pendingSamplesRef.current += outLen;
+
+        if (isVoiced) {
+          pendingSpeechSamplesRef.current += outLen;
+          silenceSamplesRef.current = 0;
+        } else {
+          silenceSamplesRef.current += outLen;
+        }
+
+        // 条件 A：说完一句停顿 450ms -> 立刻切出这一句极速识别并累加
+        // 条件 B：连续说满 2.2s -> 自动切段极速识别并累加
+        const hitPauseSplit =
+          pendingSpeechSamplesRef.current >= MIN_SPEECH_FOR_PAUSE_SPLIT &&
+          silenceSamplesRef.current >= PAUSE_SILENCE_SAMPLES;
+        const hitMaxDuration =
+          pendingSamplesRef.current >= MAX_CONTINUOUS_SAMPLES &&
+          pendingSpeechSamplesRef.current >= 4800;
+
+        if (hitPauseSplit || hitMaxDuration) {
+          flushPendingAudioSegment(sid, false);
+        }
       };
 
       const zeroGain = audioCtx.createGain();
@@ -491,11 +572,6 @@ export function useInlineVoiceDictation({
 
       setOverlayVisible(true);
       setVoicePhase('listening');
-
-      // 每 1.5s 触发增量流式识别，边说边让粒子飞向实际文字位置
-      pollTimerRef.current = window.setInterval(() => {
-        void triggerIncrementalStream();
-      }, 1500);
     } catch (err) {
       console.error('Microphone access denied:', err);
       message.error('无法访问麦克风，请检查浏览器权限');
@@ -503,43 +579,34 @@ export function useInlineVoiceDictation({
       setOverlayVisible(false);
       setVoicePhase('idle');
     }
-  }, [setVoicePhase, stopAudioCapture, triggerIncrementalStream]);
+  }, [flushPendingAudioSegment, setVoicePhase, stopAudioCapture]);
 
-  const stop = useCallback(async () => {
+  const stop = useCallback(() => {
     const sid = sessionIdRef.current;
-    const finalChunks = pcm16ChunksRef.current.slice();
-    const needsFinal =
-      totalSamples16kRef.current > 0 &&
-      (totalSamples16kRef.current > lastSentSamples16kRef.current + 3200 ||
-        wordTokensRef.current.length === 0);
-
     stopAudioCapture();
+    stoppingRef.current = true;
 
-    if (!needsFinal) {
+    const hasTailSpeech = pendingSpeechSamplesRef.current >= 2880;
+    if (hasTailSpeech || inFlightCountRef.current > 0) {
+      setVoicePhase('thinking');
+      if (hasTailSpeech) {
+        flushPendingAudioSegment(sid, true);
+      }
+    } else {
+      stoppingRef.current = false;
       setVoicePhase('idle');
       scheduleOverlayDismiss(sid);
-      return;
     }
-
-    setVoicePhase('thinking');
-    try {
-      await requestTranscribe(finalChunks, sid, true);
-    } catch (err) {
-      console.error('Final transcription failed:', err);
-      if (wordTokensRef.current.length === 0) {
-        message.error('语音识别请求失败');
-      }
-    } finally {
-      if (!unmountedRef.current && sid === sessionIdRef.current) {
-        setVoicePhase('idle');
-        scheduleOverlayDismiss(sid);
-      }
-    }
-  }, [requestTranscribe, scheduleOverlayDismiss, setVoicePhase, stopAudioCapture]);
+  }, [
+    flushPendingAudioSegment,
+    scheduleOverlayDismiss,
+    setVoicePhase,
+    stopAudioCapture,
+  ]);
 
   const toggle = useCallback(() => {
     if (phase === 'listening') {
-      void stop();
+      stop();
       return;
     }
     if (phase === 'thinking') return;
@@ -578,7 +645,6 @@ export function useInlineVoiceDictation({
     let dpr = 1;
     const resize = () => {
       const r = host.getBoundingClientRect();
-      // 限制最大 dpr=2，兼顾 Retina 清晰度与 60fps 性能
       dpr = Math.min(window.devicePixelRatio || 1, 2);
       w = r.width;
       h = r.height;
@@ -595,10 +661,11 @@ export function useInlineVoiceDictation({
     let last = performance.now();
     let prevSecs = -1;
 
-    // 砂丘聚焦在输入框底部中央（最大有效宽 440px），既还原参考比例又把绘制量减半保 60fps
     const moundWidth = () => Math.min(w - 16, 440);
     const moundCentre = (t: number) =>
-      w * 0.5 + moundWidth() * (0.035 * Math.sin(t * 0.9) + 0.02 * Math.sin(t * 2.3 + 1));
+      w * 0.5 +
+      moundWidth() *
+        (0.035 * Math.sin(t * 0.9) + 0.02 * Math.sin(t * 2.3 + 1));
 
     const shape = (x: number, t: number, still: boolean, micBoost: number) => {
       const mw = moundWidth();
@@ -633,7 +700,6 @@ export function useInlineVoiceDictation({
       e.clock += dt;
       const t = e.clock;
 
-      // 采样真实麦克风能量
       let rawMic = 0;
       if (
         e.phase === 'listening' &&
@@ -669,20 +735,28 @@ export function useInlineVoiceDictation({
       const still = e.reduced;
       const tokens = wordTokensRef.current;
 
-      // 1. 更新每个词 <span> 的透明度和模糊聚焦（严格对齐参考代码公式：粒子抵达后才聚焦清晰）
+      // 1. 更新未落定词块的透明度和模糊聚焦（已落定词跳过重复 DOM 写入，零闪烁零开销）
       for (let i = 0; i < tokens.length; i += 1) {
         const tok = tokens[i];
+        if (settledIdsRef.current.has(tok.id)) continue;
         const el = wordRefs.current[i];
         if (!el) continue;
         const land = tok.spawnTime + (still ? 0 : FLIGHT_DUR);
-        const p = clamp01((t - land + 0.1) / RESOLVE_DUR);
-        const op = still ? smooth(p * 2) : p <= 0 ? 0 : 0.3 + 0.7 * smooth(p);
-        const blur = still ? 0 : 7 * (1 - smooth(p));
-        el.style.opacity = op.toFixed(3);
-        el.style.filter = blur > 0.05 ? `blur(${blur.toFixed(2)}px)` : 'none';
+        const p = clamp01((t - land + 0.08) / RESOLVE_DUR);
+        if (p >= 1) {
+          el.style.opacity = '1';
+          el.style.filter = 'none';
+          settledIdsRef.current.add(tok.id);
+        } else {
+          const op = still ? smooth(p * 2) : p <= 0 ? 0 : 0.3 + 0.7 * smooth(p);
+          const blur = still ? 0 : 7 * (1 - smooth(p));
+          el.style.opacity = op.toFixed(3);
+          el.style.filter =
+            blur > 0.05 ? `blur(${blur.toFixed(2)}px)` : 'none';
+        }
       }
 
-      // 2. 为到达起飞时刻的新词精确测量其实际 DOM 坐标，生成从砂丘飞向该词位置的粒子束
+      // 2. 为新追加词块精确测量实际 DOM 坐标，生成从砂丘飞向该词位置的粒子束
       if (!still && tokens.length > 0) {
         let hostRect: DOMRect | null = null;
         const base = h - 5;
@@ -703,7 +777,7 @@ export function useInlineVoiceDictation({
           if (!hostRect) hostRect = host.getBoundingClientRect();
           const tx = r.left - hostRect.left;
           const ty = r.top - hostRect.top + r.height / 2;
-          const count = Math.min(28, 12 + Math.round(tok.text.length * 4));
+          const count = Math.min(24, 10 + Math.round(tok.text.length * 4));
 
           for (let k = 0; k < count; k += 1) {
             const sx = c + (Math.random() - 0.5) * mw * 0.16;
@@ -714,17 +788,17 @@ export function useInlineVoiceDictation({
             const x1 = tx + Math.random() * r.width;
             const y1 = ty + (Math.random() - 0.5) * r.height * 0.7;
             e.particles.push({
-              born: tok.spawnTime + Math.random() * 0.22,
-              dur: 0.4 + Math.random() * 0.2,
+              born: tok.spawnTime + Math.random() * 0.15,
+              dur: 0.34 + Math.random() * 0.16,
               x0: sx,
               y0: sy,
-              cx: (sx + x1) / 2 + (Math.random() - 0.3) * 48,
-              cy: Math.min(sy, y1) - 6 - Math.random() * 24,
+              cx: (sx + x1) / 2 + (Math.random() - 0.3) * 44,
+              cy: Math.min(sy, y1) - 6 - Math.random() * 22,
               x1,
               y1,
               size:
                 v === 'glyph'
-                  ? 1.5 + Math.random() * 1.1
+                  ? 1.5 + Math.random() * 1.0
                   : 0.9 + Math.random() * 0.8,
             });
           }
@@ -748,7 +822,7 @@ export function useInlineVoiceDictation({
       const maxH = Math.min(62, Math.max(42, h * 0.5));
       const v = variantRef.current;
 
-      // 3. 绘制中央聚焦的高性能字符砂丘（零 CPU blur 重绘，60fps 丝滑）
+      // 3. 绘制中央聚焦的 60fps 字符砂丘
       if (env > 0.008) {
         const c = still ? w * 0.5 : moundCentre(t);
         if (v === 'glyph') {
