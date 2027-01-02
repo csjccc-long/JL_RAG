@@ -1,11 +1,11 @@
 <div align="center">
 
 <p>
-  <img src="docs/assets/logo-animated.svg" alt="智流 RAG · JL_RAG 动态 Logo" width="820" />
+  <img src="docs/assets/boot-logo-animation.gif" alt="智流 RAG · 开机 Logo 动画" width="820" />
 </p>
 
 <p>
-  <img src="docs/assets/logo.svg" alt="智流 RAG 静态图标" width="44" />
+  <img src="docs/assets/logo.svg" alt="智流 RAG 纯白矢量 Logo" width="52" />
 </p>
 
 # 智流 RAG · JL_RAG
@@ -162,7 +162,7 @@ JL_RAG/
 - 使用指南：[`docs/guides/`](docs/guides/)（数据集、文件、聊天、智能体、记忆、团队权限）
 - 管理手册：[`docs/administrator/`](docs/administrator/)（配置、备份与迁移、CLI）
 - 开发指南：[`docs/develop/`](docs/develop/)（源码启动、MCP、文档引擎切换、Agent 团队委派）
-- 品牌资产：[`docs/assets/logo-animated.svg`](docs/assets/logo-animated.svg)（动态 SVG Logo）、[`docs/assets/logo.svg`](docs/assets/logo.svg)（静态矢量 Logo）
+- 品牌资产：[`docs/assets/boot-logo-animation.gif`](docs/assets/boot-logo-animation.gif)（登录页 3D 开机 Logo 动画）、[`docs/assets/logo.svg`](docs/assets/logo.svg)（纯白矢量 Logo）
 
 ## 致谢与许可
 
