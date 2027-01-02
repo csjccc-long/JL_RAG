@@ -28,6 +28,7 @@ import { RollingNumber } from './rolling-number';
 
 type KnowledgeUpdatesCardProps = {
   knowledgeBases: IDataset[];
+  onExpandedChange?: (expanded: boolean) => void;
 };
 
 type CapsuleBar = {
@@ -56,6 +57,7 @@ const TOTAL_MONTHS = 12;
 
 export function KnowledgeUpdatesCard({
   knowledgeBases,
+  onExpandedChange,
 }: KnowledgeUpdatesCardProps) {
   const { t, i18n } = useTranslation();
   const isDark = useIsDarkTheme();
@@ -63,6 +65,10 @@ export function KnowledgeUpdatesCard({
   const isZh = i18n.language?.toLowerCase().startsWith('zh');
 
   const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => {
+    onExpandedChange?.(expanded);
+  }, [expanded, onExpandedChange]);
   // 控制外壳溢出与右下角直角的生命周期：展开立即开启，缩回等待动画彻底完成再关闭，避免提前裁剪
   const [wingActive, setWingActive] = useState(false);
   const barCount = expanded ? 8 : 5;

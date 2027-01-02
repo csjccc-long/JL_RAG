@@ -83,6 +83,7 @@ function LazyReveal({
 export default function DashboardPage() {
   const { knowledgeBases, totals } = useDashboardKnowledgeBases();
   const [view, setView] = useState<DashboardViewType>(DashboardView.Updated);
+  const [leftCardExpanded, setLeftCardExpanded] = useState(false);
 
   const handleViewChange = useCallback((nextView: DashboardViewType) => {
     setView(nextView);
@@ -107,8 +108,11 @@ export default function DashboardPage() {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* 第一排：左侧胶囊统计 + 中心 LineWaves & 马棋子海报 + 右侧 3D/Flat 饼状图 */}
-        <KnowledgeUpdatesCard knowledgeBases={knowledgeBases} />
-        <KnightHeroCard totals={totals} />
+        <KnowledgeUpdatesCard
+          knowledgeBases={knowledgeBases}
+          onExpandedChange={setLeftCardExpanded}
+        />
+        <KnightHeroCard totals={totals} twinMode={leftCardExpanded} />
         <TokenDonutCard knowledgeBases={knowledgeBases} />
 
         {/* 第二排：左侧 2x2 业务指标卡（聊天/搜索/智能体/记忆） + 右侧宽幅活动热力图 */}

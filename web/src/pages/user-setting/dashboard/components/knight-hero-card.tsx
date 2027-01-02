@@ -20,46 +20,84 @@ import { RollingNumber } from './rolling-number';
  * - 右下海报大卡 A：[ax0, ay0] -> [w, h]（占主体绝大部分：宽 72%，高 87%）
  * - 右上与左下两处内凹拐角使用大半径切向贝塞尔液颈平滑连接成一体。
  */
-function buildHeroTwinPath(w: number, h: number): string {
-  const r = 24; // 外圆角半径
-  const ax0 = Math.round(w * 0.28); // 右下海报大卡左边界
-  const ay0 = Math.round(h * 0.13); // 右下海报大卡顶边界
-  const bx1 = Math.round(w * 0.4); // 左上玻璃小卡右边界
-  const by1 = Math.round(h * 0.44); // 左上玻璃小卡底边界
+/**
+ * 生成中心海报卡片的连续形变路径（t ∈ [0, 1]）：
+ * - t = 0：右下大海报完整占满整个圆角矩形 [1, 1] -> [w-1, h-1]（无左上小卡、无缺口）
+ * - t = 1：双连异形组合态（左上小玻璃卡 [1, 1]->[bx1, by1] + 右下大海报 [ax0, ay0]->[w-1, h-1] + 液颈弧）
+ * - t ∈ (0, 1)：所有边界与内凹液颈半径随 t 连续平滑插值，驱动 60fps 无闪烁形变过渡
+ */
+function buildHeroMorphPath(w: number, h: number, rawT: number): string {
+  const t = Math.max(0, Math.min(1, rawT));
+  const r = 24;
 
-  // 两个内凹液颈的平滑过渡半径
-  const fTop = Math.min(28, w - bx1 - r - 6, ay0 - 4);
-  const fBot = Math.min(32, ax0 - r - 6, h - by1 - r - 6);
+  // 完全占满态：干净完整的圆角矩形
+  if (t <= 0.002) {
+    return [
+      `M 1 ${r}`,
+      `Q 1 1 ${r} 1`,
+      `L ${w - r} 1`,
+      `Q ${w - 1} 1 ${w - 1} ${r}`,
+      `L ${w - 1} ${h - r}`,
+      `Q ${w - 1} ${h - 1} ${w - r} ${h - 1}`,
+      `L ${r} ${h - 1}`,
+      `Q 1 ${h - 1} 1 ${h - r}`,
+      'Z',
+    ].join(' ');
+  }
+
+  const targetAx0 = Math.round(w * 0.28);
+  const targetAy0 = Math.round(h * 0.13);
+  const bx1 = Math.round(w * 0.4);
+  const targetBy1 = Math.round(h * 0.44);
+
+  const ax0 = 1 + (targetAx0 - 1) * t;
+  const ay0 = 1 + (targetAy0 - 1) * t;
+  const by1 = h - 1 - (h - 1 - targetBy1) * t;
+
+  const targetFTop = Math.min(28, w - bx1 - r - 6, targetAy0 - 4);
+  const targetFBot = Math.min(32, targetAx0 - r - 6, h - targetBy1 - r - 6);
+  const fTop = Math.max(0, Math.min(targetFTop * t, ay0 - 1));
+  const fBot = Math.max(0, Math.min(targetFBot * t, ax0 - 1, h - 1 - by1));
+
+  // 右上小卡右角与左下小卡底角的圆角随深度渐进生长，避免 t 很小时控制点交叉
+  const rTop = Math.min(r, Math.max(0, (ay0 - 1) * 0.72));
+  const rBot = Math.min(r, Math.max(0, (ax0 - 1) * 0.72, (h - 1 - by1) * 0.25));
+
+  const fmt = (n: number) => n.toFixed(2);
 
   return [
-    // 左上小卡左上圆角起点
+    // 左上角
     `M 1 ${r}`,
     `Q 1 1 ${r} 1`,
-    // 左上小卡顶边
-    `L ${bx1 - r} 1`,
-    `Q ${bx1} 1 ${bx1} ${r}`,
-    // 左上小卡右边向下至右上液颈
-    `L ${bx1} ${ay0 - fTop}`,
-    // 右上内凹液态平滑融合弧（切入右下大卡顶边）
-    `C ${bx1} ${ay0 - fTop * 0.25} ${bx1 + fTop * 0.25} ${ay0} ${bx1 + fTop} ${ay0}`,
+    // 顶边至左上小卡右上角
+    `L ${fmt(bx1 - rTop)} 1`,
+    `Q ${fmt(bx1)} 1 ${fmt(bx1)} ${fmt(1 + rTop)}`,
+    // 向下至右上液颈
+    `L ${fmt(bx1)} ${fmt(ay0 - fTop)}`,
+    // 右上内凹液颈弧
+    `C ${fmt(bx1)} ${fmt(ay0 - fTop * 0.25)} ${fmt(bx1 + fTop * 0.25)} ${fmt(ay0)} ${fmt(bx1 + fTop)} ${fmt(ay0)}`,
     // 右下大卡顶边
-    `L ${w - r} ${ay0}`,
-    `Q ${w - 1} ${ay0} ${w - 1} ${ay0 + r}`,
-    // 右下大卡右边
+    `L ${w - r} ${fmt(ay0)}`,
+    `Q ${w - 1} ${fmt(ay0)} ${w - 1} ${fmt(ay0 + r)}`,
+    // 右边
     `L ${w - 1} ${h - r}`,
     `Q ${w - 1} ${h - 1} ${w - r} ${h - 1}`,
-    // 右下大卡底边
-    `L ${ax0 + r} ${h - 1}`,
-    `Q ${ax0} ${h - 1} ${ax0} ${h - r}`,
-    // 右下大卡左边向上至左下液颈
-    `L ${ax0} ${by1 + fBot}`,
-    // 左下内凹液态平滑融合弧（切入左上小卡底边）
-    `C ${ax0} ${by1 + fBot * 0.25} ${ax0 - fBot * 0.25} ${by1} ${ax0 - fBot} ${by1}`,
+    // 底边至右下大卡左下角
+    `L ${fmt(ax0 + rBot)} ${h - 1}`,
+    `Q ${fmt(ax0)} ${h - 1} ${fmt(ax0)} ${fmt(h - 1 - rBot)}`,
+    // 向上至左下液颈
+    `L ${fmt(ax0)} ${fmt(by1 + fBot)}`,
+    // 左下内凹液颈弧
+    `C ${fmt(ax0)} ${fmt(by1 + fBot * 0.25)} ${fmt(ax0 - fBot * 0.25)} ${fmt(by1)} ${fmt(ax0 - fBot)} ${fmt(by1)}`,
     // 左上小卡底边
-    `L ${r} ${by1}`,
-    `Q 1 ${by1} 1 ${by1 - r}`,
+    `L ${r} ${fmt(by1)}`,
+    `Q 1 ${fmt(by1)} 1 ${fmt(by1 - r)}`,
     'Z',
   ].join(' ');
+}
+
+function buildHeroTwinPath(w: number, h: number): string {
+  return buildHeroMorphPath(w, h, 1);
 }
 
 /**
@@ -166,6 +204,8 @@ function createLiquidLensMap(): string {
 
 type KnightHeroCardProps = {
   totals: DashboardTotals;
+  /** 是否处于双连组合状态（由左侧卡片展开触发）；false 时右下大海报完整占满 */
+  twinMode?: boolean;
 };
 
 const KNIGHT_VERTEX = /* glsl */ `
@@ -597,7 +637,10 @@ const CHESS_SILHOUETTES: {
   },
 ];
 
-export function KnightHeroCard({ totals }: KnightHeroCardProps) {
+export function KnightHeroCard({
+  totals,
+  twinMode = false,
+}: KnightHeroCardProps) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const isZh = i18n.language?.toLowerCase().startsWith('zh');
@@ -639,6 +682,59 @@ export function KnightHeroCard({ totals }: KnightHeroCardProps) {
   const leftGlassMaskId = `dash-liquid-left-mask-${safeUid}`;
   const leftGlassShapeId = `dash-liquid-left-shape-${safeUid}`;
   const heroTwinClipId = `dash-hero-twin-clip-${safeUid}`;
+  const heroOuterClipId = `dash-hero-outer-clip-${safeUid}`;
+
+  // 实时形变动画（0 = 完整占满大海报，1 = 左上小玻璃卡 + 右下大海报双连组合态）
+  const morphValRef = useRef(twinMode ? 1 : 0);
+  const outerClipPathRef = useRef<SVGPathElement | null>(null);
+  const strokePathRef = useRef<SVGPathElement | null>(null);
+  const initialMorphPath = useMemo(
+    () => buildHeroMorphPath(heroSize.w, heroSize.h, twinMode ? 1 : 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [heroSize.w, heroSize.h],
+  );
+
+  useEffect(() => {
+    const target = twinMode ? 1 : 0;
+    const from = morphValRef.current;
+    const duration = twinMode ? 460 : 340;
+    let raf = 0;
+    const startTime = performance.now();
+
+    const applyPath = (t: number) => {
+      const d = buildHeroMorphPath(heroSize.w, heroSize.h, t);
+      outerClipPathRef.current?.setAttribute('d', d);
+      strokePathRef.current?.setAttribute('d', d);
+    };
+
+    if (Math.abs(target - from) < 0.001) {
+      morphValRef.current = target;
+      applyPath(target);
+      return;
+    }
+
+    // 与左侧卡片同频的缓动曲线：展开略带弹性饱满，收拢利落平滑
+    const easeOutExpo = (x: number) => (x >= 1 ? 1 : 1 - Math.pow(2, -10 * x));
+    const easeInOutCubic = (x: number) =>
+      x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+
+    const tick = (now: number) => {
+      const raw = Math.min(1, (now - startTime) / duration);
+      const eased = twinMode ? easeOutExpo(raw) : easeInOutCubic(raw);
+      const cur = from + (target - from) * eased;
+      morphValRef.current = cur;
+      applyPath(cur);
+      if (raw < 1) {
+        raf = requestAnimationFrame(tick);
+      } else {
+        morphValRef.current = target;
+        applyPath(target);
+      }
+    };
+
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [twinMode, heroSize.w, heroSize.h]);
 
   // 沿左上玻璃小卡与右下海报大卡斜向连接过渡带的液态圆形基准点
   const transitionBlobs = useMemo(() => {
@@ -800,12 +896,6 @@ export function KnightHeroCard({ totals }: KnightHeroCardProps) {
     return () => cancelAnimationFrame(raf);
   }, [transitionBlobs]);
 
-  // 整体双连异形蒙版（左上小玻璃卡 + 右下大海报）
-  const heroTwinMaskUrl = useMemo(() => {
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${heroSize.w}" height="${heroSize.h}" viewBox="0 0 ${heroSize.w} ${heroSize.h}"><path d="${heroTwinPath}" fill="white"/></svg>`;
-    return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
-  }, [heroTwinPath, heroSize.w, heroSize.h]);
-
   return (
     <div
       ref={heroHostRef}
@@ -813,6 +903,19 @@ export function KnightHeroCard({ totals }: KnightHeroCardProps) {
       onPointerLeave={() => setHeroHovered(false)}
       className="relative col-span-12 min-h-[348px] lg:col-span-5"
     >
+      {/* 实时形变外轮廓 clipPath 定义：支持 60fps 零闪烁从完整圆角矩形变形为双连异形轮廓 */}
+      <svg
+        width="0"
+        height="0"
+        aria-hidden="true"
+        className="pointer-events-none absolute"
+      >
+        <defs>
+          <clipPath id={heroOuterClipId} clipPathUnits="userSpaceOnUse">
+            <path ref={outerClipPathRef} d={initialMorphPath} />
+          </clipPath>
+        </defs>
+      </svg>
       {/* 阶段 1：中心极光竖线先亮起，随即随光幕向两侧展开并渐隐 */}
       <motion.div
         aria-hidden="true"
@@ -884,119 +987,148 @@ export function KnightHeroCard({ totals }: KnightHeroCardProps) {
           </svg>
         )}
 
-        {/* 上方凹槽内的国际象棋镂空徽章排：圆角几何容器包裹 + SVG 真实镂空棋子剪影，Hover 时依次弹性回弹弹出 */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute z-[1] flex items-center justify-between gap-1.5 px-0.5"
-          style={{
-            left: 'calc(40% + 20px)',
-            right: '14px',
-            top: '8px',
-            height: '32px',
-          }}
-        >
-          {CHESS_SILHOUETTES.map((piece, idx) => {
-            const safeUid = uid.replace(/:/g, '');
-            const maskId = `hero-chess-cutout-${safeUid}-${piece.key}`;
-            const gradId = `hero-chess-grad-${safeUid}-${piece.key}`;
-            return (
-              <motion.svg
-                key={piece.key}
-                viewBox="0 0 32 32"
-                preserveAspectRatio="xMidYMid meet"
-                className="min-w-0 shrink text-[rgb(var(--accent-primary))]"
-                initial={false}
-                animate={
-                  heroHovered
-                    ? { y: 0, scale: 1, opacity: 1 }
-                    : { y: 42, scale: 0.78, opacity: 0 }
-                }
-                transition={
-                  heroHovered
-                    ? {
-                        type: 'spring',
-                        stiffness: 420,
-                        damping: 14,
-                        mass: 0.72,
-                        delay: idx * 0.045,
-                      }
-                    : {
-                        duration: 0.24,
-                        delay: (CHESS_SILHOUETTES.length - 1 - idx) * 0.02,
-                        ease: [0.4, 0, 0.2, 1],
-                      }
-                }
-                style={{
-                  width: 30,
-                  maxWidth: '15.5%',
-                  height: 30,
-                  transformOrigin: 'bottom center',
-                  filter:
-                    'drop-shadow(0 3px 6px rgba(var(--accent-primary), 0.24))',
-                }}
+        {/* 上方凹槽内的整体镂空棋子长条容器：一整块圆角渐变容器包裹全部 6 枚极简几何棋子，内部通过 SVG <mask> 真实镂空透出底色 */}
+        {(() => {
+          const safeUid = uid.replace(/:/g, '');
+          const barMaskId = `hero-chess-bar-mask-${safeUid}`;
+          const barGradId = `hero-chess-bar-grad-${safeUid}`;
+          const slotW = Math.max(196, Math.round(heroSize.w * 0.6 - 34));
+          const slotH = 34;
+          const padX = 10;
+          const usableW = slotW - padX * 2;
+          const cellW = usableW / CHESS_SILHOUETTES.length;
+          const pieceScale = Math.min(0.86, (cellW - 4) / 32);
+          const pieceSize = 32 * pieceScale;
+          const pieceY = (slotH - pieceSize) / 2;
+
+          return (
+            <motion.div
+              aria-hidden="true"
+              className="pointer-events-none absolute z-[1] text-[rgb(var(--accent-primary))]"
+              initial={false}
+              animate={
+                twinMode && heroHovered
+                  ? { y: 0, scale: 1, opacity: 1 }
+                  : { y: 40, scale: 0.94, opacity: 0 }
+              }
+              transition={
+                heroHovered
+                  ? {
+                      type: 'spring',
+                      stiffness: 380,
+                      damping: 22,
+                      mass: 0.78,
+                    }
+                  : {
+                      duration: 0.24,
+                      ease: [0.4, 0, 0.2, 1],
+                    }
+              }
+              style={{
+                left: 'calc(40% + 20px)',
+                right: '14px',
+                top: '7px',
+                height: `${slotH}px`,
+                transformOrigin: 'bottom center',
+                filter:
+                  'drop-shadow(0 4px 10px rgba(var(--accent-primary), 0.26))',
+              }}
+            >
+              <svg
+                viewBox={`0 0 ${slotW} ${slotH}`}
+                width="100%"
+                height="100%"
+                className="block size-full overflow-visible"
               >
                 <defs>
                   <linearGradient
-                    id={gradId}
-                    x1="2"
-                    y1="2"
-                    x2="30"
-                    y2="30"
+                    id={barGradId}
+                    x1="0"
+                    y1="0"
+                    x2={slotW}
+                    y2={slotH}
                     gradientUnits="userSpaceOnUse"
                   >
-                    <stop offset="0%" stopColor="currentColor" stopOpacity="0.92" />
-                    <stop offset="100%" stopColor="currentColor" stopOpacity="1" />
+                    <stop
+                      offset="0%"
+                      stopColor="currentColor"
+                      stopOpacity="0.92"
+                    />
+                    <stop
+                      offset="55%"
+                      stopColor="currentColor"
+                      stopOpacity="1"
+                    />
+                    <stop
+                      offset="100%"
+                      stopColor="currentColor"
+                      stopOpacity="0.88"
+                    />
                   </linearGradient>
-                  <mask id={maskId}>
-                    <rect x="0" y="0" width="32" height="32" fill="white" />
-                    <path d={piece.cutoutPath} fill="black" />
-                    {piece.featureStroke && (
-                      <path
-                        d={piece.featureStroke}
-                        stroke="white"
-                        strokeWidth="2.1"
-                        strokeLinecap="round"
-                        fill="none"
-                      />
-                    )}
+                  <mask id={barMaskId}>
+                    <rect
+                      x="0"
+                      y="0"
+                      width={slotW}
+                      height={slotH}
+                      fill="white"
+                    />
+                    {CHESS_SILHOUETTES.map((piece, idx) => {
+                      const tx =
+                        padX + idx * cellW + (cellW - pieceSize) / 2;
+                      return (
+                        <g
+                          key={piece.key}
+                          transform={`translate(${tx.toFixed(2)}, ${pieceY.toFixed(2)}) scale(${pieceScale.toFixed(3)})`}
+                        >
+                          <path d={piece.cutoutPath} fill="black" />
+                          {piece.featureStroke && (
+                            <path
+                              d={piece.featureStroke}
+                              stroke="white"
+                              strokeWidth="2.2"
+                              strokeLinecap="round"
+                              fill="none"
+                            />
+                          )}
+                        </g>
+                      );
+                    })}
                   </mask>
                 </defs>
-                {/* 外层圆角容器主体，中间镂空透出真实背景 */}
-                <rect
-                  x="1"
-                  y="1"
-                  width="30"
-                  height="30"
-                  rx="9"
-                  fill={`url(#${gradId})`}
-                  mask={`url(#${maskId})`}
-                />
-                {/* 容器内圈极细高光描边，提升徽章精致度 */}
-                <rect
-                  x="2"
-                  y="2"
-                  width="28"
-                  height="28"
-                  rx="8"
-                  fill="none"
-                  stroke="rgba(255,255,255,0.32)"
-                  strokeWidth="0.9"
-                />
-              </motion.svg>
-            );
-          })}
-        </div>
 
-        {/* 整体双连异形裁剪体：左下大海报（深邃极光波纹 + 3D 星空骏马）+ 右上平滑连接的液态磨砂玻璃小卡 */}
+                {/* 整体圆角长条容器主体，6 枚棋子在内部真实镂空透出底色 */}
+                <rect
+                  x="0.5"
+                  y="0.5"
+                  width={slotW - 1}
+                  height={slotH - 1}
+                  rx="11"
+                  fill={`url(#${barGradId})`}
+                  mask={`url(#${barMaskId})`}
+                />
+                {/* 容器内圈极细高光描边，提升整体材质精致感 */}
+                <rect
+                  x="1.5"
+                  y="1.5"
+                  width={slotW - 3}
+                  height={slotH - 3}
+                  rx="10"
+                  fill="none"
+                  stroke="rgba(255,255,255,0.34)"
+                  strokeWidth="1"
+                />
+              </svg>
+            </motion.div>
+          );
+        })()}
+
+        {/* 整体裁剪体：正常态占满整个圆角矩形，左侧卡片展开时平滑形变为双连异形轮廓 */}
         <div
           className="relative z-[2] size-full overflow-hidden"
           style={{
-            maskImage: heroTwinMaskUrl,
-            WebkitMaskImage: heroTwinMaskUrl,
-            maskSize: '100% 100%',
-            WebkitMaskSize: '100% 100%',
-            maskRepeat: 'no-repeat',
-            WebkitMaskRepeat: 'no-repeat',
+            clipPath: `url(#${heroOuterClipId})`,
+            WebkitClipPath: `url(#${heroOuterClipId})`,
             background:
               'radial-gradient(120% 100% at 38% 36%, #0a2328 0%, #06141a 52%, #04090e 100%)',
           }}
@@ -1146,10 +1278,20 @@ export function KnightHeroCard({ totals }: KnightHeroCardProps) {
             </defs>
           </svg>
 
-          {/* 左上连接的液态磨砂玻璃小卡片层（主体 + 过渡融合半圆 + 独立完整圆滴全部同质同源，共享强液体折射 + 细腻磨砂 + 极光青染色） */}
-          <div
+          {/* 左上连接的液态磨砂玻璃小卡片层（仅在组合态显现，随左侧展开平滑淡入缩放） */}
+          <motion.div
             className="pointer-events-none absolute inset-0 z-[3]"
+            initial={false}
+            animate={{
+              opacity: twinMode ? 1 : 0,
+              scale: twinMode ? 1 : 0.94,
+            }}
+            transition={{
+              duration: twinMode ? 0.42 : 0.28,
+              ease: [0.22, 1, 0.36, 1],
+            }}
             style={{
+              transformOrigin: 'top left',
               mask: `url(#${leftGlassMaskId})`,
               WebkitMask: `url(#${leftGlassMaskId})`,
               background:
@@ -1162,22 +1304,41 @@ export function KnightHeroCard({ totals }: KnightHeroCardProps) {
           />
 
           {/* 随液态圆形流动实时贴合的冰青白光折光边缘线 */}
-          <svg
+          <motion.svg
             className="pointer-events-none absolute inset-0 z-[4] size-full"
             width={heroSize.w}
             height={heroSize.h}
             viewBox={`0 0 ${heroSize.w} ${heroSize.h}`}
             aria-hidden="true"
+            initial={false}
+            animate={{ opacity: twinMode ? 0.88 : 0 }}
+            transition={{ duration: twinMode ? 0.4 : 0.24, ease: [0.22, 1, 0.36, 1] }}
           >
-            <g filter={`url(#${gooeyEdgeFilterId})`} opacity="0.88">
+            <g filter={`url(#${gooeyEdgeFilterId})`}>
               <use href={`#${leftGlassShapeId}`} />
             </g>
-          </svg>
+          </motion.svg>
 
-          {/* 左上玻璃态小卡片内容区（占左上 40% 宽 × 44% 高） */}
-          <div
+          {/* 左上玻璃态小卡片内容区（占左上 40% 宽 × 44% 高，仅在组合态显现并可交互） */}
+          <motion.div
             className="absolute left-0 top-0 z-[4] flex flex-col justify-between p-3.5 sm:p-4"
-            style={{ width: '40%', height: '44%' }}
+            initial={false}
+            animate={{
+              opacity: twinMode ? 1 : 0,
+              y: twinMode ? 0 : -10,
+              scale: twinMode ? 1 : 0.94,
+            }}
+            transition={{
+              duration: twinMode ? 0.38 : 0.22,
+              delay: twinMode ? 0.08 : 0,
+              ease: [0.22, 1, 0.36, 1],
+            }}
+            style={{
+              width: '40%',
+              height: '44%',
+              transformOrigin: 'top left',
+              pointerEvents: twinMode ? 'auto' : 'none',
+            }}
           >
             <div className="flex items-center justify-between gap-1.5">
               <span className="truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-[#7bf7ec]">
@@ -1209,12 +1370,15 @@ export function KnightHeroCard({ totals }: KnightHeroCardProps) {
                 {isZh ? '实时向量语义索引' : 'Live semantic index'}
               </span>
             </div>
-          </div>
+          </motion.div>
 
-          {/* 右下海报大卡片内容区（占主体绝大部分：宽 72%，从 top 13% 到底部 100%） */}
+          {/* 右下海报大卡片内容区：正常态占满 100% × 100%，组合态平滑收缩至 72% × 87% */}
           <div
-            className="pointer-events-none absolute bottom-0 right-0 z-[4] flex flex-col justify-between p-4 sm:p-5"
-            style={{ width: '72%', height: '87%' }}
+            className="pointer-events-none absolute bottom-0 right-0 z-[4] flex flex-col justify-between p-4 transition-[width,height] duration-[460ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:p-5"
+            style={{
+              width: twinMode ? '72%' : '100%',
+              height: twinMode ? '87%' : '100%',
+            }}
           >
             <div className="flex items-center justify-end gap-2">
               <span className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/25 px-3 py-1 text-[11px] font-medium tracking-wide text-white/95 backdrop-blur-sm">
@@ -1276,7 +1440,8 @@ export function KnightHeroCard({ totals }: KnightHeroCardProps) {
             </linearGradient>
           </defs>
           <path
-            d={heroTwinPath}
+            ref={strokePathRef}
+            d={initialMorphPath}
             fill="none"
             stroke={`url(#${heroStrokeGradId})`}
             strokeWidth="1.5"
