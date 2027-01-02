@@ -50,7 +50,7 @@
 .rag-skyline__stage {
   position: relative;
   width: 100%;
-  overflow: hidden;
+  overflow: visible;
   border-radius: 10px;
   outline-offset: 4px;
   transition: height 0.12s linear;

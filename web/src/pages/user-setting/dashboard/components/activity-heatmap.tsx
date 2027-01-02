@@ -234,8 +234,8 @@ export function ActivityHeatmap({ knowledgeBases }: ActivityHeatmapProps) {
         add(x0, y0 + w, 0);
         add(x0 + w, y0, 0);
       }
-      add(0, 7 + 1.5 * e, 0);
-      add(weeks, 7 + 1.5 * e, 0);
+      add(0, 7 + 2.4 * e, 0);
+      add(weeks, 7 + 2.4 * e, 0);
       return { minx, maxx, miny, maxy };
     };
 
@@ -277,11 +277,13 @@ export function ActivityHeatmap({ knowledgeBases }: ActivityHeatmapProps) {
         zs[i] = riseAt(tMorph, wk[i], weeks, dy[i]) * hgt[i];
       }
       const b = extent(cam, e, false);
-      const pad = lerp(2, 12, e);
-      const left = pad;
-      const top = pad + 16 * (1 - e);
-      const aw = W - left - pad;
-      const ah = Hc - top - pad;
+      const padX = lerp(4, 14, e);
+      const padTop = lerp(22, 14, e);
+      const padBottom = lerp(8, 22, e);
+      const left = padX;
+      const top = padTop;
+      const aw = W - left - padX;
+      const ah = Math.max(24, Hc - top - padBottom);
       const bw = Math.max(1e-6, b.maxx - b.minx);
       const bh = Math.max(1e-6, b.maxy - b.miny);
       const s = Math.min(aw / bw, ah / bh);
@@ -413,8 +415,9 @@ export function ActivityHeatmap({ knowledgeBases }: ActivityHeatmapProps) {
         for (const m of months) {
           const x = px(m.week + off, -0.3);
           const tw = ctx.measureText(m.label).width;
-          if (x < edge || x + tw > W) continue;
-          ctx.fillText(m.label, x, py(m.week + off, -0.3, 0) - 3);
+          if (x < edge || x + tw > W - 2) continue;
+          const ly = Math.max(12, py(m.week + off, -0.3, 0) - 4);
+          ctx.fillText(m.label, x, ly);
           edge = x + tw + 6;
         }
       }
@@ -426,8 +429,9 @@ export function ActivityHeatmap({ knowledgeBases }: ActivityHeatmapProps) {
         for (const m of months) {
           const x = px(m.week + 0.5, 7.3);
           const tw = ctx.measureText(m.label).width;
-          if (x < edge || x + tw > W) continue;
-          ctx.fillText(m.label, x, py(m.week + 0.5, 7.3, 0) + 2);
+          if (x < Math.max(2, edge) || x + tw > W - 2) continue;
+          const ly = Math.min(Hc - 13, py(m.week + 0.5, 7.3, 0) + 4);
+          ctx.fillText(m.label, x, ly);
           edge = x + tw + 10;
         }
       }
@@ -456,14 +460,14 @@ export function ActivityHeatmap({ knowledgeBases }: ActivityHeatmapProps) {
       dpr = Math.min(2, window.devicePixelRatio || 1);
       const b2 = extent(skylineCamera(0), 0, true);
       H2 =
-        16 +
-        6 +
-        ((b2.maxy - b2.miny) / Math.max(1e-6, b2.maxx - b2.minx)) * (W - 4);
+        24 +
+        8 +
+        ((b2.maxy - b2.miny) / Math.max(1e-6, b2.maxx - b2.minx)) * (W - 8);
       const b3 = extent(skylineCamera(1), 1, true);
       const natural =
-        ((b3.maxy - b3.miny) / Math.max(1e-6, b3.maxx - b3.minx)) * (W - 20) +
-        26;
-      H3 = Math.max(Math.min(natural, W * 0.58, 320), Math.min(natural, 175));
+        ((b3.maxy - b3.miny) / Math.max(1e-6, b3.maxx - b3.minx)) * (W - 24) +
+        40;
+      H3 = Math.max(Math.min(natural, W * 0.62, 336), Math.min(natural, 190));
       Hmax = Math.ceil(Math.max(H2, H3));
       canvas.width = Math.round(W * dpr);
       canvas.height = Math.round(Hmax * dpr);

@@ -646,7 +646,6 @@ export function KnightHeroCard({
   const isZh = i18n.language?.toLowerCase().startsWith('zh');
   const uid = useId();
   const lensMapUrl = useMemo(() => createLiquidLensMap(), []);
-  const [heroHovered, setHeroHovered] = useState(false);
 
   const heroHostRef = useRef<HTMLDivElement | null>(null);
   const [heroSize, setHeroSize] = useState({ w: 434, h: 372 });
@@ -899,8 +898,6 @@ export function KnightHeroCard({
   return (
     <div
       ref={heroHostRef}
-      onPointerEnter={() => setHeroHovered(true)}
-      onPointerLeave={() => setHeroHovered(false)}
       className="relative col-span-12 min-h-[348px] lg:col-span-5"
     >
       {/* 实时形变外轮廓 clipPath 定义：支持 60fps 零闪烁从完整圆角矩形变形为双连异形轮廓 */}
@@ -987,17 +984,20 @@ export function KnightHeroCard({
           </svg>
         )}
 
-        {/* 上方凹槽内的整体镂空棋子长条容器：一整块圆角渐变容器包裹全部 6 枚极简几何棋子，内部通过 SVG <mask> 真实镂空透出底色 */}
+        {/* 上方凹槽内的液态镂空棋子长条容器：不依赖 hover，随左侧卡片展开（twinMode）从左侧小卡右壁以液体涌流特性向右流出 */}
         {(() => {
           const safeUid = uid.replace(/:/g, '');
           const barMaskId = `hero-chess-bar-mask-${safeUid}`;
           const barGradId = `hero-chess-bar-grad-${safeUid}`;
+          const barSpecId = `hero-chess-bar-spec-${safeUid}`;
+          const barCausticId = `hero-chess-bar-caustic-${safeUid}`;
+          const barSheenId = `hero-chess-bar-sheen-${safeUid}`;
           const slotW = Math.max(196, Math.round(heroSize.w * 0.6 - 34));
           const slotH = 34;
-          const padX = 10;
+          const padX = 12;
           const usableW = slotW - padX * 2;
           const cellW = usableW / CHESS_SILHOUETTES.length;
-          const pieceScale = Math.min(0.86, (cellW - 4) / 32);
+          const pieceScale = Math.min(0.84, (cellW - 4) / 32);
           const pieceSize = 32 * pieceScale;
           const pieceY = (slotH - pieceSize) / 2;
 
@@ -1007,31 +1007,65 @@ export function KnightHeroCard({
               className="pointer-events-none absolute z-[1] text-[rgb(var(--accent-primary))]"
               initial={false}
               animate={
-                twinMode && heroHovered
-                  ? { y: 0, scale: 1, opacity: 1 }
-                  : { y: 40, scale: 0.94, opacity: 0 }
-              }
-              transition={
-                heroHovered
+                twinMode
                   ? {
-                      type: 'spring',
-                      stiffness: 380,
-                      damping: 22,
-                      mass: 0.78,
+                      clipPath: 'inset(-8px -8px -8px -12px round 17px)',
+                      scaleX: [0.84, 1.03, 1],
+                      scaleY: [0.76, 1.06, 1],
+                      x: 0,
+                      opacity: 1,
                     }
                   : {
-                      duration: 0.24,
-                      ease: [0.4, 0, 0.2, 1],
+                      clipPath: 'inset(0px 100% 0px 0px round 17px)',
+                      scaleX: 0.84,
+                      scaleY: 0.78,
+                      x: -14,
+                      opacity: 0,
+                    }
+              }
+              transition={
+                twinMode
+                  ? {
+                      clipPath: {
+                        duration: 0.64,
+                        delay: 0.08,
+                        ease: [0.16, 1, 0.3, 1],
+                      },
+                      scaleX: {
+                        duration: 0.68,
+                        delay: 0.08,
+                        times: [0, 0.62, 1],
+                        ease: [0.22, 1, 0.36, 1],
+                      },
+                      scaleY: {
+                        duration: 0.68,
+                        delay: 0.08,
+                        times: [0, 0.58, 1],
+                        ease: [0.22, 1, 0.36, 1],
+                      },
+                      x: {
+                        duration: 0.58,
+                        delay: 0.08,
+                        ease: [0.22, 1, 0.36, 1],
+                      },
+                      opacity: { duration: 0.24, delay: 0.06 },
+                    }
+                  : {
+                      clipPath: { duration: 0.3, ease: [0.4, 0, 0.2, 1] },
+                      scaleX: { duration: 0.28, ease: [0.4, 0, 0.2, 1] },
+                      scaleY: { duration: 0.28, ease: [0.4, 0, 0.2, 1] },
+                      x: { duration: 0.28, ease: [0.4, 0, 0.2, 1] },
+                      opacity: { duration: 0.22 },
                     }
               }
               style={{
-                left: 'calc(40% + 20px)',
+                left: 'calc(40% + 18px)',
                 right: '14px',
                 top: '7px',
                 height: `${slotH}px`,
-                transformOrigin: 'bottom center',
+                transformOrigin: 'left center',
                 filter:
-                  'drop-shadow(0 4px 10px rgba(var(--accent-primary), 0.26))',
+                  'drop-shadow(0 5px 12px rgba(var(--accent-primary), 0.3)) drop-shadow(0 1px 2px rgba(0, 64, 68, 0.2))',
               }}
             >
               <svg
@@ -1041,6 +1075,7 @@ export function KnightHeroCard({
                 className="block size-full overflow-visible"
               >
                 <defs>
+                  {/* 晶莹液态主体渐变（冰青镜面 -> 极光青 -> 深海琉璃青） */}
                   <linearGradient
                     id={barGradId}
                     x1="0"
@@ -1049,22 +1084,51 @@ export function KnightHeroCard({
                     y2={slotH}
                     gradientUnits="userSpaceOnUse"
                   >
+                    <stop offset="0%" stopColor="#86f8ee" stopOpacity="0.92" />
                     <stop
-                      offset="0%"
+                      offset="38%"
                       stopColor="currentColor"
-                      stopOpacity="0.92"
+                      stopOpacity="0.94"
                     />
-                    <stop
-                      offset="55%"
-                      stopColor="currentColor"
-                      stopOpacity="1"
-                    />
-                    <stop
-                      offset="100%"
-                      stopColor="currentColor"
-                      stopOpacity="0.88"
-                    />
+                    <stop offset="78%" stopColor="#00a59f" stopOpacity="0.92" />
+                    <stop offset="100%" stopColor="#0c6e78" stopOpacity="0.9" />
                   </linearGradient>
+
+                  {/* 顶部水润凸面高光反射带 */}
+                  <linearGradient
+                    id={barSpecId}
+                    x1="0"
+                    y1="1"
+                    x2="0"
+                    y2="16"
+                    gradientUnits="userSpaceOnUse"
+                  >
+                    <stop offset="0%" stopColor="#ffffff" stopOpacity="0.72" />
+                    <stop offset="55%" stopColor="#d8fffb" stopOpacity="0.22" />
+                    <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+                  </linearGradient>
+
+                  {/* 底部液体焦散反光带 */}
+                  <linearGradient
+                    id={barCausticId}
+                    x1="0"
+                    y1={slotH - 10}
+                    x2="0"
+                    y2={slotH}
+                    gradientUnits="userSpaceOnUse"
+                  >
+                    <stop offset="0%" stopColor="#7ffaf0" stopOpacity="0" />
+                    <stop offset="100%" stopColor="#b8fff8" stopOpacity="0.52" />
+                  </linearGradient>
+
+                  {/* 内部缓慢流动的液态柔光斑 */}
+                  <radialGradient id={barSheenId} cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stopColor="#ffffff" stopOpacity="0.46" />
+                    <stop offset="60%" stopColor="#7bf7ec" stopOpacity="0.16" />
+                    <stop offset="100%" stopColor="#7bf7ec" stopOpacity="0" />
+                  </radialGradient>
+
+                  {/* 真实镂空蒙版：外白内黑，6 枚极简几何棋子精准挖穿 */}
                   <mask id={barMaskId}>
                     <rect
                       x="0"
@@ -1097,26 +1161,70 @@ export function KnightHeroCard({
                   </mask>
                 </defs>
 
-                {/* 整体圆角长条容器主体，6 枚棋子在内部真实镂空透出底色 */}
+                {/* 液态整体组：全部受统一镂空蒙版裁剪，棋子部分完全透出后方真实底色 */}
+                <g mask={`url(#${barMaskId})`}>
+                  {/* 液态胶囊主体 */}
+                  <rect
+                    x="0.5"
+                    y="0.5"
+                    width={slotW - 1}
+                    height={slotH - 1}
+                    rx={slotH / 2}
+                    fill={`url(#${barGradId})`}
+                  />
+
+                  {/* 液面内部缓缓流动的光波（营造真实液体呼吸感） */}
+                  <motion.ellipse
+                    cx={slotW * 0.35}
+                    cy={slotH * 0.48}
+                    rx={slotW * 0.28}
+                    ry={slotH * 0.72}
+                    fill={`url(#${barSheenId})`}
+                    animate={
+                      twinMode
+                        ? {
+                            cx: [slotW * 0.2, slotW * 0.82, slotW * 0.2],
+                          }
+                        : { cx: slotW * 0.2 }
+                    }
+                    transition={{
+                      duration: 5.6,
+                      repeat: Infinity,
+                      ease: 'easeInOut',
+                    }}
+                  />
+
+                  {/* 顶部水润液滴高光反射条 */}
+                  <rect
+                    x="6"
+                    y="2.2"
+                    width={slotW - 12}
+                    height="12"
+                    rx="6"
+                    fill={`url(#${barSpecId})`}
+                  />
+
+                  {/* 底部液体焦散折光带 */}
+                  <rect
+                    x="8"
+                    y={slotH - 9}
+                    width={slotW - 16}
+                    height="7.5"
+                    rx="4"
+                    fill={`url(#${barCausticId})`}
+                  />
+                </g>
+
+                {/* 外缘晶莹冰青玻璃液膜描边 */}
                 <rect
-                  x="0.5"
-                  y="0.5"
-                  width={slotW - 1}
-                  height={slotH - 1}
-                  rx="11"
-                  fill={`url(#${barGradId})`}
-                  mask={`url(#${barMaskId})`}
-                />
-                {/* 容器内圈极细高光描边，提升整体材质精致感 */}
-                <rect
-                  x="1.5"
-                  y="1.5"
-                  width={slotW - 3}
-                  height={slotH - 3}
-                  rx="10"
+                  x="0.75"
+                  y="0.75"
+                  width={slotW - 1.5}
+                  height={slotH - 1.5}
+                  rx={(slotH - 1.5) / 2}
                   fill="none"
-                  stroke="rgba(255,255,255,0.34)"
-                  strokeWidth="1"
+                  stroke="rgba(218, 255, 252, 0.78)"
+                  strokeWidth="1.15"
                 />
               </svg>
             </motion.div>
