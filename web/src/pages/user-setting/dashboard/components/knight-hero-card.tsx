@@ -546,64 +546,54 @@ function KnightHoverCanvas() {
 }
 
 /**
- * 6 枚经典国际象棋纯色剪影（战车 / 骑士 / 主教 / 国王 / 皇后 / 兵卒）
- * 严格纯色剪影，高度错落有致，贴合中心海报卡片上方凹槽（约 48px 高）
+ * 6 枚极简几何国际象棋镂空徽章（战车 / 骑士 / 主教 / 国王 / 皇后 / 兵卒）
+ * 统一 32×32 圆角容器包裹，内部通过 SVG <mask> 将棋子轮廓彻底镂空透出底色，
+ * 轮廓采用现代包豪斯极简几何造型，去掉琐碎细节，强化特征识别（如主教 45° 斜切、皇后三峰菱钻冠）。
  */
 const CHESS_SILHOUETTES: {
   key: string;
   label: string;
-  height: number;
-  width: number;
-  viewBox: string;
-  path: string;
+  /** 镂空挖去的棋子主轮廓（在 mask 中以黑色挖空） */
+  cutoutPath: string;
+  /** 棋子内部保留的特色实色细部（在 mask 中以白色保留，如主教斜切口） */
+  featureStroke?: string;
 }[] = [
   {
     key: 'rook',
     label: '战车',
-    width: 18,
-    height: 22,
-    viewBox: '5 4 18 31',
-    path: 'M5 35v-3.5h18V35H5zm2-4.5l1.5-3h11l1.5 3H7zm2.5-4L10.5 14h7l1 12.5h-9zM7.5 13L6 10V4h3.5v3h3V4h3v3h3V4H22v6l-1.5 3h-13z',
+    cutoutPath:
+      'M9 7.6 H12.6 V10.8 H14.2 V7.6 H17.8 V10.8 H19.4 V7.6 H23 V13.1 L20.8 15.1 V21.4 L23.4 24.8 H8.6 L11.2 21.4 V15.1 L9 13.1 Z',
   },
   {
     key: 'knight',
     label: '骑士',
-    width: 20,
-    height: 25,
-    viewBox: '5 5 22 34',
-    path: 'M5 39v-3.5h20V39H5zm2.5-4.5c.8-4.5 2.5-7.8 5.2-10.6 1.5-1.5 2.1-3.1 1.6-4.4-.5-1.1-2-1.1-3.4-.3-1.4.8-2.9 1.7-4.5 1.1-1.3-.5-1.7-1.9-1.1-3.2.8-1.8 2.8-3.8 4.6-5.7l1.2-1.3-.3-3.2c-.1-.8.7-1.4 1.4-1l2.8 1.7c2-.5 4.4-.2 6.5 1.1 3.7 2.3 5.5 6.9 5.5 13.6 0 4.2-.8 8.3-1.8 12.2H7.5z',
+    cutoutPath:
+      'M11.2 24.8 H22.8 C23.3 21.2 23.4 17.4 22.2 14.0 C21.1 10.6 18.4 8.3 14.8 7.8 L12.8 6.1 L12.4 9.2 C10.3 10.5 8.7 12.6 8.2 15.1 C7.9 16.4 8.9 17.3 10.2 16.9 L14.4 15.6 C15.2 15.3 15.8 16.0 15.4 16.8 C13.9 19.2 11.9 21.6 11.2 24.8 Z',
   },
   {
     key: 'bishop',
     label: '主教',
-    width: 18,
-    height: 26,
-    viewBox: '5 2 18 38.5',
-    path: 'M14 2a2.4 2.4 0 1 1 0 4.8A2.4 2.4 0 0 1 14 2zm-1.2 5.6c-3.4 2.4-5.6 6.2-5.6 10.2 0 3.1 1.4 5.7 3.6 7.3L9.2 34.5h9.6l-1.6-9.4c2.2-1.6 3.6-4.2 3.6-7.3 0-4-2.2-7.8-5.6-10.2h-2.4zM6.5 36h15l1.5 4.5H5L6.5 36z',
+    cutoutPath:
+      'M16 5.5 A2.1 2.1 0 1 1 15.99 5.5 Z M16 9.5 C12.3 12.0 10.5 15.4 11.1 18.6 C11.5 20.5 12.7 21.6 13.1 22.2 L9.3 24.8 H22.7 L18.9 22.2 C19.3 21.6 20.5 20.5 20.9 18.6 C21.5 15.4 19.7 12.0 16 9.5 Z',
+    featureStroke: 'M16.3 13.1 L20.9 17.7',
   },
   {
     key: 'king',
     label: '国王',
-    width: 21,
-    height: 30,
-    viewBox: '5 2 22 43.5',
-    path: 'M14.6 2h2.8v3.2h3.2V8h-3.2v2.4h-2.8V8h-3.2V5.2h3.2V2zm-5.2 9.8c2.1-1.2 4.4-1.5 6.6-1.5s4.5.3 6.6 1.5c2.8 1.6 4.2 4.6 3.4 7.8-.6 2.5-2.2 4.7-4.4 6.2l1.2 12.2H9.2l1.2-12.2c-2.2-1.5-3.8-3.7-4.4-6.2-.8-3.2.6-6.2 3.4-7.8zM7 40h18l2 5.5H5L7 40z',
+    cutoutPath:
+      'M14.7 5.5 H17.3 V7.8 H19.7 V10.2 H17.3 V12.0 H14.7 V10.2 H12.3 V7.8 H14.7 Z M16 12.2 C11.5 12.2 9.3 14.8 10.3 18.4 L11.9 22.2 L8.9 24.8 H23.1 L20.1 22.2 L21.7 18.4 C22.7 14.8 20.5 12.2 16 12.2 Z',
   },
   {
     key: 'queen',
     label: '皇后',
-    width: 21,
-    height: 28,
-    viewBox: '2.4 4.5 26.2 36',
-    path: 'M4.2 10.5a1.8 1.8 0 1 1 3.6 0 1.8 1.8 0 0 1-3.6 0zm5.8-3a1.9 1.9 0 1 1 3.8 0 1.9 1.9 0 0 1-3.8 0zm6.2-1a2 2 0 1 1 4 0 2 2 0 0 1-4 0zm6 1.5a1.9 1.9 0 1 1 3.8 0 1.9 1.9 0 0 1-3.8 0zm4.6 3a1.8 1.8 0 1 1 3.6 0 1.8 1.8 0 0 1-3.6 0zM6.2 13.5l4.4 9.5 1.8-12 3.6 11.5 3.6-11.5 1.8 12 4.4-9.5-3 19.5H9.2l-3-19.5zM7.2 35h17.6l2 5.5H5.2L7.2 35z',
+    cutoutPath:
+      'M16 5.3 L17.8 7.5 L16 9.7 L14.2 7.5 Z M8.4 10.7 L12.7 16.5 L16 10.4 L19.3 16.5 L23.6 10.7 L21.1 21.8 L23.1 24.8 H8.9 L10.9 21.8 Z',
   },
   {
     key: 'pawn',
     label: '兵卒',
-    width: 16,
-    height: 20,
-    viewBox: '3.5 3.5 19 29.5',
-    path: 'M13 3.5a5.2 5.2 0 1 1 0 10.4 5.2 5.2 0 0 1 0-10.4zm-4.5 11.8h9l-1.2 3.2 2.9 9.5H6.8l2.9-9.5-1.2-3.2zM5 29.5h16L22.5 33h-19L5 29.5z',
+    cutoutPath:
+      'M16 6.8 A4.0 4.0 0 1 1 15.99 6.8 Z M12.4 15.4 H19.6 C19.8 18.8 21.0 22.2 22.8 24.8 H9.2 C11.0 22.2 12.2 18.8 12.4 15.4 Z',
   },
 ];
 
@@ -894,55 +884,107 @@ export function KnightHeroCard({ totals }: KnightHeroCardProps) {
           </svg>
         )}
 
-        {/* 上方凹槽内的国际象棋纯色剪影排：底部严格平齐，垂直中心与左侧「展厅 ↗」按钮持平，Hover 时依次弹性回弹弹出 */}
+        {/* 上方凹槽内的国际象棋镂空徽章排：圆角几何容器包裹 + SVG 真实镂空棋子剪影，Hover 时依次弹性回弹弹出 */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute z-[1] flex items-end justify-between gap-1 px-0.5"
+          className="pointer-events-none absolute z-[1] flex items-center justify-between gap-1.5 px-0.5"
           style={{
-            left: 'calc(40% + 22px)',
+            left: 'calc(40% + 20px)',
             right: '14px',
-            top: '9px',
+            top: '8px',
             height: '32px',
           }}
         >
-          {CHESS_SILHOUETTES.map((piece, idx) => (
-            <motion.svg
-              key={piece.key}
-              viewBox={piece.viewBox}
-              preserveAspectRatio="xMidYMax meet"
-              fill="currentColor"
-              className="min-w-0 shrink text-[rgb(var(--accent-primary))]"
-              initial={false}
-              animate={
-                heroHovered
-                  ? { y: 0, scale: 1, opacity: 1 }
-                  : { y: piece.height + 16, scale: 0.82, opacity: 0 }
-              }
-              transition={
-                heroHovered
-                  ? {
-                      type: 'spring',
-                      stiffness: 420,
-                      damping: 13,
-                      mass: 0.72,
-                      delay: idx * 0.045,
-                    }
-                  : {
-                      duration: 0.24,
-                      delay: (CHESS_SILHOUETTES.length - 1 - idx) * 0.02,
-                      ease: [0.4, 0, 0.2, 1],
-                    }
-              }
-              style={{
-                width: piece.width,
-                maxWidth: '16%',
-                height: piece.height,
-                transformOrigin: 'bottom center',
-              }}
-            >
-              <path d={piece.path} />
-            </motion.svg>
-          ))}
+          {CHESS_SILHOUETTES.map((piece, idx) => {
+            const safeUid = uid.replace(/:/g, '');
+            const maskId = `hero-chess-cutout-${safeUid}-${piece.key}`;
+            const gradId = `hero-chess-grad-${safeUid}-${piece.key}`;
+            return (
+              <motion.svg
+                key={piece.key}
+                viewBox="0 0 32 32"
+                preserveAspectRatio="xMidYMid meet"
+                className="min-w-0 shrink text-[rgb(var(--accent-primary))]"
+                initial={false}
+                animate={
+                  heroHovered
+                    ? { y: 0, scale: 1, opacity: 1 }
+                    : { y: 42, scale: 0.78, opacity: 0 }
+                }
+                transition={
+                  heroHovered
+                    ? {
+                        type: 'spring',
+                        stiffness: 420,
+                        damping: 14,
+                        mass: 0.72,
+                        delay: idx * 0.045,
+                      }
+                    : {
+                        duration: 0.24,
+                        delay: (CHESS_SILHOUETTES.length - 1 - idx) * 0.02,
+                        ease: [0.4, 0, 0.2, 1],
+                      }
+                }
+                style={{
+                  width: 30,
+                  maxWidth: '15.5%',
+                  height: 30,
+                  transformOrigin: 'bottom center',
+                  filter:
+                    'drop-shadow(0 3px 6px rgba(var(--accent-primary), 0.24))',
+                }}
+              >
+                <defs>
+                  <linearGradient
+                    id={gradId}
+                    x1="2"
+                    y1="2"
+                    x2="30"
+                    y2="30"
+                    gradientUnits="userSpaceOnUse"
+                  >
+                    <stop offset="0%" stopColor="currentColor" stopOpacity="0.92" />
+                    <stop offset="100%" stopColor="currentColor" stopOpacity="1" />
+                  </linearGradient>
+                  <mask id={maskId}>
+                    <rect x="0" y="0" width="32" height="32" fill="white" />
+                    <path d={piece.cutoutPath} fill="black" />
+                    {piece.featureStroke && (
+                      <path
+                        d={piece.featureStroke}
+                        stroke="white"
+                        strokeWidth="2.1"
+                        strokeLinecap="round"
+                        fill="none"
+                      />
+                    )}
+                  </mask>
+                </defs>
+                {/* 外层圆角容器主体，中间镂空透出真实背景 */}
+                <rect
+                  x="1"
+                  y="1"
+                  width="30"
+                  height="30"
+                  rx="9"
+                  fill={`url(#${gradId})`}
+                  mask={`url(#${maskId})`}
+                />
+                {/* 容器内圈极细高光描边，提升徽章精致度 */}
+                <rect
+                  x="2"
+                  y="2"
+                  width="28"
+                  height="28"
+                  rx="8"
+                  fill="none"
+                  stroke="rgba(255,255,255,0.32)"
+                  strokeWidth="0.9"
+                />
+              </motion.svg>
+            );
+          })}
         </div>
 
         {/* 整体双连异形裁剪体：左下大海报（深邃极光波纹 + 3D 星空骏马）+ 右上平滑连接的液态磨砂玻璃小卡 */}
