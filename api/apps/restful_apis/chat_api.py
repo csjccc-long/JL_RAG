@@ -1690,14 +1690,17 @@ async def session_completion(chat_id_in_arg=""):
                 return
             if not (answer_text or "").strip() or not memory_user_text:
                 return
-            memory_router.remember(
-                mode=memory_mode,
-                namespace=memory_namespace,
-                user_text=memory_user_text,
-                assistant_text=answer_text,
-                session_id=session_id,
-                metadata={"chat_id": chat_id, "source": "ragflow", "tenant_id": memory_tenant_id},
-            )
+            try:
+                memory_router.remember(
+                    mode=memory_mode,
+                    namespace=memory_namespace,
+                    user_text=memory_user_text,
+                    assistant_text=answer_text,
+                    session_id=session_id,
+                    metadata={"chat_id": chat_id, "source": "ragflow", "tenant_id": memory_tenant_id},
+                )
+            except Exception as mem_ex:
+                logging.warning("memory_router.remember failed (ignored): %s", mem_ex)
 
         if conv is not None:
             if not conv.reference:

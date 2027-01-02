@@ -57,12 +57,30 @@ export async function runChatCompletionStream({
   // lost; the buffer resets on each flush, matching the legacy "newest chunk
   // wins" semantics across flush windows.
   let pendingChunk: CompletionChunk | undefined;
+  let lastValidReference: any;
   let lastFlushAt = 0;
+
+  const hasReferenceContent = (ref: any): boolean => {
+    if (!ref || typeof ref !== 'object' || Array.isArray(ref)) return false;
+    const chunks = ref.chunks;
+    const docAggs = ref.doc_aggs;
+    const hasChunks = Array.isArray(chunks)
+      ? chunks.length > 0
+      : Boolean(chunks && Object.keys(chunks).length > 0);
+    const hasDocs = Array.isArray(docAggs)
+      ? docAggs.length > 0
+      : Boolean(docAggs && Object.keys(docAggs).length > 0);
+    return hasChunks || hasDocs;
+  };
 
   const flushAnswer = () => {
     if (!pendingChunk) return;
+    const resolvedReference = hasReferenceContent(pendingChunk.reference)
+      ? pendingChunk.reference
+      : (lastValidReference ?? pendingChunk.reference);
     applyAnswer(conversationId, {
       ...pendingChunk,
+      ...(resolvedReference !== undefined ? { reference: resolvedReference } : {}),
       answer: accumulatedAnswer,
       conversationId,
     });
@@ -91,7 +109,13 @@ export async function runChatCompletionStream({
     try {
       for await (const chunk of parseCompletionEventStream(response)) {
         accumulatedAnswer = mergeAnswerChunk(accumulatedAnswer, chunk);
+        if (hasReferenceContent(chunk.reference)) {
+          lastValidReference = chunk.reference;
+        }
         pendingChunk = pendingChunk ? { ...pendingChunk, ...chunk } : chunk;
+        if (lastValidReference && !hasReferenceContent(pendingChunk.reference)) {
+          pendingChunk = { ...pendingChunk, reference: lastValidReference };
+        }
 
         // The first chunk flushes immediately (lastFlushAt is 0), so the empty
         // placeholder is replaced without waiting out an interval.
