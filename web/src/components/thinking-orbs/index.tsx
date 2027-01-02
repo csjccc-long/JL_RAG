@@ -231,21 +231,27 @@ export type OrbRender = {
   flat?: boolean;
 };
 
-/** The orb's own look: a circle per dot. No dot drops below 0.45px, or it renders as a grey haze. */
+/** The orb's own look: a circle per dot. Crisp geometricPrecision rendering with enhanced front/back depth contrast. */
 const DOTS: OrbRender = {
   mount: ({ make, pts }) => {
-    const els = pts.map(() => make("circle")),
+    const els = pts.map(() => {
+        const el = make("circle");
+        el.setAttribute("shape-rendering", "geometricPrecision");
+        return el;
+      }),
       hidden = new Uint8Array(pts.length);
     return {
       dot(i, x, y, r, a) {
         const el = els[i],
-          o = a.toFixed(2);
+          // 增强前后景深对比：前景点更亮锐利，背景点更通透不干扰前景
+          crispA = a <= 0.02 ? 0 : Math.min(1, Math.pow(a, 0.85) * 1.12);
+        const o = crispA.toFixed(2);
         // A hidden dot stays hidden wherever it is, so skip it: about a third of a sphere, every frame.
         if (o === "0.00" && hidden[i]) return;
         hidden[i] = +(o === "0.00");
         el.setAttribute("cx", x.toFixed(2));
         el.setAttribute("cy", y.toFixed(2));
-        el.setAttribute("r", Math.max(0.45, r).toFixed(2));
+        el.setAttribute("r", Math.max(0.52, r).toFixed(2));
         el.setAttribute("fill-opacity", o);
       },
     };
@@ -367,7 +373,7 @@ export function mountOrb(
   // Dots shrink as they multiply, so the sphere's coverage holds steady.
   const form = typeof shape === "function" ? { points: shape } : shape;
   const c = size / 2,
-    R = c * 0.8 * (form?.scale ?? 1),
+    R = c * 0.88 * (form?.scale ?? 1),
     rs = (size / 64) ** 0.6 * (0.72 * Math.sqrt(4 / dens)) * dotSize;
   const pts = distribute(state, count, form);
   // SVG, not canvas: vectors stay sharp under pinch zoom. One ink blends the same in any order, so no depth sort.

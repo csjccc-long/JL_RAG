@@ -201,7 +201,6 @@ export function NextMessageInput({
     currentValue: value,
     onStreamText: handleVoiceStreamText,
     hostRef: composerFormRef,
-    textareaRef,
     variant: 'glyph',
   });
 
@@ -286,11 +285,11 @@ export function NextMessageInput({
           active={isThinkingMax}
           chargeRef={sparkChargeRef}
         />
-        {/* 内嵌于输入框底部的字符砂丘声波 + 发光粒子流 Canvas 层 */}
+        {/* 内嵌于输入框底部的字符砂丘声波 + 精准词坐标发光粒子流 Canvas 层（GPU 硬件微光加速） */}
         <canvas
           ref={voice.canvasRef}
           aria-hidden
-          className="pointer-events-none absolute inset-0 z-[5]"
+          className="pointer-events-none absolute inset-0 z-[25] drop-shadow-[0_0_4px_rgba(0,190,180,0.45)] dark:drop-shadow-[0_0_5px_rgba(255,255,255,0.55)]"
         />
         {/* 语音态右上角实时计时器 / thinking 脉冲指示器 */}
         <div
@@ -345,29 +344,68 @@ export function NextMessageInput({
             </FileUploadItem>
           ))}
         </FileUploadList>
-        <Textarea
-          ref={textareaRef}
-          data-testid="chat-textarea"
-          value={value}
-          onChange={handleTextareaChange}
-          placeholder={
-            voice.phase === 'listening'
-              ? '正在聆听…'
-              : voice.phase === 'thinking'
-                ? '正在识别语音…'
-                : t('chat.messagePlaceholder')
-          }
-          className={cn(
-            'relative z-10 !min-h-[42px] max-h-[360px] w-full resize-none overflow-auto border-0 bg-transparent px-1 py-1 text-[15px] leading-relaxed md:text-[15px] !outline-none !shadow-none !ring-0 !ring-offset-0 placeholder:text-text-disabled',
-            voice.live && 'pr-16',
+        <div className="relative z-10 w-full">
+          <Textarea
+            ref={textareaRef}
+            data-testid="chat-textarea"
+            value={value}
+            onChange={handleTextareaChange}
+            placeholder={
+              voice.phase === 'listening'
+                ? '正在聆听…'
+                : voice.phase === 'thinking'
+                  ? '正在识别语音…'
+                  : t('chat.messagePlaceholder')
+            }
+            className={cn(
+              'relative z-10 !min-h-[42px] max-h-[360px] w-full resize-none overflow-auto border-0 bg-transparent px-1 py-1 text-[15px] leading-relaxed md:text-[15px] !outline-none !shadow-none !ring-0 !ring-offset-0 placeholder:text-text-disabled',
+              voice.live && 'pr-16',
+              voice.overlayVisible &&
+                voice.wordTokens.length > 0 &&
+                'text-transparent caret-transparent',
+            )}
+            disabled={isUploading || disabled || sendLoading}
+            onKeyDown={handleKeyDown}
+            resize={resize === 'vertical' ? 'none' : resize}
+            autoSize={isManualMode ? undefined : { minRows: 1, maxRows: 8 }}
+          />
+          {/* 同位流式词渲染层：粒子精准测量每个词 <span> 的实际坐标飞向此处并从模糊凝结成清晰实字 */}
+          {voice.overlayVisible && voice.wordTokens.length > 0 && (
+            <div
+              aria-hidden
+              className={cn(
+                'pointer-events-none absolute inset-0 z-20 overflow-hidden px-1 py-1 text-[15px] leading-relaxed text-text-primary whitespace-pre-wrap break-words',
+                voice.live && 'pr-16',
+              )}
+            >
+              {voice.basePrefix && (
+                <span>
+                  {voice.basePrefix}
+                  {/[A-Za-z0-9]$/.test(voice.basePrefix) &&
+                  /^[A-Za-z0-9]/.test(voice.wordTokens[0]?.text || '')
+                    ? ' '
+                    : ''}
+                </span>
+              )}
+              {voice.wordTokens.map((tok, idx) => (
+                <React.Fragment key={tok.id}>
+                  {tok.spaceBefore ? ' ' : null}
+                  <span
+                    ref={(el) => {
+                      voice.wordRefs.current[idx] = el;
+                    }}
+                    className="inline-block"
+                    style={{ opacity: 0 }}
+                  >
+                    {tok.text}
+                  </span>
+                </React.Fragment>
+              ))}
+            </div>
           )}
-          disabled={isUploading || disabled || sendLoading}
-          onKeyDown={handleKeyDown}
-          resize={resize === 'vertical' ? 'none' : resize}
-          autoSize={isManualMode ? undefined : { minRows: 1, maxRows: 8 }}
-        />
+        </div>
 
-        <div className="relative z-10 flex items-center justify-between gap-2">
+        <div className="relative z-30 flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1">
             {showUploadIcon && (
               <FileUploadTrigger asChild>

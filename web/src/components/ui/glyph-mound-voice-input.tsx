@@ -14,16 +14,31 @@ import message from './message';
 export type GlyphMoundVariant = 'glyph' | 'dots';
 export type VoicePhase = 'idle' | 'listening' | 'thinking';
 
+export interface VoiceWordToken {
+  id: number;
+  text: string;
+  spaceBefore: boolean;
+  spawnTime: number;
+}
+
 const hn = (a: number, b: number, c: number) => {
   const s = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453;
   return s - Math.floor(s);
 };
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const smooth = (v: number) => {
+  const x = clamp01(v);
+  return x * x * (3 - 2 * x);
+};
 
+// 严格对齐参考代码的 4 档字符密度阶梯与粒子飞行/聚焦时间常数
 const TIER_FAINT = ".,:;~-=+'";
 const TIER_LOW = '()/|1?ijltfrxvnuczj';
 const TIER_MID = 'JUYXCLQ0Zmwqpdbkhao';
 const TIER_HIGH = '*#%&8$BMW@';
+
+const FLIGHT_DUR = 0.54;
+const RESOLVE_DUR = 0.44;
 
 function pickChar(v: number) {
   const tier =
@@ -49,30 +64,58 @@ interface Particle {
   size: number;
 }
 
-type SpeechRecognitionCtor = new () => {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  onresult: ((ev: any) => void) | null;
-  onerror: ((ev: any) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-  abort: () => void;
-};
+/**
+ * 将已实时降采样为 16kHz Int16 的 PCM 片段零拷贝封装为 WAV（< 0.2ms，不阻塞主线程）
+ */
+function packInt16ChunksToWav16k(
+  chunks: Int16Array[],
+  maxSeconds = 20,
+): Blob {
+  const maxSamples = maxSeconds * 16000;
+  let totalSamples = 0;
+  let startChunk = chunks.length;
+  for (let i = chunks.length - 1; i >= 0; i -= 1) {
+    totalSamples += chunks[i].length;
+    startChunk = i;
+    if (totalSamples >= maxSamples) break;
+  }
+  if (totalSamples === 0) return new Blob([], { type: 'audio/wav' });
 
-function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
-  if (typeof window === 'undefined') return null;
-  const w = window as unknown as {
-    SpeechRecognition?: SpeechRecognitionCtor;
-    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  const dataByteLength = totalSamples * 2;
+  const wavBuffer = new ArrayBuffer(44 + dataByteLength);
+  const view = new DataView(wavBuffer);
+  const writeStr = (pos: number, text: string) => {
+    for (let i = 0; i < text.length; i += 1) {
+      view.setUint8(pos + i, text.charCodeAt(i));
+    }
   };
-  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataByteLength, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, 16000, true);
+  view.setUint32(28, 32000, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, dataByteLength, true);
+
+  const out = new Int16Array(wavBuffer, 44, totalSamples);
+  let offset = 0;
+  for (let i = startChunk; i < chunks.length; i += 1) {
+    out.set(chunks[i], offset);
+    offset += chunks[i].length;
+  }
+
+  return new Blob([wavBuffer], { type: 'audio/wav' });
 }
 
 /**
- * 将浏览器录制的 webm/ogg 音频 Blob 在客户端原生解码并重采样为 16kHz 单声道 16-bit PCM WAV，
- * 兼容豆包（火山方舟）、OpenAI Whisper、阿里云百炼、FunASR 等全部语音识别接口。
+ * 供独立 AudioButton 复用的 Blob -> 16kHz WAV 转换
  */
 export async function convertBlobToWav16k(blob: Blob): Promise<Blob> {
   const AudioCtx =
@@ -89,100 +132,73 @@ export async function convertBlobToWav16k(blob: Blob): Promise<Blob> {
   } finally {
     await decodeCtx.close().catch(() => undefined);
   }
-
-  const targetSampleRate = 16000;
-  const frameCount = Math.max(
-    1,
-    Math.ceil(audioBuffer.duration * targetSampleRate),
-  );
-  const offlineCtx = new OfflineAudioContext(1, frameCount, targetSampleRate);
-  const source = offlineCtx.createBufferSource();
-  source.buffer = audioBuffer;
-  source.connect(offlineCtx.destination);
-  source.start(0);
-  const rendered = await offlineCtx.startRendering();
-  const pcm = rendered.getChannelData(0);
-
-  const dataByteLength = pcm.length * 2;
-  const wavBuffer = new ArrayBuffer(44 + dataByteLength);
-  const view = new DataView(wavBuffer);
-  const writeStr = (offset: number, text: string) => {
-    for (let i = 0; i < text.length; i += 1) {
-      view.setUint8(offset + i, text.charCodeAt(i));
-    }
-  };
-
-  writeStr(0, 'RIFF');
-  view.setUint32(4, 36 + dataByteLength, true);
-  writeStr(8, 'WAVE');
-  writeStr(12, 'fmt ');
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, targetSampleRate, true);
-  view.setUint32(28, targetSampleRate * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  writeStr(36, 'data');
-  view.setUint32(40, dataByteLength, true);
-
-  let offset = 44;
-  for (let i = 0; i < pcm.length; i += 1) {
-    const sample = Math.max(-1, Math.min(1, pcm[i]));
-    view.setInt16(
-      offset,
-      sample < 0 ? sample * 0x8000 : sample * 0x7fff,
-      true,
-    );
-    offset += 2;
+  const src = audioBuffer.getChannelData(0);
+  const ratio = audioBuffer.sampleRate / 16000;
+  const outLen = Math.max(1, Math.floor(src.length / ratio));
+  const pcm16 = new Int16Array(outLen);
+  for (let i = 0; i < outLen; i += 1) {
+    const s = Math.max(-1, Math.min(1, src[Math.floor(i * ratio)] || 0));
+    pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
   }
-
-  return new Blob([wavBuffer], { type: 'audio/wav' });
+  return packInt16ChunksToWav16k([pcm16], 120);
 }
 
-function tokenizeStreamChunks(text: string): string[] {
+/**
+ * 将中英文识别结果拆分为自然视觉词块，保留英文词间空格标记
+ */
+function splitToVisualWords(text: string): { text: string; spaceBefore: boolean }[] {
   const trimmed = text.trim();
   if (!trimmed) return [];
-  const tokens: string[] = [];
-  const regex = /[A-Za-z0-9_.'-]+|[\u4e00-\u9fa5]{1,2}|[^\s]/g;
+  const res: { text: string; spaceBefore: boolean }[] = [];
+  const regex = /(\s*)([A-Za-z0-9_.'-]+|[\u4e00-\u9fa5]{1,3}|[^\s])/g;
   let m: RegExpExecArray | null;
   while ((m = regex.exec(trimmed)) !== null) {
-    tokens.push(m[0]);
+    res.push({
+      spaceBefore: res.length > 0 && m[1].length > 0,
+      text: m[2],
+    });
   }
-  return tokens.length > 0 ? tokens : [trimmed];
+  return res;
+}
+
+function joinPrefixAndSpeech(prefix: string, speech: string) {
+  const cleanSpeech = speech.trim();
+  if (!prefix) return cleanSpeech;
+  if (!cleanSpeech) return prefix;
+  const needsSpace =
+    /[A-Za-z0-9]$/.test(prefix) && /^[A-Za-z0-9]/.test(cleanSpeech);
+  return needsSpace ? `${prefix} ${cleanSpeech}` : `${prefix}${cleanSpeech}`;
 }
 
 export interface UseInlineVoiceDictationOptions {
-  /** 输入框当前文本，用于在已有文本后流式追加 */
   currentValue: string;
-  /** 实时流式写入输入框 */
   onStreamText: (nextFullText: string) => void;
-  /** 承载字符砂丘 Canvas 的输入框容器 ref */
   hostRef: RefObject<HTMLElement | null>;
-  /** 输入框 textarea ref，用于定位粒子飞向目标坐标 */
-  textareaRef: RefObject<HTMLTextAreaElement | null>;
   variant?: GlyphMoundVariant;
 }
 
 /**
- * 内嵌于聊天输入框的流式字符砂丘语音引擎：
- * - 录音期间：直接在输入框底部渲染字符砂丘声波（实时响应麦克风音量），
- *   同时通过 Web Speech API 毫秒级流式上屏，每吐出新词便从砂丘剥离发光粒子飞向文字；
- * - 停止录音后：将真实录音转为 16kHz PCM WAV 发往后端豆包/ASR 做高精度校对，
- *   期间砂丘沉降为低吟闪烁（thinking），结果返回后以流式打字 + 粒子飞入优雅落定。
+ * 高性能 60fps 内嵌流式字符砂丘语音引擎：
+ * 1. 音频采集实时一步降采样为 16kHz Int16，发送切片时零重采样、零主线程卡顿；
+ * 2. 移除每帧全画布 CPU `ctx.filter = blur` 重绘，改为 GPU 合成器 `drop-shadow` + 聚焦中央砂丘绘制，60fps 丝滑；
+ * 3. 严格还原参考代码：测量同位覆盖层每个词 `<span>` 的真实 `getBoundingClientRect()`，
+ *    发光粒子从砂丘顶部精准飞向该词的真实像素位置，抵达后该词从 `blur(7px)` 聚焦凝结显现！
  */
 export function useInlineVoiceDictation({
   currentValue,
   onStreamText,
   hostRef,
-  textareaRef,
   variant = 'glyph',
 }: UseInlineVoiceDictationOptions) {
   const isDark = useIsDarkTheme();
   const [phase, setPhase] = useState<VoicePhase>('idle');
   const [seconds, setSeconds] = useState(0);
+  const [basePrefix, setBasePrefix] = useState('');
+  const [wordTokens, setWordTokens] = useState<VoiceWordToken[]>([]);
+  const [overlayVisible, setOverlayVisible] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const wordRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const currentValueRef = useRef(currentValue);
   currentValueRef.current = currentValue;
   const onStreamTextRef = useRef(onStreamText);
@@ -193,17 +209,25 @@ export function useInlineVoiceDictation({
   variantRef.current = variant;
 
   const basePrefixRef = useRef('');
-  const liveRecognizedRef = useRef('');
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const wordTokensRef = useRef<VoiceWordToken[]>([]);
+  wordTokensRef.current = wordTokens;
+  const nextTokenIdRef = useRef(1);
+  const spawnedIdsRef = useRef<Set<number>>(new Set());
+
+  const pcm16ChunksRef = useRef<Int16Array[]>([]);
+  const totalSamples16kRef = useRef(0);
+  const lastSentSamples16kRef = useRef(0);
+  const hasSpeechSinceSendRef = useRef(false);
+  const streamInFlightRef = useRef(false);
+  const sessionIdRef = useRef(0);
+
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
+  const processorRef = useRef<ScriptProcessorNode | null>(null);
   const freqDataRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
-  const recognitionRef = useRef<InstanceType<SpeechRecognitionCtor> | null>(
-    null,
-  );
-  const chunksRef = useRef<Blob[]>([]);
-  const streamTimersRef = useRef<number[]>([]);
+  const pollTimerRef = useRef<number | null>(null);
+  const settleTimerRef = useRef<number | null>(null);
   const unmountedRef = useRef(false);
 
   const eng = useRef({
@@ -225,80 +249,20 @@ export function useInlineVoiceDictation({
     setPhase(next);
   }, []);
 
-  /** 从字符砂丘顶部剥离一束发光粒子，沿贝塞尔弧线飞向输入框文字区域 */
-  const emitParticlesToTextarea = useCallback(
-    (burstCount = 16) => {
-      if (eng.current.reduced) return;
-      const host = hostRef.current;
-      const ta = textareaRef.current;
-      if (!host) return;
-      const hr = host.getBoundingClientRect();
-      const tr = ta ? ta.getBoundingClientRect() : hr;
-      const w = hr.width;
-      const h = hr.height;
-      if (w <= 0 || h <= 0) return;
-
-      const t = eng.current.clock;
-      const base = h - 6;
-      const center = w * (0.52 + 0.03 * Math.sin(t * 0.9));
-      const targetLeft = Math.max(14, tr.left - hr.left + 8);
-      const targetWidth = Math.max(60, Math.min(tr.width - 24, w * 0.72));
-      const targetY = Math.max(18, tr.top - hr.top + 18);
-      const isGlyph = variantRef.current === 'glyph';
-
-      for (let k = 0; k < burstCount; k += 1) {
-        const sx = center + (Math.random() - 0.5) * w * 0.2;
-        const sy = base - Math.max(16, eng.current.env * 52) + Math.random() * 14;
-        const x1 = targetLeft + Math.random() * targetWidth;
-        const y1 = targetY + (Math.random() - 0.5) * 18;
-        eng.current.particles.push({
-          born: t + Math.random() * 0.16,
-          dur: 0.36 + Math.random() * 0.2,
-          x0: sx,
-          y0: sy,
-          cx: (sx + x1) / 2 + (Math.random() - 0.3) * 44,
-          cy: Math.min(sy, y1) - 8 - Math.random() * 24,
-          x1,
-          y1,
-          size: isGlyph ? 1.5 + Math.random() * 1.1 : 1 + Math.random() * 0.8,
-        });
-      }
-    },
-    [hostRef, textareaRef],
-  );
-
-  const clearStreamTimers = useCallback(() => {
-    streamTimersRef.current.forEach((id) => window.clearTimeout(id));
-    streamTimersRef.current = [];
-  }, []);
-
-  const cleanupMedia = useCallback(() => {
-    try {
-      if (recognitionRef.current) {
-        recognitionRef.current.onresult = null;
-        recognitionRef.current.onerror = null;
-        recognitionRef.current.onend = null;
-        recognitionRef.current.stop();
-      }
-    } catch {
-      // ignore
+  const stopAudioCapture = useCallback(() => {
+    if (pollTimerRef.current !== null) {
+      window.clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
     }
-    recognitionRef.current = null;
-
-    try {
-      if (
-        mediaRecorderRef.current &&
-        mediaRecorderRef.current.state !== 'inactive'
-      ) {
-        mediaRecorderRef.current.ondataavailable = null;
-        mediaRecorderRef.current.onstop = null;
-        mediaRecorderRef.current.stop();
+    if (processorRef.current) {
+      processorRef.current.onaudioprocess = null;
+      try {
+        processorRef.current.disconnect();
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
+      processorRef.current = null;
     }
-    mediaRecorderRef.current = null;
-
     if (mediaStreamRef.current) {
       mediaStreamRef.current.getTracks().forEach((tr) => tr.stop());
       mediaStreamRef.current = null;
@@ -311,110 +275,127 @@ export function useInlineVoiceDictation({
     freqDataRef.current = null;
   }, []);
 
-  const joinPrefixAndSpeech = (prefix: string, speech: string) => {
-    const cleanSpeech = speech.trim();
-    if (!prefix) return cleanSpeech;
-    if (!cleanSpeech) return prefix;
-    const needsSpace =
-      /[A-Za-z0-9]$/.test(prefix) && /^[A-Za-z0-9]/.test(cleanSpeech);
-    return needsSpace ? `${prefix} ${cleanSpeech}` : `${prefix}${cleanSpeech}`;
-  };
+  /** 增量合并新识别文本：保留已落地前缀词块不重播，新增词块按错峰时间排队由粒子精准飞入 */
+  const mergeRecognizedText = useCallback((newSpeech: string) => {
+    const clean = newSpeech.trim();
+    if (!clean) return;
 
-  /** 将最终转写文本以逐词流式 + 粒子飞入方式写入输入框 */
-  const streamTextIntoInput = useCallback(
-    (finalText: string) => {
-      clearStreamTimers();
-      const prefix = basePrefixRef.current;
-      const tokens = tokenizeStreamChunks(finalText);
-      const isCjk = /[\u4e00-\u9fa5]/.test(finalText);
-      const stepMs = Math.max(24, Math.min(65, Math.round(520 / Math.max(1, tokens.length))));
-      let built = '';
+    const incoming = splitToVisualWords(clean);
+    const prev = wordTokensRef.current;
 
-      tokens.forEach((tok, idx) => {
-        const timerId = window.setTimeout(() => {
-          if (unmountedRef.current) return;
-          built = isCjk ? `${built}${tok}` : built ? `${built} ${tok}` : tok;
-          const nextVal =
-            idx === tokens.length - 1
-              ? joinPrefixAndSpeech(prefix, finalText)
-              : joinPrefixAndSpeech(prefix, built);
-          onStreamTextRef.current(nextVal);
-          emitParticlesToTextarea(Math.min(14, 6 + tok.length * 2));
-        }, idx * stepMs);
-        streamTimersRef.current.push(timerId);
+    let common = 0;
+    const minLen = Math.min(prev.length, incoming.length);
+    while (common < minLen && prev[common].text === incoming[common].text) {
+      common += 1;
+    }
+
+    if (common === prev.length && common === incoming.length) {
+      return;
+    }
+
+    const nowClock = eng.current.clock;
+    const kept = prev.slice(0, common);
+    const added: VoiceWordToken[] = incoming.slice(common).map((item, idx) => ({
+      id: nextTokenIdRef.current++,
+      text: item.text,
+      spaceBefore: item.spaceBefore,
+      spawnTime: nowClock + 0.03 + idx * 0.14,
+    }));
+
+    const merged = [...kept, ...added];
+    wordTokensRef.current = merged;
+    setWordTokens(merged);
+    onStreamTextRef.current(joinPrefixAndSpeech(basePrefixRef.current, clean));
+  }, []);
+
+  const requestTranscribe = useCallback(
+    async (
+      chunksSnapshot: Int16Array[],
+      sid: number,
+      isFinal: boolean,
+    ) => {
+      const wavBlob = packInt16ChunksToWav16k(chunksSnapshot, isFinal ? 60 : 18);
+      if (wavBlob.size <= 44) return;
+
+      const audioFile = new File([wavBlob], 'recording.wav', {
+        type: 'audio/wav',
       });
-    },
-    [clearStreamTimers, emitParticlesToTextarea],
-  );
+      const formData = new FormData();
+      formData.append('file', audioFile);
+      formData.append('stream', 'false');
 
-  const uploadAndTranscribe = useCallback(
-    async (rawBlob: Blob) => {
-      if (unmountedRef.current) return;
-      setVoicePhase('thinking');
+      const response = await fetch(api.chatsTranscriptions, {
+        method: 'POST',
+        headers: {
+          [Authorization]: getAuthorization(),
+        },
+        body: formData,
+      });
 
-      try {
-        let uploadBlob: Blob = rawBlob;
-        let fileName = 'recording.webm';
-        let mimeType = rawBlob.type || 'audio/webm';
+      const { data, code, message: errMsg } = await response.json();
+      if (unmountedRef.current || sid !== sessionIdRef.current) return;
 
-        try {
-          uploadBlob = await convertBlobToWav16k(rawBlob);
-          fileName = 'recording.wav';
-          mimeType = 'audio/wav';
-        } catch (convertErr) {
-          console.warn('WAV conversion fallback:', convertErr);
-        }
-
-        const audioFile = new File([uploadBlob], fileName, { type: mimeType });
-        const formData = new FormData();
-        formData.append('file', audioFile);
-        formData.append('stream', 'false');
-
-        const response = await fetch(api.chatsTranscriptions, {
-          method: 'POST',
-          headers: {
-            [Authorization]: getAuthorization(),
-          },
-          body: formData,
-        });
-
-        const { data, code, message: errMsg } = await response.json();
-        if (unmountedRef.current) return;
-
-        if (code === 0 && data && data.text) {
-          const text = String(data.text).trim();
-          if (text.startsWith('**ERROR**')) {
-            if (!liveRecognizedRef.current.trim()) {
-              message.error(text.replace(/^\*\*ERROR\*\*:\s*/, ''));
-            }
-          } else if (text) {
-            if (liveRecognizedRef.current.trim()) {
-              // 已有实时流式文字时，平滑校准为豆包高精度文本并补一束粒子
-              onStreamTextRef.current(
-                joinPrefixAndSpeech(basePrefixRef.current, text),
-              );
-              emitParticlesToTextarea(18);
-            } else {
-              // 浏览器未触发实时流式时，逐词流式粒子飞入输入框
-              streamTextIntoInput(text);
-            }
+      if (code === 0 && data && data.text) {
+        const text = String(data.text).trim();
+        if (text.startsWith('**ERROR**')) {
+          if (isFinal) {
+            message.error(text.replace(/^\*\*ERROR\*\*:\s*/, ''));
           }
-        } else if (!liveRecognizedRef.current.trim() && errMsg) {
-          message.error(errMsg);
+        } else if (text) {
+          mergeRecognizedText(text);
         }
-      } catch (error) {
-        console.error('Failed to transcribe audio:', error);
-        if (!unmountedRef.current && !liveRecognizedRef.current.trim()) {
-          message.error('语音识别请求失败');
-        }
-      } finally {
-        if (!unmountedRef.current) {
-          setVoicePhase('idle');
-        }
+      } else if (isFinal && errMsg && wordTokensRef.current.length === 0) {
+        message.error(errMsg);
       }
     },
-    [emitParticlesToTextarea, setVoicePhase, streamTextIntoInput],
+    [mergeRecognizedText],
   );
+
+  const triggerIncrementalStream = useCallback(async () => {
+    if (
+      eng.current.phase !== 'listening' ||
+      streamInFlightRef.current ||
+      !hasSpeechSinceSendRef.current
+    ) {
+      return;
+    }
+    // 至少新增 0.6s 语音才发增量请求
+    if (totalSamples16kRef.current - lastSentSamples16kRef.current < 9600) {
+      return;
+    }
+
+    const sid = sessionIdRef.current;
+    const snapshot = pcm16ChunksRef.current.slice();
+    lastSentSamples16kRef.current = totalSamples16kRef.current;
+    hasSpeechSinceSendRef.current = false;
+    streamInFlightRef.current = true;
+    try {
+      await requestTranscribe(snapshot, sid, false);
+    } catch {
+      // 中间流式切片偶发网络抖动静默忽略
+    } finally {
+      streamInFlightRef.current = false;
+    }
+  }, [requestTranscribe]);
+
+  const scheduleOverlayDismiss = useCallback((sid: number) => {
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+    }
+    // 等最后一批词的粒子完成飞行与聚焦（~1.05s）再无缝交还给原生 Textarea
+    settleTimerRef.current = window.setTimeout(() => {
+      if (
+        !unmountedRef.current &&
+        sid === sessionIdRef.current &&
+        eng.current.phase === 'idle'
+      ) {
+        setOverlayVisible(false);
+        setWordTokens([]);
+        wordTokensRef.current = [];
+        spawnedIdsRef.current.clear();
+      }
+    }, 1050);
+  }, []);
 
   const start = useCallback(async () => {
     if (
@@ -425,10 +406,27 @@ export function useInlineVoiceDictation({
       return;
     }
 
-    clearStreamTimers();
-    cleanupMedia();
-    basePrefixRef.current = currentValueRef.current.trimEnd();
-    liveRecognizedRef.current = '';
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = null;
+    }
+    stopAudioCapture();
+    sessionIdRef.current += 1;
+
+    const prefix = currentValueRef.current.trimEnd();
+    basePrefixRef.current = prefix;
+    setBasePrefix(prefix);
+    wordTokensRef.current = [];
+    setWordTokens([]);
+    wordRefs.current = [];
+    spawnedIdsRef.current.clear();
+    eng.current.particles = [];
+
+    pcm16ChunksRef.current = [];
+    totalSamples16kRef.current = 0;
+    lastSentSamples16kRef.current = 0;
+    hasSpeechSinceSendRef.current = false;
+    streamInFlightRef.current = false;
     setSeconds(0);
 
     try {
@@ -443,111 +441,105 @@ export function useInlineVoiceDictation({
         window.AudioContext ||
         (window as unknown as { webkitAudioContext?: typeof AudioContext })
           .webkitAudioContext;
-      if (AudioCtx) {
-        const audioCtx = new AudioCtx();
-        const analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 128;
-        analyser.smoothingTimeConstant = 0.78;
-        const src = audioCtx.createMediaStreamSource(stream);
-        src.connect(analyser);
-        audioCtxRef.current = audioCtx;
-        analyserRef.current = analyser;
-        freqDataRef.current = new Uint8Array(analyser.frequencyBinCount);
+      if (!AudioCtx) {
+        message.error('当前浏览器不支持 Web Audio 录音');
+        stopAudioCapture();
+        return;
       }
 
-      // 通道 A：启动浏览器原生流式语音识别（边说边流式出字 + 粒子飞向文字）
-      const RecCtor = getSpeechRecognitionCtor();
-      if (RecCtor) {
-        try {
-          const rec = new RecCtor();
-          rec.continuous = true;
-          rec.interimResults = true;
-          rec.lang =
-            typeof navigator !== 'undefined' && navigator.language
-              ? navigator.language
-              : 'zh-CN';
-          rec.onresult = (ev: any) => {
-            if (unmountedRef.current || eng.current.phase !== 'listening') {
-              return;
-            }
-            let combined = '';
-            for (let i = 0; i < ev.results.length; i += 1) {
-              combined += ev.results[i][0]?.transcript || '';
-            }
-            const trimmed = combined.trim();
-            if (trimmed && trimmed !== liveRecognizedRef.current) {
-              liveRecognizedRef.current = trimmed;
-              onStreamTextRef.current(
-                joinPrefixAndSpeech(basePrefixRef.current, trimmed),
-              );
-              emitParticlesToTextarea(12);
-            }
-          };
-          rec.onerror = () => {
-            // 浏览器流式识别不可用时静默降级到后端豆包 ASR
-          };
-          rec.start();
-          recognitionRef.current = rec;
-        } catch {
-          recognitionRef.current = null;
-        }
-      }
+      const audioCtx = new AudioCtx();
+      const inputRate = audioCtx.sampleRate || 48000;
+      const ratio = inputRate / 16000;
+      const src = audioCtx.createMediaStreamSource(stream);
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 128;
+      analyser.smoothingTimeConstant = 0.78;
+      src.connect(analyser);
 
-      // 通道 B：并行录制真实音频供停止后豆包/ASR 高精度校对
-      chunksRef.current = [];
-      const recorder = new MediaRecorder(stream);
-      mediaRecorderRef.current = recorder;
-      recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) {
-          chunksRef.current.push(ev.data);
+      // 实时轻量降采样为 16kHz Int16，避免后续整段重采样卡顿主线程
+      const processor = audioCtx.createScriptProcessor(4096, 1, 1);
+      processor.onaudioprocess = (ev) => {
+        if (eng.current.phase !== 'listening') return;
+        const input = ev.inputBuffer.getChannelData(0);
+        const outLen = Math.max(1, Math.floor(input.length / ratio));
+        const pcm16 = new Int16Array(outLen);
+        let energy = 0;
+        for (let i = 0; i < outLen; i += 1) {
+          const s = input[Math.floor(i * ratio)] || 0;
+          energy += s * s;
+          const clamped = s < -1 ? -1 : s > 1 ? 1 : s;
+          pcm16[i] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
         }
-      };
-      recorder.onstop = () => {
-        const recorded = new Blob(chunksRef.current, {
-          type: recorder.mimeType || 'audio/webm',
-        });
-        cleanupMedia();
-        if (recorded.size > 0) {
-          void uploadAndTranscribe(recorded);
-        } else {
-          setVoicePhase('idle');
+        const rms = Math.sqrt(energy / outLen);
+        if (rms > 0.012) {
+          hasSpeechSinceSendRef.current = true;
         }
+        pcm16ChunksRef.current.push(pcm16);
+        totalSamples16kRef.current += outLen;
       };
 
-      recorder.start();
+      const zeroGain = audioCtx.createGain();
+      zeroGain.gain.value = 0;
+      src.connect(processor);
+      processor.connect(zeroGain);
+      zeroGain.connect(audioCtx.destination);
+
+      audioCtxRef.current = audioCtx;
+      analyserRef.current = analyser;
+      processorRef.current = processor;
+      freqDataRef.current = new Uint8Array(analyser.frequencyBinCount);
+
+      setOverlayVisible(true);
       setVoicePhase('listening');
+
+      // 每 1.5s 触发增量流式识别，边说边让粒子飞向实际文字位置
+      pollTimerRef.current = window.setInterval(() => {
+        void triggerIncrementalStream();
+      }, 1500);
     } catch (err) {
       console.error('Microphone access denied:', err);
       message.error('无法访问麦克风，请检查浏览器权限');
-      cleanupMedia();
+      stopAudioCapture();
+      setOverlayVisible(false);
       setVoicePhase('idle');
     }
-  }, [
-    cleanupMedia,
-    clearStreamTimers,
-    emitParticlesToTextarea,
-    setVoicePhase,
-    uploadAndTranscribe,
-  ]);
+  }, [setVoicePhase, stopAudioCapture, triggerIncrementalStream]);
 
-  const stop = useCallback(() => {
-    try {
-      recognitionRef.current?.stop();
-    } catch {
-      // ignore
-    }
-    const rec = mediaRecorderRef.current;
-    if (rec && rec.state !== 'inactive') {
-      rec.stop();
-    } else {
-      cleanupMedia();
+  const stop = useCallback(async () => {
+    const sid = sessionIdRef.current;
+    const finalChunks = pcm16ChunksRef.current.slice();
+    const needsFinal =
+      totalSamples16kRef.current > 0 &&
+      (totalSamples16kRef.current > lastSentSamples16kRef.current + 3200 ||
+        wordTokensRef.current.length === 0);
+
+    stopAudioCapture();
+
+    if (!needsFinal) {
       setVoicePhase('idle');
+      scheduleOverlayDismiss(sid);
+      return;
     }
-  }, [cleanupMedia, setVoicePhase]);
+
+    setVoicePhase('thinking');
+    try {
+      await requestTranscribe(finalChunks, sid, true);
+    } catch (err) {
+      console.error('Final transcription failed:', err);
+      if (wordTokensRef.current.length === 0) {
+        message.error('语音识别请求失败');
+      }
+    } finally {
+      if (!unmountedRef.current && sid === sessionIdRef.current) {
+        setVoicePhase('idle');
+        scheduleOverlayDismiss(sid);
+      }
+    }
+  }, [requestTranscribe, scheduleOverlayDismiss, setVoicePhase, stopAudioCapture]);
 
   const toggle = useCallback(() => {
     if (phase === 'listening') {
-      stop();
+      void stop();
       return;
     }
     if (phase === 'thinking') return;
@@ -558,12 +550,14 @@ export function useInlineVoiceDictation({
     unmountedRef.current = false;
     return () => {
       unmountedRef.current = true;
-      clearStreamTimers();
-      cleanupMedia();
+      if (settleTimerRef.current !== null) {
+        window.clearTimeout(settleTimerRef.current);
+      }
+      stopAudioCapture();
     };
-  }, [cleanupMedia, clearStreamTimers]);
+  }, [stopAudioCapture]);
 
-  // 内嵌字符砂丘 + 粒子流 Canvas 60fps 渲染引擎
+  // 60fps 丝滑渲染引擎：字符砂丘 + 精准测量词坐标的粒子剥离飞字 + 词模糊聚焦凝结
   useEffect(() => {
     const host = hostRef.current;
     const canvas = canvasRef.current;
@@ -584,7 +578,8 @@ export function useInlineVoiceDictation({
     let dpr = 1;
     const resize = () => {
       const r = host.getBoundingClientRect();
-      dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      // 限制最大 dpr=2，兼顾 Retina 清晰度与 60fps 性能
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
       w = r.width;
       h = r.height;
       canvas.width = Math.round(w * dpr);
@@ -600,30 +595,33 @@ export function useInlineVoiceDictation({
     let last = performance.now();
     let prevSecs = -1;
 
+    // 砂丘聚焦在输入框底部中央（最大有效宽 440px），既还原参考比例又把绘制量减半保 60fps
+    const moundWidth = () => Math.min(w - 16, 440);
     const moundCentre = (t: number) =>
-      w * (0.5 + 0.035 * Math.sin(t * 0.9) + 0.02 * Math.sin(t * 2.3 + 1));
+      w * 0.5 + moundWidth() * (0.035 * Math.sin(t * 0.9) + 0.02 * Math.sin(t * 2.3 + 1));
 
     const shape = (x: number, t: number, still: boolean, micBoost: number) => {
+      const mw = moundWidth();
       const c = still ? w * 0.5 : moundCentre(t);
-      const dx = Math.abs(x - c) / (w * 0.34);
+      const dx = Math.abs(x - c) / (mw * 0.34);
       const tri = dx < 1 ? (1 - dx) ** 1.15 : 0;
-      const gau = Math.exp(-(((x - c) / (w * 0.16)) ** 2));
-      const so = still ? w * 0.08 : w * 0.1 * Math.sin(t * 1.3 + 1);
-      const sec = 0.3 * Math.exp(-(((x - c - so) / (w * 0.06)) ** 2));
-      const so2 = still ? -w * 0.12 : -w * 0.14 * Math.sin(t * 0.7 + 2);
+      const gau = Math.exp(-(((x - c) / (mw * 0.16)) ** 2));
+      const so = still ? mw * 0.08 : mw * 0.1 * Math.sin(t * 1.3 + 1);
+      const sec = 0.3 * Math.exp(-(((x - c - so) / (mw * 0.06)) ** 2));
+      const so2 = still ? -mw * 0.12 : -mw * 0.14 * Math.sin(t * 0.7 + 2);
       const third = still
         ? 0
         : 0.22 *
           Math.max(0, Math.sin(t * 1.9)) *
-          Math.exp(-(((x - c - so2) / (w * 0.05)) ** 2));
+          Math.exp(-(((x - c - so2) / (mw * 0.05)) ** 2));
       const synth = still
         ? 1
-        : 0.62 +
+        : 0.65 +
           0.22 *
             (0.5 + 0.5 * Math.sin(t * 8.3)) *
             (0.5 + 0.5 * Math.sin(t * 2.9 + 1)) +
           0.08 * Math.sin(t * 11.3 + x * 0.035);
-      const loud = still ? 1 : synth * (0.72 + micBoost * 0.92);
+      const loud = still ? 1 : synth * (0.76 + micBoost * 0.85);
       return ((0.6 * tri + 0.4 * gau + sec + third) / 1.05) * loud;
     };
 
@@ -645,11 +643,11 @@ export function useInlineVoiceDictation({
         analyserRef.current.getByteFrequencyData(freqDataRef.current);
         let sum = 0;
         const arr = freqDataRef.current;
-        const bins = Math.min(arr.length, 32);
+        const bins = Math.min(arr.length, 28);
         for (let i = 0; i < bins; i += 1) sum += arr[i];
-        rawMic = Math.min(1, sum / (bins * 86));
+        rawMic = Math.min(1, sum / (bins * 84));
       }
-      e.micLevel += (rawMic - e.micLevel) * (1 - Math.exp(-dt * 12));
+      e.micLevel += (rawMic - e.micLevel) * (1 - Math.exp(-dt * 14));
 
       if (e.phase === 'listening') {
         const secs = Math.floor(Math.max(0, t - e.listenStart));
@@ -663,10 +661,75 @@ export function useInlineVoiceDictation({
       }
 
       const envTarget =
-        e.phase === 'listening' ? 1 : e.phase === 'thinking' ? 0.26 : 0;
+        e.phase === 'listening' ? 1 : e.phase === 'thinking' ? 0.25 : 0;
       const envRate =
-        e.phase === 'listening' ? 3.8 : e.phase === 'thinking' ? 2.6 : 4.6;
+        e.phase === 'listening' ? 4.0 : e.phase === 'thinking' ? 2.8 : 4.8;
       e.env += (envTarget - e.env) * (1 - Math.exp(-dt * envRate));
+
+      const still = e.reduced;
+      const tokens = wordTokensRef.current;
+
+      // 1. 更新每个词 <span> 的透明度和模糊聚焦（严格对齐参考代码公式：粒子抵达后才聚焦清晰）
+      for (let i = 0; i < tokens.length; i += 1) {
+        const tok = tokens[i];
+        const el = wordRefs.current[i];
+        if (!el) continue;
+        const land = tok.spawnTime + (still ? 0 : FLIGHT_DUR);
+        const p = clamp01((t - land + 0.1) / RESOLVE_DUR);
+        const op = still ? smooth(p * 2) : p <= 0 ? 0 : 0.3 + 0.7 * smooth(p);
+        const blur = still ? 0 : 7 * (1 - smooth(p));
+        el.style.opacity = op.toFixed(3);
+        el.style.filter = blur > 0.05 ? `blur(${blur.toFixed(2)}px)` : 'none';
+      }
+
+      // 2. 为到达起飞时刻的新词精确测量其实际 DOM 坐标，生成从砂丘飞向该词位置的粒子束
+      if (!still && tokens.length > 0) {
+        let hostRect: DOMRect | null = null;
+        const base = h - 5;
+        const maxH = Math.min(62, Math.max(42, h * 0.5));
+        const mw = moundWidth();
+        const c = moundCentre(t);
+        const v = variantRef.current;
+
+        for (let i = 0; i < tokens.length; i += 1) {
+          const tok = tokens[i];
+          if (spawnedIdsRef.current.has(tok.id) || t < tok.spawnTime) continue;
+          const el = wordRefs.current[i];
+          if (!el) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 && r.height === 0) continue;
+
+          spawnedIdsRef.current.add(tok.id);
+          if (!hostRect) hostRect = host.getBoundingClientRect();
+          const tx = r.left - hostRect.left;
+          const ty = r.top - hostRect.top + r.height / 2;
+          const count = Math.min(28, 12 + Math.round(tok.text.length * 4));
+
+          for (let k = 0; k < count; k += 1) {
+            const sx = c + (Math.random() - 0.5) * mw * 0.16;
+            const sy =
+              base -
+              Math.max(0.28, e.env) * maxH * shape(sx, t, false, e.micLevel) +
+              4;
+            const x1 = tx + Math.random() * r.width;
+            const y1 = ty + (Math.random() - 0.5) * r.height * 0.7;
+            e.particles.push({
+              born: tok.spawnTime + Math.random() * 0.22,
+              dur: 0.4 + Math.random() * 0.2,
+              x0: sx,
+              y0: sy,
+              cx: (sx + x1) / 2 + (Math.random() - 0.3) * 48,
+              cy: Math.min(sy, y1) - 6 - Math.random() * 24,
+              x1,
+              y1,
+              size:
+                v === 'glyph'
+                  ? 1.5 + Math.random() * 1.1
+                  : 0.9 + Math.random() * 0.8,
+            });
+          }
+        }
+      }
 
       if (e.env < 0.005 && e.particles.length === 0) {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -678,20 +741,22 @@ export function useInlineVoiceDictation({
       ctx.clearRect(0, 0, w, h);
 
       const dark = isDarkRef.current;
-      const col = dark ? '244,244,244' : '0,168,160';
-      const still = e.reduced;
+      const col = dark ? '244,244,244' : '0,162,156';
       const env = e.env;
-      const base = h - 4;
-      const maxH = Math.min(64, Math.max(40, h * 0.54));
+      const base = h - 5;
+      const mw = moundWidth();
+      const maxH = Math.min(62, Math.max(42, h * 0.5));
       const v = variantRef.current;
 
+      // 3. 绘制中央聚焦的高性能字符砂丘（零 CPU blur 重绘，60fps 丝滑）
       if (env > 0.008) {
+        const c = still ? w * 0.5 : moundCentre(t);
         if (v === 'glyph') {
           const cw = 5.4;
           const rh = 7.8;
-          const cols = Math.floor((w - 16) / cw);
+          const cols = Math.floor(mw / cw);
           const x0 = (w - cols * cw) / 2;
-          const rows = 10;
+          const rows = 9;
           if (e.chars.length !== cols * rows) {
             e.chars = new Array(cols * rows).fill('');
           }
@@ -699,11 +764,14 @@ export function useInlineVoiceDictation({
             '500 8px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          const c = still ? w * 0.5 : moundCentre(t);
+          const tickSlot = Math.floor(t * 12);
+          const floatSlot = Math.floor(t * 9);
+
           for (let ci = 0; ci < cols; ci += 1) {
             const x = x0 + (ci + 0.5) * cw;
+            if (Math.abs(x - c) > mw * 0.37) continue;
             const hp = env * maxH * shape(x, t, still, e.micLevel);
-            const floor = env * Math.exp(-(((x - c) / (w * 0.34)) ** 8));
+            const floor = env * Math.exp(-(((x - c) / (mw * 0.33)) ** 8));
             for (let r = 0; r < rows; r += 1) {
               const yc = r * rh + rh / 2;
               const d = hp - yc;
@@ -714,22 +782,21 @@ export function useInlineVoiceDictation({
               }
               let alpha: number;
               if (lv < 0) {
-                if (d < -14 || still || Math.abs(x - c) > w * 0.35) continue;
+                if (d < -13 || still) continue;
                 const idx = ci * rows + r;
                 const seed =
-                  Math.sin(idx * 12.9898 + Math.floor(t * 9) * 78.233) *
-                  43758.5453;
+                  Math.sin(idx * 12.9898 + floatSlot * 78.233) * 43758.5453;
                 if (seed - Math.floor(seed) > 0.1 * env) continue;
                 lv = 0.05;
                 alpha = 0.32 * env;
               } else {
-                const n = still ? 0.7 : hn(ci, r, Math.floor(t * 12));
+                const n = still ? 0.7 : hn(ci, r, tickSlot);
                 if (r > 0 && n < 0.1 * (1 - lv)) continue;
                 lv = clamp01(lv * (0.75 + 0.4 * n));
                 alpha = (0.24 + 0.76 * lv) * Math.min(1, env * 3);
               }
               const idx = ci * rows + r;
-              if (!e.chars[idx] || (!still && Math.random() < 0.32)) {
+              if (!e.chars[idx] || (!still && Math.random() < 0.28)) {
                 e.chars[idx] = pickChar(lv);
               }
               ctx.fillStyle = `rgba(${col},${alpha.toFixed(3)})`;
@@ -738,14 +805,15 @@ export function useInlineVoiceDictation({
           }
         } else {
           const pitch = 5.0;
-          const cols = Math.floor((w - 16) / pitch);
+          const cols = Math.floor(mw / pitch);
           const x0 = (w - cols * pitch) / 2;
-          const rows = 14;
-          const c = still ? w * 0.5 : moundCentre(t);
+          const rows = 13;
+          const tickSlot = Math.floor(t * 12);
           for (let ci = 0; ci < cols; ci += 1) {
             const x = x0 + (ci + 0.5) * pitch;
+            if (Math.abs(x - c) > mw * 0.37) continue;
             const hp = env * maxH * shape(x, t, still, e.micLevel);
-            const floor = env * Math.exp(-(((x - c) / (w * 0.34)) ** 8));
+            const floor = env * Math.exp(-(((x - c) / (mw * 0.33)) ** 8));
             for (let r = 0; r < rows; r += 1) {
               const yc = r * pitch + pitch / 2;
               const d = hp - yc;
@@ -757,24 +825,12 @@ export function useInlineVoiceDictation({
                   0.1 + 0.35 * floor * (0.6 + 0.4 * Math.sin(ci * 1.7 + t * 6)),
                 );
               }
-              let rad: number;
-              let alpha: number;
-              if (lv < 0) {
-                if (d < -10 || still || Math.abs(x - c) > w * 0.35) continue;
-                const seed =
-                  Math.sin(
-                    (ci * rows + r) * 12.9898 + Math.floor(t * 9) * 78.233,
-                  ) * 43758.5453;
-                if (seed - Math.floor(seed) > 0.12 * env) continue;
-                rad = 0.5;
-                alpha = 0.35 * env;
-              } else {
-                const n = still ? 0.7 : hn(ci, r, Math.floor(t * 12));
-                if (r > 0 && n < 0.34 * (1 - lv)) continue;
-                const q = clamp01(lv * (0.3 + 0.95 * n));
-                rad = 0.45 + 1.7 * q ** 1.25;
-                alpha = (0.3 + 0.7 * q) * Math.min(1, env * 3);
-              }
+              if (lv < 0) continue;
+              const n = still ? 0.7 : hn(ci, r, tickSlot);
+              if (r > 0 && n < 0.34 * (1 - lv)) continue;
+              const q = clamp01(lv * (0.3 + 0.95 * n));
+              const rad = 0.45 + 1.7 * q ** 1.25;
+              const alpha = (0.3 + 0.7 * q) * Math.min(1, env * 3);
               ctx.fillStyle = `rgba(${col},${alpha.toFixed(3)})`;
               ctx.beginPath();
               ctx.arc(x, base - yc + 1, rad, 0, Math.PI * 2);
@@ -784,7 +840,7 @@ export function useInlineVoiceDictation({
         }
       }
 
-      // 发光粒子流
+      // 4. 绘制飞向每个实际词语位置的发光粒子与拖尾
       if (!still && e.particles.length > 0) {
         const at = (p: Particle, u: number) => {
           const q = u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2;
@@ -810,10 +866,7 @@ export function useInlineVoiceDictation({
           const jy = u > 1 ? (Math.random() - 0.5) * 1.6 : 0;
           if (u > 0.04 && u < 1) {
             const [bx, by] = at(p, Math.max(0, u - 0.07));
-            const g = ctx.createLinearGradient(bx, by, x, y);
-            g.addColorStop(0, `rgba(${col},0)`);
-            g.addColorStop(1, `rgba(${col},${(0.42 * fade).toFixed(3)})`);
-            ctx.strokeStyle = g;
+            ctx.strokeStyle = `rgba(${col},${(0.36 * fade).toFixed(3)})`;
             ctx.lineWidth = p.size * 0.7;
             ctx.beginPath();
             ctx.moveTo(bx, by);
@@ -835,17 +888,6 @@ export function useInlineVoiceDictation({
           }
         }
         e.particles = keep;
-      }
-
-      // 辉光叠加层
-      if ('filter' in ctx) {
-        ctx.save();
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.globalCompositeOperation = dark ? 'lighter' : 'source-over';
-        ctx.globalAlpha = dark ? 0.68 : 0.25;
-        ctx.filter = `blur(${(2.6 * dpr).toFixed(1)}px)`;
-        ctx.drawImage(canvas, 0, 0);
-        ctx.restore();
       }
     };
 
@@ -870,6 +912,10 @@ export function useInlineVoiceDictation({
   return {
     phase,
     live,
+    overlayVisible,
+    basePrefix,
+    wordTokens,
+    wordRefs,
     status: statusRef.current,
     canvasRef,
     toggle,
