@@ -22,6 +22,8 @@ import { isEmpty } from 'lodash';
 import {
   LucideArrowBigLeft,
   LucideArrowUpRight,
+  LucideBot,
+  LucideBrainCircuit,
   LucideChevronRight,
   LucideCpu,
   LucideGitBranch,
@@ -108,11 +110,20 @@ export default function Chat() {
     );
   }, [conversationId, dialogList, t]);
 
+  const promptCfg = (currentDialog?.prompt_config ?? {}) as Record<string, any>;
+  const isAgentEngine =
+    promptCfg.chat_engine === 'agent' && Boolean(promptCfg.agent_id);
+  const boundAgentTitle = promptCfg.agent_title || 'Agent';
+  const boundMemoryCount = Array.isArray(promptCfg.memory_ids)
+    ? promptCfg.memory_ids.filter(Boolean).length
+    : 0;
+
   const shortModelName = useMemo(() => {
+    if (isAgentEngine) return boundAgentTitle;
     const raw = currentDialog?.llm_id || '';
     if (!raw) return '';
     return raw.split('@')[0];
-  }, [currentDialog?.llm_id]);
+  }, [currentDialog?.llm_id, isAgentEngine, boundAgentTitle]);
 
   const fetchConversation: typeof handleConversationCardClick = useCallback(
     async (conversationId, isNew) => {
@@ -224,10 +235,21 @@ export default function Chat() {
               <div className="flex items-center gap-1.5 shrink-0">
                 {shortModelName && (
                   <span className="hidden md:inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-default/55 bg-bg-card/50 px-2.5 font-mono text-[11.5px] text-text-secondary">
-                    <LucideCpu className="size-3.5 shrink-0 opacity-75" />
+                    {isAgentEngine ? (
+                      <LucideBot className="size-3.5 shrink-0 text-accent-primary" />
+                    ) : (
+                      <LucideCpu className="size-3.5 shrink-0 opacity-75" />
+                    )}
                     <span className="max-w-[160px] truncate">
-                      {shortModelName}
+                      {isAgentEngine ? `Agent · ${shortModelName}` : shortModelName}
                     </span>
+                  </span>
+                )}
+
+                {!isAgentEngine && boundMemoryCount > 0 && (
+                  <span className="hidden lg:inline-flex h-8 items-center gap-1 rounded-lg border border-accent-primary/30 bg-accent-primary/[0.08] px-2 text-[11px] font-medium text-accent-primary">
+                    <LucideBrainCircuit className="size-3.5 shrink-0" />
+                    <span>{boundMemoryCount} 记忆库</span>
                   </span>
                 )}
 

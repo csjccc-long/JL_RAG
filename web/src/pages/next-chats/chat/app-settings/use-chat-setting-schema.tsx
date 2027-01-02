@@ -17,6 +17,10 @@ export function useChatSettingSchema() {
   const { t } = useTranslate('chat');
 
   const promptConfigSchema = z.object({
+    chat_engine: z.enum(['llm', 'agent']).optional(),
+    agent_id: z.string().optional(),
+    agent_title: z.string().optional(),
+    memory_ids: z.array(z.string()).optional(),
     quote: z.boolean(),
     keyword: z.boolean(),
     tts: z.boolean(),
@@ -25,7 +29,7 @@ export function useChatSettingSchema() {
       .enum(['auto', 'work', 'chat', 'off'])
       .optional(),
     prologue: z.string().optional(),
-    system: z.string().min(1, { message: t('systemMessage') }),
+    system: z.string().optional(),
     refine_multiturn: z.boolean(),
     parameters: z
       .array(

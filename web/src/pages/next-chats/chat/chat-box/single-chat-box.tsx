@@ -72,9 +72,16 @@ export function SingleChatBox({ conversation }: IProps) {
   );
 
   const shortModelName = useMemo(() => {
+    const promptCfg = (currentDialog?.prompt_config ?? {}) as Record<
+      string,
+      any
+    >;
+    if (promptCfg.chat_engine === 'agent' && promptCfg.agent_id) {
+      return `Agent · ${promptCfg.agent_title || 'Agent'}`;
+    }
     const raw = currentDialog?.llm_id || '';
     return raw ? raw.split('@')[0] : '';
-  }, [currentDialog?.llm_id]);
+  }, [currentDialog?.llm_id, currentDialog?.prompt_config]);
 
   const activeMascotSeed = conversationId || currentDialog?.id || 'maus';
   const isFreshConversation = (messages?.length ?? 0) <= 1;

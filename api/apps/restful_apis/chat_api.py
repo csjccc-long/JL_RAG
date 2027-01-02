@@ -1565,6 +1565,163 @@ async def recommendation():
     return get_json_result(data=[re.sub(r"^[0-9]\. ", "", a) for a in ans.split("\n") if re.match(r"^[0-9]\. ", a)])
 
 
+async def _recall_native_memories(memory_ids: list[str], query: str, user_id: str, session_id: str = "") -> str:
+    """从用户在对话中挂载的原生记忆库（RAGFlow Memory）检索相关历史记忆。"""
+    if not memory_ids or not (query or "").strip():
+        return ""
+    try:
+        from api.apps.services import memory_api_service
+
+        filter_dict = {"memory_id": memory_ids, "agent_id": "", "session_id": "", "user_id": ""}
+        params = {
+            "query": query,
+            "similarity_threshold": 0.2,
+            "keywords_similarity_weight": 0.7,
+            "top_n": 5,
+        }
+        res = await memory_api_service.search_message(filter_dict, params)
+        items = []
+        if isinstance(res, list):
+            items = res
+        elif isinstance(res, dict):
+            items = res.get("message_list") or res.get("messages") or res.get("chunks") or []
+        lines: list[str] = []
+        for item in items[:5]:
+            if not isinstance(item, dict):
+                continue
+            text = (item.get("content") or item.get("content_with_weight") or "").strip()
+            if text:
+                lines.append(f"- {text}")
+        if not lines:
+            return ""
+        return "Relevant long-term memories from bound memory banks:\n" + "\n".join(lines)
+    except Exception as ex:
+        logging.warning("native memory recall failed (ignored): %s", ex)
+        return ""
+
+
+def _schedule_save_native_memories(
+    memory_ids: list[str],
+    user_id: str,
+    agent_id: str,
+    session_id: str,
+    user_input: str,
+    assistant_text: str,
+) -> None:
+    """异步将本轮对话写入挂载的原生记忆库（fire-and-forget，不阻塞也不污染对话流）。"""
+    if not memory_ids or not (assistant_text or "").strip() or not (user_input or "").strip():
+        return
+
+    async def _run():
+        try:
+            from api.db.joint_services.memory_message_service import queue_save_to_memory_task
+
+            message_dict = {
+                "user_id": user_id or "",
+                "agent_id": agent_id or "",
+                "session_id": session_id or "",
+                "user_input": user_input,
+                "agent_response": assistant_text,
+            }
+            await queue_save_to_memory_task(memory_ids, message_dict)
+        except Exception as ex:
+            logging.warning("native memory save failed (ignored): %s", ex)
+
+    try:
+        import asyncio
+
+        asyncio.create_task(_run())
+    except Exception as ex:
+        logging.warning("schedule native memory save failed (ignored): %s", ex)
+
+
+def _normalize_canvas_reference(ref: dict) -> dict:
+    """将 Agent Canvas 返回的 reference（chunks/doc_aggs 可能是 dict 或 list）统一为 Chat 格式。"""
+    if not isinstance(ref, dict):
+        return {"chunks": [], "doc_aggs": []}
+    raw_chunks = ref.get("chunks")
+    if isinstance(raw_chunks, dict):
+        chunks = [v for _, v in sorted(raw_chunks.items(), key=lambda kv: int(kv[0]) if str(kv[0]).isdigit() else 0)]
+    elif isinstance(raw_chunks, list):
+        chunks = list(raw_chunks)
+    else:
+        chunks = []
+
+    raw_docs = ref.get("doc_aggs")
+    if isinstance(raw_docs, dict):
+        doc_aggs = list(raw_docs.values())
+    elif isinstance(raw_docs, list):
+        doc_aggs = list(raw_docs)
+    else:
+        doc_aggs = []
+    return {"chunks": chunks, "doc_aggs": doc_aggs}
+
+
+async def _stream_agent_as_chat(dia, agent_id: str, query: str, files: list, user_id: str, session_id: str):
+    """以标准 Chat SSE chunk 协议执行绑定的 Agent Canvas，使对话页无缝复用思考卡、引用与历史持久化。"""
+    from agent.canvas import Canvas
+    from api.db.services.canvas_service import UserCanvasService
+
+    if not await thread_pool_exec(UserCanvasService.accessible, agent_id, dia.tenant_id):
+        yield {"answer": "**ERROR**: 无权限访问所绑定的智能体（Agent）。", "reference": {}, "final": True}
+        return
+
+    ok, cvs = await thread_pool_exec(UserCanvasService.get_by_id, agent_id)
+    if not ok or not cvs:
+        yield {"answer": "**ERROR**: 所绑定的智能体（Agent）不存在或已被删除。", "reference": {}, "final": True}
+        return
+
+    dsl = cvs.dsl
+    dsl_str = dsl if isinstance(dsl, str) else json.dumps(dsl, ensure_ascii=False)
+    canvas = Canvas(
+        dsl_str,
+        str(dia.tenant_id),
+        task_id=session_id or get_uuid(),
+        canvas_id=agent_id,
+        conversation_id=session_id or "",
+    )
+
+    accumulated_ref: dict = {}
+    has_content = False
+
+    async for evt in canvas.run(query=query or "", files=files or [], user_id=str(user_id or dia.tenant_id)):
+        event_type = evt.get("event")
+        data = evt.get("data") if isinstance(evt.get("data"), dict) else {}
+        if data.get("reference"):
+            ref_part = data["reference"]
+            if isinstance(ref_part, dict):
+                accumulated_ref.update(ref_part)
+
+        if event_type == "message":
+            if data.get("start_to_think"):
+                yield {"answer": "", "reference": {}, "start_to_think": True, "final": False}
+            if data.get("end_to_think"):
+                yield {"answer": "", "reference": {}, "end_to_think": True, "final": False}
+            delta = data.get("content") or ""
+            if delta:
+                has_content = True
+                yield {
+                    "answer": delta,
+                    "reference": {},
+                    "audio_binary": data.get("audio_binary"),
+                    "final": False,
+                }
+        elif event_type == "workflow_finished":
+            outputs = data.get("outputs") if isinstance(data.get("outputs"), dict) else {}
+            if not has_content:
+                fallback = outputs.get("content") or outputs.get("answer") or ""
+                if isinstance(fallback, str) and fallback.strip():
+                    has_content = True
+                    yield {"answer": fallback, "reference": {}, "final": False}
+
+    normalized_ref = _normalize_canvas_reference(accumulated_ref)
+    yield {
+        "answer": "" if has_content else "（智能体已完成执行，未返回文本内容）",
+        "reference": normalized_ref,
+        "final": True,
+    }
+
+
 @manager.route("/chat/completions", methods=["POST"])  # noqa: F821
 @login_required
 async def session_completion(chat_id_in_arg=""):
@@ -1663,21 +1820,37 @@ async def session_completion(chat_id_in_arg=""):
         if trace_id:
             req["trace_id"] = trace_id
 
+        prompt_cfg = getattr(dia, "prompt_config", None) or {}
+        chat_engine = str(prompt_cfg.get("chat_engine") or "llm").strip().lower()
+        bound_agent_id = str(prompt_cfg.get("agent_id") or "").strip()
+        use_bound_agent = chat_engine == "agent" and bool(bound_agent_id)
+        native_memory_ids = [str(m).strip() for m in (prompt_cfg.get("memory_ids") or []) if str(m).strip()]
+
         memory_router = get_memory_router()
         memory_mode = memory_router.resolve_mode(explicit=req.pop("memory_mode", ""), dialog=dia)
         memory_namespace = memory_router.namespace_for(mode=memory_mode, dialog=dia, user_id=current_user.id)
         memory_user_text = (request_msg[-1].get("content") or "") if request_msg else ""
         if not isinstance(memory_user_text, str):
             memory_user_text = json.dumps(memory_user_text, ensure_ascii=False)
+        last_user_files = (request_msg[-1].get("files") or []) if request_msg else []
 
         memory_context = ""
-        if memory_mode != MODE_OFF and store_history_messages and memory_user_text:
+        if memory_mode != MODE_OFF and store_history_messages and memory_user_text and not use_bound_agent:
             memory_context = await memory_router.context_block(
                 mode=memory_mode,
                 namespace=memory_namespace,
                 query=memory_user_text,
                 tenant_id=current_user.id,
             )
+        if native_memory_ids and memory_mode != MODE_OFF and memory_user_text and not use_bound_agent:
+            native_mem_block = await _recall_native_memories(
+                native_memory_ids,
+                memory_user_text,
+                current_user.id,
+                session_id,
+            )
+            if native_mem_block:
+                memory_context = f"{memory_context}\n\n{native_mem_block}".strip() if memory_context else native_mem_block
         req["memory_context"] = memory_context
 
         # The streaming generator runs after Quart tears down the request context,
@@ -1701,6 +1874,15 @@ async def session_completion(chat_id_in_arg=""):
                 )
             except Exception as mem_ex:
                 logging.warning("memory_router.remember failed (ignored): %s", mem_ex)
+            if native_memory_ids and not use_bound_agent:
+                _schedule_save_native_memories(
+                    native_memory_ids,
+                    user_id=memory_tenant_id,
+                    agent_id=chat_id or "",
+                    session_id=session_id or "",
+                    user_input=memory_user_text,
+                    assistant_text=answer_text,
+                )
 
         if conv is not None:
             if not conv.reference:
@@ -1708,18 +1890,19 @@ async def session_completion(chat_id_in_arg=""):
             conv.reference = [r for r in conv.reference if r]
             conv.reference.append({"chunks": [], "doc_aggs": []})
 
-        if chat_model_id:
-            if not await thread_pool_exec(get_api_key, tenant_id=dia.tenant_id, model_name=chat_model_id):
-                return get_data_error_result(message=f"Cannot use specified model {chat_model_id}.")
-            dia.llm_id = chat_model_id
-            dia.llm_setting = chat_model_config
-        elif not dia.llm_id:
-            logging.info("empty chat_model_id in req, use default chat model.")
-            _, tenant_info = TenantService.get_by_id(dia.tenant_id)
-            if not tenant_info or not tenant_info.llm_id:
-                raise LookupError("No default chat model for tenant.")
-            dia.llm_id = tenant_info.llm_id
-            merge_generation_config(dia, chat_model_config)
+        if not use_bound_agent:
+            if chat_model_id:
+                if not await thread_pool_exec(get_api_key, tenant_id=dia.tenant_id, model_name=chat_model_id):
+                    return get_data_error_result(message=f"Cannot use specified model {chat_model_id}.")
+                dia.llm_id = chat_model_id
+                dia.llm_setting = chat_model_config
+            elif not dia.llm_id:
+                logging.info("empty chat_model_id in req, use default chat model.")
+                _, tenant_info = TenantService.get_by_id(dia.tenant_id)
+                if not tenant_info or not tenant_info.llm_id:
+                    raise LookupError("No default chat model for tenant.")
+                dia.llm_id = tenant_info.llm_id
+                merge_generation_config(dia, chat_model_config)
 
         legacy = _get_bool_request_flag(
             req,
@@ -1735,6 +1918,18 @@ async def session_completion(chat_id_in_arg=""):
                 formatted["chat_id"] = chat_id
             return formatted
 
+        def _answer_generator(is_stream: bool):
+            if use_bound_agent:
+                return _stream_agent_as_chat(
+                    dia,
+                    bound_agent_id,
+                    memory_user_text,
+                    last_user_files,
+                    memory_tenant_id,
+                    session_id,
+                )
+            return rag_agent(dia, msg, is_stream, session_id=session_id, **req)
+
         async def stream():
             """Yield SSE-formatted chunks from the async chat generator."""
             nonlocal dia, msg, req, conv
@@ -1745,7 +1940,7 @@ async def session_completion(chat_id_in_arg=""):
                     #v0.23.0 风格的流式输出：发送累积的回答文本，并根据较新的 start_to_think/end_to_think 事件重建原始的 <think>...</think> 标记。
                     legacy_answer = ""
                     final_answer = None
-                    async for ans in rag_agent(dia, msg, True, session_id=session_id, **req):
+                    async for ans in _answer_generator(True):
                         ans = _format_answer(ans)
                         if ans.get("final"):
                             final_answer = ans
@@ -1786,7 +1981,7 @@ async def session_completion(chat_id_in_arg=""):
                         payload = _sanitize_json_floats({"code": 0, "message": "", "data": final_chunk})
                         yield "data:" + json.dumps(payload, ensure_ascii=False) + "\n\n"
                 else:
-                    async for ans in rag_agent(dia, msg, True, session_id=session_id, **req):
+                    async for ans in _answer_generator(True):
                         ans = _format_answer(ans)
                         if ans.get("start_to_think"):
                             in_think = True
@@ -1814,7 +2009,7 @@ async def session_completion(chat_id_in_arg=""):
             return resp
 
         answer = None
-        async for ans in rag_agent(dia, msg, False, session_id=session_id, **req):
+        async for ans in _answer_generator(False):
             answer = _format_answer(ans)
             if conv is not None and store_history_messages:
                 _attach_trace_id(conv, trace_id)

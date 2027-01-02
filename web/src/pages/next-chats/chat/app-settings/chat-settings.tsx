@@ -59,6 +59,10 @@ export function ChatSettings({
       description: '',
       dataset_ids: [],
       prompt_config: {
+        chat_engine: 'llm',
+        agent_id: '',
+        agent_title: '',
+        memory_ids: [],
         quote: true,
         keyword: false,
         tts: false,
@@ -148,6 +152,12 @@ export function ChatSettings({
       ...data,
       prompt_config: {
         ...data.prompt_config,
+        chat_engine: (data?.prompt_config as any)?.chat_engine || 'llm',
+        agent_id: (data?.prompt_config as any)?.agent_id || '',
+        agent_title: (data?.prompt_config as any)?.agent_title || '',
+        memory_ids: Array.isArray((data?.prompt_config as any)?.memory_ids)
+          ? (data?.prompt_config as any).memory_ids
+          : [],
         web_search_provider: getWebSearchProvider(data.prompt_config),
         reference_metadata: normalizedReferenceMetadata,
       },
