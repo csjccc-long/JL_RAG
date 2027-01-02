@@ -1,15 +1,12 @@
+import { Authorization } from '@/constants/authorization';
 import { cn } from '@/lib/utils';
-import { Mic } from 'lucide-react';
-import {
-  CSSProperties,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
-import { createPortal } from 'react-dom';
+import api from '@/utils/api';
+import { getAuthorization } from '@/utils/authorization-util';
+import { Mic, Square } from 'lucide-react';
+import { useCallback, useRef, useState } from 'react';
 import { Button } from './button';
-import GlyphMoundVoiceInput from './glyph-mound-voice-input';
+import { convertBlobToWav16k } from './glyph-mound-voice-input';
+import message from './message';
 
 export const AudioButton = ({
   onOk,
@@ -18,107 +15,95 @@ export const AudioButton = ({
   onOk?: (transcript: string) => void;
   testId?: string;
 }) => {
-  const [open, setOpen] = useState(false);
-  const [panelPos, setPanelPos] = useState<{
-    left: number;
-    bottom: number;
-  } | null>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
+  const [recording, setRecording] = useState(false);
+  const [processing, setProcessing] = useState(false);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
 
-  const updatePos = useCallback(() => {
-    const rect = triggerRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const panelW = Math.min(420, window.innerWidth - 24);
-    const rawLeft = rect.right - panelW;
-    const clampedLeft = Math.max(
-      12,
-      Math.min(rawLeft, window.innerWidth - panelW - 12),
-    );
-    const bottom = Math.max(12, window.innerHeight - rect.top + 12);
-    setPanelPos({ left: clampedLeft, bottom });
-  }, []);
+  const stopStream = () => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+  };
 
-  useEffect(() => {
-    if (!open) return;
-    updatePos();
-    const onResizeOrScroll = () => updatePos();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    const onMouseDown = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (
-        triggerRef.current &&
-        !triggerRef.current.contains(target) &&
-        panelRef.current &&
-        !panelRef.current.contains(target)
-      ) {
-        setOpen(false);
-      }
-    };
-    window.addEventListener('resize', onResizeOrScroll);
-    window.addEventListener('scroll', onResizeOrScroll, true);
-    window.addEventListener('keydown', onKeyDown);
-    document.addEventListener('mousedown', onMouseDown);
-    return () => {
-      window.removeEventListener('resize', onResizeOrScroll);
-      window.removeEventListener('scroll', onResizeOrScroll, true);
-      window.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('mousedown', onMouseDown);
-    };
-  }, [open, updatePos]);
-
-  const panelStyle: CSSProperties = panelPos
-    ? {
-        position: 'fixed',
-        left: panelPos.left,
-        bottom: panelPos.bottom,
-        zIndex: 9999,
-      }
-    : { position: 'fixed', left: -9999, bottom: -9999, zIndex: 9999 };
+  const toggle = useCallback(async () => {
+    if (processing) return;
+    if (recording) {
+      recorderRef.current?.stop();
+      setRecording(false);
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      message.error('当前浏览器不支持麦克风录音');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      chunksRef.current = [];
+      const rec = new MediaRecorder(stream);
+      recorderRef.current = rec;
+      rec.ondataavailable = (e) => {
+        if (e.data.size > 0) chunksRef.current.push(e.data);
+      };
+      rec.onstop = async () => {
+        stopStream();
+        const blob = new Blob(chunksRef.current, {
+          type: rec.mimeType || 'audio/webm',
+        });
+        if (!blob.size) return;
+        setProcessing(true);
+        try {
+          const wav = await convertBlobToWav16k(blob).catch(() => blob);
+          const file = new File(
+            [wav],
+            wav.type === 'audio/wav' ? 'recording.wav' : 'recording.webm',
+            { type: wav.type || 'audio/wav' },
+          );
+          const formData = new FormData();
+          formData.append('file', file);
+          formData.append('stream', 'false');
+          const resp = await fetch(api.chatsTranscriptions, {
+            method: 'POST',
+            headers: { [Authorization]: getAuthorization() },
+            body: formData,
+          });
+          const { data, code, message: errMsg } = await resp.json();
+          if (code === 0 && data?.text) {
+            const text = String(data.text);
+            if (text.startsWith('**ERROR**')) {
+              message.error(text.replace(/^\*\*ERROR\*\*:\s*/, ''));
+            } else {
+              onOk?.(text);
+            }
+          } else if (errMsg) {
+            message.error(errMsg);
+          }
+        } finally {
+          setProcessing(false);
+        }
+      };
+      rec.start();
+      setRecording(true);
+    } catch {
+      stopStream();
+      message.error('无法访问麦克风，请检查浏览器权限');
+    }
+  }, [onOk, processing, recording]);
 
   return (
-    <div className="relative flex items-center justify-center">
-      <Button
-        ref={triggerRef}
-        type="button"
-        variant="ghost"
-        size="icon"
-        data-testid={testId}
-        aria-label="语音输入"
-        aria-expanded={open}
-        onClick={() => {
-          updatePos();
-          setOpen((prev) => !prev);
-        }}
-        className={cn(
-          'size-8 rounded-full transition-colors',
-          open && 'bg-accent-primary/15 text-accent-primary',
-        )}
-      >
-        <Mic className="size-4" />
-      </Button>
-
-      {open && typeof document !== 'undefined'
-        ? createPortal(
-            <div
-              ref={panelRef}
-              style={panelStyle}
-              className="animate-in fade-in zoom-in-95 slide-in-from-bottom-2 duration-200"
-            >
-              <GlyphMoundVoiceInput
-                variant="glyph"
-                autoStart
-                onTranscript={(text) => {
-                  onOk?.(text);
-                }}
-                onClose={() => setOpen(false)}
-              />
-            </div>,
-            document.body,
-          )
-        : null}
-    </div>
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      data-testid={testId}
+      onClick={() => void toggle()}
+      className={cn(
+        'size-8 rounded-full',
+        recording && 'bg-accent-primary/15 text-accent-primary',
+      )}
+    >
+      {recording ? <Square className="size-3.5" /> : <Mic className="size-4" />}
+    </Button>
   );
 };

@@ -37,7 +37,7 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import storage from '@/utils/authorization-util';
-import { AudioButton } from '../ui/audio-button';
+import { useInlineVoiceDictation } from '../ui/glyph-mound-voice-input';
 import { EffortSlider } from '../effort-slider';
 import { MemoryModeChip } from './memory-mode-chip';
 import { PromptSparkLight } from './prompt-spark-light';
@@ -102,9 +102,7 @@ export function NextMessageInput({
 }: NextMessageInputProps) {
   const { t } = useTranslation();
   const [files, setFiles] = React.useState<File[]>([]);
-  const [audioInputValue, setAudioInputValue] = React.useState<string | null>(
-    null,
-  );
+  const composerFormRef = useRef<HTMLFormElement>(null);
 
   const [enableThinking, setEnableThinking] = useState(() =>
     storage.getThinkingLevel(),
@@ -190,26 +188,22 @@ export function NextMessageInput({
     });
   }, [onPressEnter, enableThinking, enableInternet, showInternet]);
 
-  useEffect(() => {
-    if (audioInputValue !== null) {
+  const handleVoiceStreamText = useCallback(
+    (nextText: string) => {
       onInputChange({
-        target: { value: audioInputValue },
+        target: { value: nextText },
       } as React.ChangeEvent<HTMLTextAreaElement>);
+    },
+    [onInputChange],
+  );
 
-      setTimeout(() => {
-        pressEnter();
-        setAudioInputValue(null);
-      }, 0);
-    }
-  }, [
-    audioInputValue,
-    onInputChange,
-    onPressEnter,
-    enableThinking,
-    enableInternet,
-    showInternet,
-    pressEnter,
-  ]);
+  const voice = useInlineVoiceDictation({
+    currentValue: value,
+    onStreamText: handleVoiceStreamText,
+    hostRef: composerFormRef,
+    textareaRef,
+    variant: 'glyph',
+  });
 
   const onFileReject = React.useCallback((file: File, message: string) => {
     toast(message, {
@@ -275,20 +269,45 @@ export function NextMessageInput({
       </FileUploadDropzone>
 
       <form
+        ref={composerFormRef}
         onSubmit={onSubmit}
         className={cn(
           'group/composer relative isolate flex w-full flex-col gap-2 overflow-hidden rounded-2xl',
           'border bg-bg-component/95 px-3.5 py-2.5',
           'backdrop-blur-md transition-all duration-300 outline-none',
-          isThinkingMax
-            ? 'border-accent-primary/45 shadow-[0_6px_28px_-6px_rgb(var(--accent-primary)/0.28)]'
-            : 'border-border-default/70 shadow-[0_2px_12px_rgba(0,0,0,0.04)] focus-within:border-text-secondary/40 focus-within:shadow-[0_4px_24px_rgba(0,0,0,0.08)]',
+          voice.live && 'min-h-[128px] justify-between border-accent-primary/45 shadow-[0_8px_28px_-8px_rgb(var(--accent-primary)/0.28)]',
+          !voice.live &&
+            (isThinkingMax
+              ? 'border-accent-primary/45 shadow-[0_6px_28px_-6px_rgb(var(--accent-primary)/0.28)]'
+              : 'border-border-default/70 shadow-[0_2px_12px_rgba(0,0,0,0.04)] focus-within:border-text-secondary/40 focus-within:shadow-[0_4px_24px_rgba(0,0,0,0.08)]'),
         )}
       >
         <PromptSparkLight
           active={isThinkingMax}
           chargeRef={sparkChargeRef}
         />
+        {/* 内嵌于输入框底部的字符砂丘声波 + 发光粒子流 Canvas 层 */}
+        <canvas
+          ref={voice.canvasRef}
+          aria-hidden
+          className="pointer-events-none absolute inset-0 z-[5]"
+        />
+        {/* 语音态右上角实时计时器 / thinking 脉冲指示器 */}
+        <div
+          aria-hidden={!voice.live}
+          className={cn(
+            'pointer-events-none absolute right-3.5 top-2.5 z-20 flex items-center gap-1.5 text-[11px] tabular-nums text-text-secondary transition-opacity duration-300',
+            voice.live ? 'opacity-100' : 'opacity-0',
+          )}
+        >
+          <span
+            className={cn(
+              'block size-1.5 rounded-full bg-accent-primary',
+              voice.phase === 'thinking' && 'animate-pulse',
+            )}
+          />
+          <span>{voice.status}</span>
+        </div>
         {resize === 'vertical' && (
           <button
             type="button"
@@ -331,13 +350,17 @@ export function NextMessageInput({
           data-testid="chat-textarea"
           value={value}
           onChange={handleTextareaChange}
-          placeholder={t('chat.messagePlaceholder')}
-          className="
-            relative z-10 !min-h-[42px] max-h-[360px] w-full resize-none overflow-auto
-            border-0 bg-transparent px-1 py-1 text-[15px] leading-relaxed md:text-[15px]
-            !outline-none !shadow-none !ring-0 !ring-offset-0
-            placeholder:text-text-disabled
-          "
+          placeholder={
+            voice.phase === 'listening'
+              ? '正在聆听…'
+              : voice.phase === 'thinking'
+                ? '正在识别语音…'
+                : t('chat.messagePlaceholder')
+          }
+          className={cn(
+            'relative z-10 !min-h-[42px] max-h-[360px] w-full resize-none overflow-auto border-0 bg-transparent px-1 py-1 text-[15px] leading-relaxed md:text-[15px] !outline-none !shadow-none !ring-0 !ring-offset-0 placeholder:text-text-disabled',
+            voice.live && 'pr-16',
+          )}
           disabled={isUploading || disabled || sendLoading}
           onKeyDown={handleKeyDown}
           resize={resize === 'vertical' ? 'none' : resize}
@@ -426,12 +449,77 @@ export function NextMessageInput({
             </Button>
           ) : (
             <div className="flex shrink-0 items-center gap-1">
-              <AudioButton
-                onOk={(value) => {
-                  setAudioInputValue(value);
-                }}
-                testId="chat-detail-audio-toggle"
-              />
+              <button
+                type="button"
+                onClick={voice.toggle}
+                data-testid="chat-detail-audio-toggle"
+                aria-label={
+                  voice.phase === 'listening'
+                    ? '停止录音'
+                    : voice.phase === 'thinking'
+                      ? '正在识别语音'
+                      : '开始语音输入'
+                }
+                className={cn(
+                  'relative grid size-9 place-items-center rounded-full outline-none transition-[background-color,color,transform] duration-200 active:scale-95',
+                  voice.live
+                    ? 'bg-accent-primary/18 text-accent-primary ring-1 ring-accent-primary/40'
+                    : 'text-text-secondary hover:bg-bg-card hover:text-text-primary',
+                )}
+              >
+                <span
+                  className={cn(
+                    'absolute inset-0 grid place-items-center transition-[opacity,transform]',
+                    !voice.live
+                      ? 'scale-100 opacity-100 duration-200 delay-100'
+                      : 'scale-75 opacity-0 duration-150 delay-0',
+                  )}
+                >
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden
+                  >
+                    <rect x="9" y="2.5" width="6" height="12" rx="3" />
+                    <path d="M5 11a7 7 0 0 0 14 0" />
+                    <path d="M12 18v3.5" />
+                  </svg>
+                </span>
+                <span
+                  className={cn(
+                    'absolute inset-0 grid place-items-center transition-[opacity,transform]',
+                    voice.phase === 'listening'
+                      ? 'scale-100 opacity-100 duration-200 delay-100'
+                      : 'scale-75 opacity-0 duration-150 delay-0',
+                  )}
+                >
+                  <span className="block size-2.5 rounded-[2.5px] bg-current" />
+                </span>
+                <span
+                  className={cn(
+                    'absolute inset-0 grid place-items-center transition-[opacity,transform]',
+                    voice.phase === 'thinking'
+                      ? 'scale-100 opacity-100 duration-200 delay-100'
+                      : 'scale-75 opacity-0 duration-150 delay-0',
+                  )}
+                >
+                  <span className="flex gap-[3px]">
+                    {[0, 1, 2].map((d) => (
+                      <span
+                        key={d}
+                        className="block size-[3.5px] animate-pulse rounded-full bg-current"
+                        style={{ animationDelay: `${d * 160}ms` }}
+                      />
+                    ))}
+                  </span>
+                </span>
+              </button>
 
               <Button
                 size="icon"

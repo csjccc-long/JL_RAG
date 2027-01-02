@@ -139,14 +139,14 @@ const MessageItem = ({
                   isPerson
                   name={nickname}
                 />
-              ) : waiting ? (
+              ) : isAssistant && loading ? (
                 <ThinkingAvatar size={36} className="text-accent-primary" />
               ) : (
                 <ChatMascotAvatar
                   seed={avatarSeed}
                   customAvatar={avatarDialog}
                   size={34}
-                  thinking={loading && isAssistant}
+                  thinking={false}
                 />
               )}
             </div>

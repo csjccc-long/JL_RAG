@@ -215,14 +215,14 @@ function MessageItem({
                 name={nickname}
                 isPerson
               />
-            ) : (sendLoading || loading) && isEmpty(messageContent) ? (
+            ) : isAssistant && loading ? (
               <ThinkingAvatar size={38} className="text-accent-primary" />
             ) : (
               <ChatMascotAvatar
                 variant="fluffy"
                 seed={avatarSeed || agentName || conversationId || 'ops'}
                 size={38}
-                thinking={loading && isAssistant}
+                thinking={false}
               />
             ))}
           <section className="flex-col gap-2 flex-1">
