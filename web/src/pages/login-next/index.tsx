@@ -330,12 +330,13 @@ const Login = () => {
       }
     });
   type FormValues = z.infer<typeof FormSchema>;
+  const isDemoMode = import.meta.env.VITE_DEMO === '1';
   const form = useForm<FormValues>({
     defaultValues: {
       nickname: '',
-      email: '',
-      password: '',
-      remember: false,
+      email: isDemoMode ? 'csj4fc@gmail.com' : '',
+      password: isDemoMode ? 'demo123456' : '',
+      remember: isDemoMode,
     },
     resolver: zodResolver(FormSchema),
   });

@@ -2,6 +2,8 @@
 
 .hr-riffle {
   position: relative;
+  z-index: 1;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -17,7 +19,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: visible;
+  overflow: hidden;
+  padding-top: 12px;
 }
 
 /* 关键：flex: none 防止被 flex 容器压缩，确保 SVG 盒体与绝对定位文件夹卡片永远 1:1 同坐标系缩放 */

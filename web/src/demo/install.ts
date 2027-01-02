@@ -21,8 +21,8 @@ const DEMO = (import.meta.env.VITE_DEMO as string | undefined) === '1';
 const DEMO_TOKEN = 'demo-token';
 const DEMO_USER = {
   avatar: null,
-  name: '演示用户',
-  email: 'demo@jinliu.ai',
+  name: 'csjccc.long',
+  email: 'csj4fc@gmail.com',
 };
 
 const store: {
@@ -62,25 +62,7 @@ type DemoDefaultModel = {
   model_provider: string;
 };
 
-const seedDefaultModels = (): DemoDefaultModel[] => {
-  const models = ((fixtures as Json).models?.data ?? []) as Json[];
-  const pick = (type: string) =>
-    models.find((model) => (model.model_type ?? []).includes(type));
-  return ['chat', 'embedding'].flatMap((type) => {
-    const model = pick(type);
-    return model
-      ? [
-          {
-            model_type: type,
-            model_id: model.model_id ?? '',
-            model_name: model.name,
-            model_instance: model.instance_name,
-            model_provider: model.provider_name,
-          },
-        ]
-      : [];
-  });
-};
+const seedDefaultModels = (): DemoDefaultModel[] => [];
 
 const readDemoState = (): Json => {
   try {
@@ -670,24 +652,227 @@ const resolveApi = (
   if (path === '/api/v1/auth/logout') return ok(true);
 
   if (path === '/api/v1/users/me') {
-    return verb === 'GET' ? f.user : ok(true);
-  }
-  if (path === '/api/v1/users/me/models') return f.tenantInfo;
-  if (path === '/api/v1/tenants') return f.tenants;
-  if (path === '/api/v1/system/version') return f.systemVersion;
-  if (path === '/api/v1/models') return f.models;
-  // 系统模型设置：默认模型要能"改完就生效、刷新还在"，否则只是假成功
-  if (path === '/api/v1/models/default') {
     if (verb === 'GET') {
       return ok({
-        models: demoDefaultModels.map((model) => ({ ...model, enable: true })),
+        ...(f.user?.data ?? {}),
+        email: DEMO_USER.email,
+        nickname: DEMO_USER.name,
+        avatar: null,
       });
     }
-    return resolveDefaultModelPatch(body);
+    return ok(true);
+  }
+  if (path === '/api/v1/users/me/models') {
+    // 演示环境不展示任何已配置的模型或 API 绑定，全部置空
+    return ok({
+      ...(f.tenantInfo?.data ?? {}),
+      name: DEMO_USER.name,
+      llm_id: '',
+      embd_id: '',
+      asr_id: '',
+      img2txt_id: '',
+      rerank_id: '',
+      tts_id: '',
+      ocr_id: '',
+      tenant_llm_id: null,
+      tenant_embd_id: null,
+      tenant_asr_id: null,
+      tenant_img2txt_id: null,
+      tenant_rerank_id: null,
+      tenant_tts_id: null,
+      tenant_ocr_id: null,
+    });
+  }
+  if (path === '/api/v1/tenants') {
+    const list = Array.isArray(f.tenants?.data) ? f.tenants.data : [];
+    return ok(
+      list.map((t: Json) => ({
+        ...t,
+        nickname: DEMO_USER.name,
+        email: DEMO_USER.email,
+      })),
+    );
+  }
+  if (path === '/api/v1/system/version') return f.systemVersion;
+  if (path === '/api/v1/system/config') {
+    return ok({ registerEnabled: 1, disablePasswordLogin: false });
+  }
+  if (path === '/api/v1/system/tokens') return ok([]);
+  if (path === '/api/v1/langfuse/api-key') return ok(null);
+  if (path === '/api/v1/auth/login/channels') return ok([]);
+  // 演示环境：已配置模型与模型实例全部置空，不暴露任何模型 API 信息
+  if (path === '/api/v1/models') return ok([]);
+  if (path === '/api/v1/models/default') {
+    if (verb === 'GET') {
+      return ok({ models: [] });
+    }
+    return ok(true);
   }
   if (path === '/api/v1/providers') return f.providers;
+  if (/^\/api\/v1\/providers\/[^/]+\/(instances|models)/.test(path)) {
+    return ok([]);
+  }
   if (path === '/api/v1/agents/templates') return ok(DEMO_AGENT_TEMPLATES);
   if (path === '/api/v1/datasets/metadata/flattened') return ok({});
+
+  // 搜索应用与搜索历史演示数据
+  if (path === '/api/v1/searches') {
+    if (verb === 'GET') {
+      const demoSearches = [
+        {
+          id: 'demo-search-1',
+          name: '金流制度知识检索',
+          description: '跨知识库检索采购、财务核算与安全库存规范，支持 AI 摘要。',
+          avatar: '',
+          create_time: Date.now() - 86400_000 * 6,
+          update_time: Date.now() - 3600_000 * 2,
+          search_config: {
+            kb_ids: store.datasets.map((d) => d.id),
+            similarity_threshold: 0.2,
+            vector_similarity_weight: 0.3,
+            top_k: 1024,
+            summary: true,
+            chat_id: '',
+          },
+        },
+        {
+          id: 'demo-search-2',
+          name: '供应链与合规快查',
+          description: '面向供应商评审与审批流程的高效文档检索引擎。',
+          avatar: '',
+          create_time: Date.now() - 86400_000 * 3,
+          update_time: Date.now() - 3600_000 * 5,
+          search_config: {
+            kb_ids: store.datasets.slice(0, 1).map((d) => d.id),
+            similarity_threshold: 0.2,
+            vector_similarity_weight: 0.3,
+            top_k: 1024,
+            summary: false,
+            chat_id: '',
+          },
+        },
+      ];
+      return ok({ search_apps: demoSearches, total: demoSearches.length });
+    }
+    return ok(true);
+  }
+  const searchHistoryMatch = path.match(/^\/api\/v1\/searches\/([\w-]+)\/history$/);
+  if (searchHistoryMatch) {
+    if (verb === 'GET') {
+      return ok([
+        {
+          id: 'demo-sh-1',
+          question: '蓝海项目的内部代号和上线计划是什么？',
+          create_time: Date.now() - 3600_000 * 4,
+        },
+        {
+          id: 'demo-sh-2',
+          question: '常用生产物料的安全库存阈值是多少天？',
+          create_time: Date.now() - 3600_000 * 12,
+        },
+      ]);
+    }
+    return ok(true);
+  }
+  const searchDetailMatch = path.match(/^\/api\/v1\/searches\/([\w-]+)$/);
+  if (searchDetailMatch) {
+    if (verb === 'GET') {
+      return ok({
+        id: searchDetailMatch[1],
+        name: searchDetailMatch[1] === 'demo-search-2' ? '供应链与合规快查' : '金流制度知识检索',
+        description: '演示环境知识检索应用（离线假数据）。',
+        avatar: '',
+        search_config: {
+          kb_ids: store.datasets.map((d) => d.id),
+          similarity_threshold: 0.2,
+          vector_similarity_weight: 0.3,
+          top_k: 1024,
+          summary: true,
+          chat_id: '',
+        },
+      });
+    }
+    return ok(true);
+  }
+
+  // Hindsight 长期记忆演示数据
+  if (path === '/api/v1/hindsight/status') {
+    return ok({ enabled: true, healthy: true, mode: 'demo' });
+  }
+  if (path === '/api/v1/hindsight/banks') {
+    if (verb === 'GET') {
+      return ok({
+        banks: [
+          {
+            bank_id: 'demo-erp-core',
+            name: 'ERP 核心业务记忆库',
+            memory_count: 6,
+            created_at: new Date(Date.now() - 86400_000 * 10).toISOString(),
+          },
+          {
+            bank_id: 'demo-dev-arch',
+            name: '研发架构与安全规范',
+            memory_count: 4,
+            created_at: new Date(Date.now() - 86400_000 * 4).toISOString(),
+          },
+        ],
+      });
+    }
+    return ok(true);
+  }
+  if (/^\/api\/v1\/hindsight\/banks\/[^/]+\/memories\/list$/.test(path)) {
+    const items = [
+      {
+        id: 'hs-m-01',
+        text: '陈工是智流平台的首席架构师，负责「星河计划-Alpha」项目，该项目预算上限为210万元人民币，截止日期为 2027 年 Q2。',
+        fact_type: 'observation',
+        created_at: '2027-01-02T13:00:54Z',
+        entities: ['陈工', '星河计划-Alpha'],
+      },
+      {
+        id: 'hs-m-02',
+        text: '蓝海项目内部核算代号统一映射为「蓝鲸-2026」，所有跨部门分摊凭证与供应商预付款单均需在摘要前缀标注。',
+        fact_type: 'world',
+        created_at: '2027-01-01T18:20:10Z',
+        entities: ['蓝海项目', '蓝鲸-2026'],
+      },
+      {
+        id: 'hs-m-03',
+        text: '常用 A/B 类生产物料的安全库存下限统一为 30 天滚动平均消耗量（含 5 天供应商在途缓冲）。',
+        fact_type: 'world',
+        created_at: '2026-12-30T10:15:00Z',
+        entities: ['安全库存', '采购部'],
+      },
+      {
+        id: 'hs-m-04',
+        text: '单笔付款超过 ¥50,000 自动触发财务总监与总经理双签，需校验三单匹配（PO/GRN/专票）。',
+        fact_type: 'experience',
+        created_at: '2026-12-28T14:40:22Z',
+        entities: ['三单匹配', '付款审批'],
+      },
+      {
+        id: 'hs-m-05',
+        text: '华东仓调拨单默认以 CNY 结算，仅保税区直发单保留 USD 计价并按发货日央行中间价折算。',
+        fact_type: 'world',
+        created_at: '2026-12-25T09:05:18Z',
+        entities: ['华东仓', 'CNY'],
+      },
+      {
+        id: 'hs-m-06',
+        text: '多智能体代码审查遵循零信任原则：所有自动生成代码需先通过 AST 安全扫描与强隔离沙盒测试。',
+        fact_type: 'observation',
+        created_at: '2026-12-22T16:30:00Z',
+        entities: ['代码审查', '安全沙盒'],
+      },
+    ];
+    return ok({ items, total: items.length });
+  }
+  if (/^\/api\/v1\/hindsight\/banks\/[^/]+\/stats$/.test(path)) {
+    return ok({ total_memories: 6, world: 3, experience: 1, observation: 2 });
+  }
+  if (/^\/api\/v1\/hindsight\/banks\/[^/]+\/graph$/.test(path)) {
+    return ok({ nodes: [], edges: [] });
+  }
 
   // 知识库
   if (path === '/api/v1/datasets') {
@@ -1068,7 +1253,7 @@ const installFetchBridge = () => {
       return buildCompletionStream(body);
     }
 
-    if (path.startsWith('/api/v1/')) {
+    if (path.startsWith('/api/v1/') || path.startsWith('/v1/')) {
       let body: Json = undefined;
       try {
         body = JSON.parse(String(init?.body ?? '{}'));
@@ -1090,11 +1275,7 @@ const installFetchBridge = () => {
 };
 
 const seedSession = () => {
-  if (!localStorage.getItem('Authorization')) {
-    localStorage.setItem('Authorization', 'Bearer ' + DEMO_TOKEN);
-    localStorage.setItem('token', DEMO_TOKEN);
-    localStorage.setItem('userInfo', JSON.stringify(DEMO_USER));
-  }
+  // 演示模式不自动跳过登录页：保留登录页并由表单默认预填演示账号，用户点击登录即可进入
   // 语言代码用源码里的 LanguageAbbreviation.Zh（zh-Hans），写 'zh' 会匹配不到语言包
   if (!localStorage.getItem('lng')) {
     localStorage.setItem('lng', 'zh-Hans');

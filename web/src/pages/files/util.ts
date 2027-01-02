@@ -9,20 +9,16 @@ export function isKnowledgeBaseType(sourceType: string) {
 }
 
 export function isSkillsFolder(file: IFile) {
-  return isFolderType(file.type) && file.name.toLowerCase() === 'skills';
+  const lower = file.name.toLowerCase();
+  return isFolderType(file.type) && (lower === 'skills' || lower === '.skills');
 }
 
 /**
  * The order every view of the file manager shows: the skills entry first,
- * then newest first. When the skills feature is off, its folder is hidden and
- * the caller must subtract `hiddenCount` from the server-side total.
+ * then newest first. Always keep skills/.skills visible in both Python and Go backends.
  */
-export function sortFileList(files: IFile[], skillsEnabled: boolean) {
-  const visibleFiles = skillsEnabled
-    ? files
-    : files.filter((file) => !isSkillsFolder(file));
-
-  const sortedFiles = [...visibleFiles].sort((a, b) => {
+export function sortFileList(files: IFile[], _skillsEnabled = true) {
+  const sortedFiles = [...files].sort((a, b) => {
     const aIsSkills = isSkillsFolder(a);
     const bIsSkills = isSkillsFolder(b);
 
@@ -32,5 +28,5 @@ export function sortFileList(files: IFile[], skillsEnabled: boolean) {
     return (b.create_time || 0) - (a.create_time || 0);
   });
 
-  return { files: sortedFiles, hiddenCount: files.length - visibleFiles.length };
+  return { files: sortedFiles, hiddenCount: 0 };
 }

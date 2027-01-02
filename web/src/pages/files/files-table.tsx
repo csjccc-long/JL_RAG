@@ -168,7 +168,7 @@ export function FilesTable({
         const isSkillsFolder = isFolder && name.toLowerCase() === 'skills';
 
         const handleNameClick = () => {
-          if (isSkillsFolder) {
+          if (isSkillsFolder && isSkillsEnabled) {
             navigate('/files/skills');
           } else if (isFolder) {
             navigateToOtherFolder(id);

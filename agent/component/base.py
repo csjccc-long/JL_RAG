@@ -625,18 +625,22 @@ class ComponentBase(ABC):
         return self._invoke(**kwargs)
 
     def get_parent(self) -> Union[object, None]:
-        pid = self._canvas.get_component(self._id).get("parent_id")
+        cpn = self._canvas.get_component(self._id)
+        if not cpn:
+            return None
+        pid = cpn.get("parent_id")
         if not pid:
             return None
-        return self._canvas.get_component(pid)["obj"]
+        parent_cpn = self._canvas.get_component(pid)
+        return parent_cpn["obj"] if parent_cpn else None
 
     def get_upstream(self) -> List[str]:
-        cpn_nms = self._canvas.get_component(self._id)["upstream"]
-        return cpn_nms
+        cpn = self._canvas.get_component(self._id)
+        return cpn["upstream"] if cpn else []
 
     def get_downstream(self) -> List[str]:
-        cpn_nms = self._canvas.get_component(self._id)["downstream"]
-        return cpn_nms
+        cpn = self._canvas.get_component(self._id)
+        return cpn["downstream"] if cpn else []
 
     @staticmethod
     def string_format(content: str, kv: dict[str, str]) -> str:

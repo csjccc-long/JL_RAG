@@ -302,7 +302,7 @@ const MemoriesTab = ({ bank }: MemoriesTabProps) => {
 
         <OrbitalPanel id="memories">
       <Card>
-        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
+        <CardHeader className="relative z-20 flex flex-row flex-wrap items-start justify-between gap-3">
           <div>
             <CardTitle className="text-base">
               {t('hindsight.memoriesTitle')}
@@ -315,7 +315,7 @@ const MemoriesTab = ({ bank }: MemoriesTabProps) => {
             <CardDescription>{t('hindsight.memoriesHint')}</CardDescription>
           </div>
           {memories?.length ? (
-            <div className="inline-flex items-center rounded-lg border border-border-default/65 bg-bg-card/50 p-0.5 text-xs">
+            <div className="relative z-20 inline-flex items-center rounded-lg border border-border-default/65 bg-bg-card/50 p-0.5 text-xs">
               <button
                 type="button"
                 onClick={() => setViewMode('riffle')}

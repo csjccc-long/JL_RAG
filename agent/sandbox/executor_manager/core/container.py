@@ -106,13 +106,20 @@ async def _prepare_container(name: str, language: SupportLanguage) -> bool:
 
 async def create_container(name: str, language: SupportLanguage) -> bool:
     """Asynchronously create a container"""
+    runtime = (os.getenv("SANDBOX_RUNTIME") or "runsc").strip()
+    pids_limit = (os.getenv("SANDBOX_PIDS_LIMIT") or "64").strip()
     create_args = [
         "docker",
         "run",
         "-d",
-        "--runtime=runsc",
+        f"--runtime={runtime}",
         "--name",
         name,
+        "--network=none",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges:true",
+        "--pids-limit",
+        pids_limit,
         "--read-only",
         "--tmpfs",
         "/workspace:rw,exec,size=100M,uid=65534,gid=65534",

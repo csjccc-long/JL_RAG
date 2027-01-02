@@ -12,6 +12,8 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
   ArrowRight,
+  ChevronDown,
+  ChevronUp,
   Compass,
   ExternalLink,
   Gavel,
@@ -30,7 +32,7 @@ import { Routes } from '@/routes';
 
 const LazyCursorSwarmIntro = lazy(() => import('./cursor-swarm-intro'));
 import GrokPromptBar from './grok-prompt-bar';
-import GrokResultView, {
+import {
   buildConclusion,
   IRunHistoryEntry,
 } from './grok-result-view';
@@ -44,6 +46,7 @@ import { useTeamProgress } from './hooks/use-team-progress';
 import { useTeamRun } from './hooks/use-team-run';
 import NewTeamDialog from './new-team-dialog';
 import { PROCESS_ICONS } from './process-menu';
+import TeamLiveCollabStage from './team-live-collab-stage';
 import { teamKey } from './team-list';
 import {
   buildBoardCards,
@@ -120,6 +123,7 @@ const AgentTeamPage = () => {
   const [studioWide, setStudioWide] = useState(false);
   const autoCollapsedForWideRef = useRef(false);
   const [focusedCardId, setFocusedCardId] = useState<string>();
+  const [topologyExpanded, setTopologyExpanded] = useState(false);
   const [runHistory, setRunHistory] = useState<IRunHistoryEntry[]>([]);
   const autoRunRef = useRef(false);
   const [showIntro, setShowIntro] = useState<boolean>(
@@ -167,12 +171,12 @@ const AgentTeamPage = () => {
     setPendingAgent(undefined);
   }, [teams, pendingAgent]);
 
-  // 开始执行时自动展开右侧执行看板并切到实时执行流程
+  // 每次任务下发时，原地平滑展开对话框上方的「协作编排」容器（不再切换整个页面布局或强弹旧抽屉）
   useEffect(() => {
-    if (!running) return;
-    setStudioOpen(true);
-    setStudioTab('timeline');
-  }, [running]);
+    if (running || query) {
+      setTopologyExpanded(true);
+    }
+  }, [running, query]);
 
   const cards = useMemo(
     () =>
@@ -256,6 +260,7 @@ const AgentTeamPage = () => {
     reset?.();
     setActiveRunTeamKey(undefined);
     setFocusedCardId(undefined);
+    setTopologyExpanded(false);
   }, [running, archiveCurrentRun, reset]);
 
   const handleOpenCreate = useCallback(() => {
@@ -593,202 +598,181 @@ const AgentTeamPage = () => {
         </header>
 
         <div className="gk-stage-scroll" data-testid="agent-team-stage">
-          {!hasThread ? (
-            <div className="gk-hero">
-              <div className="gk-hero-head">
-                <span className="gk-hero-kicker">
-                  <img
-                    src="/logo.svg?v=zhiliurag"
-                    alt="logo"
-                    className="gk-hero-kicker-logo dark:invert"
-                  />
-                  <span>智流RAG · {t('flow.agentTeam.page.title')}</span>
-                </span>
-                <h2 className="gk-hero-title">
-                  {selectedTeam
-                    ? selectedTeam.agentTitle
-                    : t('flow.agentTeam.page.title')}
-                </h2>
-                <p className="gk-hero-sub">
-                  {selectedTeam
-                    ? t(
-                        `flow.agentTeam.process.${selectedTeam.process}.description`,
-                      )
-                    : t('flow.agentTeam.page.description')}
-                </p>
-              </div>
+          <div
+            className={`gk-hero ${hasThread && topologyExpanded ? 'gk-hero--expanded' : ''}`}
+          >
+            <div className="gk-hero-head">
+              <span className="gk-hero-kicker">
+                <img
+                  src="/logo.svg?v=zhiliurag"
+                  alt="logo"
+                  className="gk-hero-kicker-logo dark:invert"
+                />
+                <span>智流RAG · {t('flow.agentTeam.page.title')}</span>
+              </span>
+              <h2 className="gk-hero-title">
+                {selectedTeam
+                  ? selectedTeam.agentTitle
+                  : t('flow.agentTeam.page.title')}
+              </h2>
+              <p className="gk-hero-sub">
+                {selectedTeam
+                  ? t(
+                      `flow.agentTeam.process.${selectedTeam.process}.description`,
+                    )
+                  : t('flow.agentTeam.page.description')}
+              </p>
+            </div>
 
-              {/* 可视化协作编排拓扑预览条 */}
-              {selectedTeam ? (
-                <div
-                  className="gk-topology-card"
-                  data-process={selectedTeam.process}
-                >
-                  <div className="gk-topology-head">
-                    <span className="gk-topology-label">
-                      {SelectedIcon ? (
-                        <SelectedIcon
-                          size={13}
-                          className="text-[var(--proc-fg,var(--gk-brand))]"
-                        />
-                      ) : null}
-                      <span>
-                        {t(
-                          `flow.agentTeam.process.${selectedTeam.process}.label`,
-                        )}{' '}
-                        · 协作编排
-                      </span>
+            {/* 对话框上方的「协作编排」容器：不改页面布局，每次任务下发原地平滑展开呈现全部动效与 Git 流程图 */}
+            {selectedTeam ? (
+              <div
+                className={`gk-topology-card ${
+                  hasThread && topologyExpanded ? 'gk-topology-card--expanded' : ''
+                }`}
+                data-process={selectedTeam.process}
+              >
+                <div className="gk-topology-head">
+                  <span className="gk-topology-label">
+                    {SelectedIcon ? (
+                      <SelectedIcon
+                        size={13}
+                        className="text-[var(--proc-fg,var(--gk-brand))]"
+                      />
+                    ) : null}
+                    <span>
+                      {t(
+                        `flow.agentTeam.process.${selectedTeam.process}.label`,
+                      )}{' '}
+                      · 协作编排
                     </span>
+                    {hasThread && query ? (
+                      <span className="ml-2 max-w-[320px] truncate rounded-full bg-black/5 px-2.5 py-0.5 text-[11px] font-medium text-[var(--gk-text)] dark:bg-white/10">
+                        {query}
+                      </span>
+                    ) : null}
+                  </span>
+                  <div className="flex items-center gap-2">
                     <span className="gk-topology-meta">
                       {selectedTeam.workers.length} 位智能体 · 最大委派{' '}
                       {selectedTeam.maxDelegations} 次
                     </span>
-                  </div>
-
-                  <div className="gk-topology-flow">
-                    {topologyHubLabel ? (
-                      <>
-                        <span className="gk-topo-hub">
-                          {SelectedIcon ? <SelectedIcon size={13} /> : null}
-                          <span>{topologyHubLabel}</span>
-                        </span>
-                        <ArrowRight size={14} className="gk-topo-arrow" />
-                      </>
+                    {hasThread ? (
+                      <button
+                        type="button"
+                        onClick={() => setTopologyExpanded((v) => !v)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-black/10 px-2 py-0.5 text-[11px] font-medium transition hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/10"
+                      >
+                        {topologyExpanded ? (
+                          <>
+                            <ChevronUp size={12} />
+                            收起过程
+                          </>
+                        ) : (
+                          <>
+                            <ChevronDown size={12} />
+                            展开过程
+                          </>
+                        )}
+                      </button>
                     ) : null}
-
-                    {selectedTeam.workers.map((worker, idx) => {
-                      const roleTag = memberRoleBadge(
-                        selectedTeam.process,
-                        idx,
-                      );
-                      const isSeq = selectedTeam.process === 'sequential';
-                      return (
-                        <Fragment key={worker.id}>
-                          <span
-                            className="gk-member-chip"
-                            title={
-                              worker.description ||
-                              worker.role ||
-                              worker.name ||
-                              worker.id
-                            }
-                          >
-                            <ChatMascotAvatar
-                              seed={
-                                worker.agent_id || worker.id || worker.name || ''
-                              }
-                              size={22}
-                              animateEyes={false}
-                            />
-                            <span className="max-w-[128px] truncate">
-                              {worker.name || worker.id}
-                            </span>
-                            {roleTag ? (
-                              <span className="gk-member-role-tag">
-                                {roleTag}
-                              </span>
-                            ) : null}
-                          </span>
-                          {isSeq && idx < selectedTeam.workers.length - 1 ? (
-                            <ArrowRight size={13} className="gk-topo-arrow" />
-                          ) : null}
-                        </Fragment>
-                      );
-                    })}
-
-                    {selectedTeam.judge ? (
-                      <>
-                        <ArrowRight size={14} className="gk-topo-arrow" />
-                        <span className="gk-topo-hub">
-                          <Gavel size={13} />
-                          <span>裁决 · {selectedTeam.judge}</span>
-                        </span>
-                      </>
-                    ) : null}
-
-                    <button
-                      type="button"
-                      className="gk-member-edit-chip"
-                      onClick={() => openStudioWithTab('config')}
-                    >
-                      <Plus size={12} />
-                      <span>调整成员</span>
-                    </button>
                   </div>
                 </div>
-              ) : null}
 
-              <GrokPromptBar
-                value={task}
-                onChange={setTask}
-                onSubmit={handleRun}
-                onStop={stop}
-                running={running}
-                disabled={!selectedTeam}
-                process={selectedTeam?.process}
-                processSaving={setProcess.isPending}
-                onProcessChange={handleProcessChange}
-                memberCount={selectedTeam?.workers.length ?? 0}
-                onOpenMembers={() => openStudioWithTab('config')}
-                menuPlacement="down"
-              />
+                <div className="gk-topology-flow">
+                  {topologyHubLabel ? (
+                    <>
+                      <span className="gk-topo-hub">
+                        {SelectedIcon ? <SelectedIcon size={13} /> : null}
+                        <span>{topologyHubLabel}</span>
+                      </span>
+                      <ArrowRight size={14} className="gk-topo-arrow" />
+                    </>
+                  ) : null}
 
-              {setProcess.error ? (
-                <p className="text-xs text-[var(--gk-error)]">
-                  {t('flow.agentTeam.page.processFailed')}
-                </p>
-              ) : null}
-
-              {/* 三列结构化场景模板卡 */}
-              {selectedTeam ? (
-                <div className="gk-suggestions-grid">
-                  {QUICK_PROMPT_CARDS.map((item) => {
-                    const CardIcon = item.icon;
+                  {selectedTeam.workers.map((worker, idx) => {
+                    const roleTag = memberRoleBadge(
+                      selectedTeam.process,
+                      idx,
+                    );
+                    const isSeq = selectedTeam.process === 'sequential';
                     return (
-                      <button
-                        key={item.title}
-                        type="button"
-                        className="gk-suggestion-card"
-                        onClick={() => setTask(item.prompt)}
-                      >
-                        <div className="gk-suggestion-top">
-                          <span className="gk-suggestion-icon">
-                            <CardIcon size={14} />
+                      <Fragment key={worker.id}>
+                        <span
+                          className="gk-member-chip"
+                          title={
+                            worker.description ||
+                            worker.role ||
+                            worker.name ||
+                            worker.id
+                          }
+                        >
+                          <ChatMascotAvatar
+                            seed={
+                              worker.agent_id || worker.id || worker.name || ''
+                            }
+                            variant="fluffy"
+                            size={22}
+                            animateEyes={false}
+                          />
+                          <span className="max-w-[128px] truncate">
+                            {worker.name || worker.id}
                           </span>
-                          <span className="gk-suggestion-tag">{item.tag}</span>
-                        </div>
-                        <span className="gk-suggestion-title">
-                          {item.title}
+                          {roleTag ? (
+                            <span className="gk-member-role-tag">
+                              {roleTag}
+                            </span>
+                          ) : null}
                         </span>
-                        <span className="gk-suggestion-desc">
-                          {item.prompt}
-                        </span>
-                      </button>
+                        {isSeq && idx < selectedTeam.workers.length - 1 ? (
+                          <ArrowRight size={13} className="gk-topo-arrow" />
+                        ) : null}
+                      </Fragment>
                     );
                   })}
-                </div>
-              ) : null}
-            </div>
-          ) : (
-            <GrokResultView
-              team={selectedTeam}
-              query={query}
-              cards={cards}
-              snapshot={snapshot}
-              answer={answer}
-              error={error}
-              running={running}
-              history={teamHistory}
-              onOpenStudio={(focusId) =>
-                openStudioWithTab('timeline', focusId)
-              }
-              onRerun={(prompt) => dispatchPrompt(prompt)}
-            />
-          )}
-        </div>
 
-        {hasThread ? (
-          <div className="gk-composer-dock">
+                  {selectedTeam.judge ? (
+                    <>
+                      <ArrowRight size={14} className="gk-topo-arrow" />
+                      <span className="gk-topo-hub">
+                        <Gavel size={13} />
+                        <span>裁决 · {selectedTeam.judge}</span>
+                      </span>
+                    </>
+                  ) : null}
+
+                  <button
+                    type="button"
+                    className="gk-member-edit-chip"
+                    onClick={() => openStudioWithTab('config')}
+                  >
+                    <Plus size={12} />
+                    <span>调整成员</span>
+                  </button>
+                </div>
+
+                {/* 任务下发后平滑展开的实时多智能体协作舞台 + 右侧 Git 提交图 */}
+                <div
+                  className="gk-topology-expand-wrap"
+                  data-open={String(hasThread && topologyExpanded)}
+                >
+                  <div className="gk-topology-expand-inner">
+                    {hasThread ? (
+                      <TeamLiveCollabStage
+                        team={selectedTeam}
+                        query={query}
+                        cards={cards}
+                        snapshot={snapshot}
+                        answer={answer}
+                        error={error}
+                        running={running}
+                      />
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            ) : null}
+
             <GrokPromptBar
               value={task}
               onChange={setTask}
@@ -801,15 +785,46 @@ const AgentTeamPage = () => {
               onProcessChange={handleProcessChange}
               memberCount={selectedTeam?.workers.length ?? 0}
               onOpenMembers={() => openStudioWithTab('config')}
-              menuPlacement="up"
+              menuPlacement={hasThread ? 'up' : 'down'}
             />
+
             {setProcess.error ? (
-              <p className="mx-auto mt-2 max-w-[820px] text-xs text-[var(--gk-error)]">
+              <p className="text-xs text-[var(--gk-error)]">
                 {t('flow.agentTeam.page.processFailed')}
               </p>
             ) : null}
+
+            {/* 三列结构化场景模板卡（保留原页面布局） */}
+            {selectedTeam ? (
+              <div className="gk-suggestions-grid">
+                {QUICK_PROMPT_CARDS.map((item) => {
+                  const CardIcon = item.icon;
+                  return (
+                    <button
+                      key={item.title}
+                      type="button"
+                      className="gk-suggestion-card"
+                      onClick={() => setTask(item.prompt)}
+                    >
+                      <div className="gk-suggestion-top">
+                        <span className="gk-suggestion-icon">
+                          <CardIcon size={14} />
+                        </span>
+                        <span className="gk-suggestion-tag">{item.tag}</span>
+                      </div>
+                      <span className="gk-suggestion-title">
+                        {item.title}
+                      </span>
+                      <span className="gk-suggestion-desc">
+                        {item.prompt}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
           </div>
-        ) : null}
+        </div>
       </main>
 
       <GrokStudioPanel

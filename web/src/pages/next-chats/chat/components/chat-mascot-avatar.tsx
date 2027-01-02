@@ -57,6 +57,15 @@ const ATLAS_ROWS = 4;
 
 export type MascotVariant = 'particles' | 'fluffy';
 
+/** 协作交互原生表情态：直接驱动双眼形状/视线与公仔本体微姿态 */
+export type MascotExpression =
+  | 'idle'
+  | 'alert'
+  | 'thinking'
+  | 'speaking'
+  | 'listening'
+  | 'happy';
+
 interface FaceSpec {
   /** 精灵图集网格坐标 (col: 0..3, row: 0..3) */
   col: number;
@@ -191,6 +200,8 @@ export interface ChatMascotAvatarProps {
   celebrate?: boolean;
   /** 是否启用球面弹簧视线跟随与自然眨眼动画 */
   animateEyes?: boolean;
+  /** 原生表情态（覆盖/强化视线方向、眨眼与本体姿态） */
+  expression?: MascotExpression;
   className?: string;
 }
 
@@ -204,6 +215,7 @@ export const ChatMascotAvatar = memo(function ChatMascotAvatar({
   showStatus = false,
   celebrate = false,
   animateEyes = true,
+  expression = 'idle',
   className,
 }: ChatMascotAvatarProps) {
   const h = hashSeed(seed || 'ops');
@@ -217,6 +229,8 @@ export const ChatMascotAvatar = memo(function ChatMascotAvatar({
   const eyeRefs = useRef<(SVGGElement | null)[]>([]);
   const thinkingRef = useRef(thinking);
   thinkingRef.current = thinking;
+  const expressionRef = useRef<MascotExpression>(expression);
+  expressionRef.current = expression;
   const specRef = useRef(spec);
   specRef.current = spec;
 
@@ -258,6 +272,34 @@ export const ChatMascotAvatar = memo(function ChatMascotAvatar({
 
       const shiftX = state.x * s.maxShiftX;
       const shiftY = state.y * s.maxShiftY;
+      const expr = expressionRef.current;
+
+      // 表情对双眼形变与倾斜的细粒度调制
+      let exprSx = 1;
+      let exprSy = 1;
+      let exprTilt = 0;
+      if (expr === 'alert') {
+        // 收到任务惊喜睁大眼睛，向上看感叹号
+        exprSx = 1.14;
+        exprSy = 1.24;
+      } else if (expr === 'thinking') {
+        // 思索时双眼略微眯起，专注望向气泡
+        exprSx = 1.04;
+        exprSy = 0.72;
+      } else if (expr === 'speaking') {
+        // 对着纸杯喊话：眼睛随说话节奏轻快微弹
+        const pulse = 0.5 + 0.5 * Math.sin(now * 0.015);
+        exprSx = 1.06 + pulse * 0.06;
+        exprSy = 0.84 + pulse * 0.14;
+      } else if (expr === 'listening') {
+        // 侧耳倾听：双眼微眯聚焦左侧纸杯，神情专注认真
+        exprSx = 1.06;
+        exprSy = 0.76;
+      } else if (expr === 'happy') {
+        // 开心完成：弯弯笑眼感
+        exprSx = 1.18;
+        exprSy = 0.54;
+      }
 
       for (let i = 0; i < 2; i += 1) {
         const g = eyeRefs.current[i];
@@ -266,16 +308,25 @@ export const ChatMascotAvatar = memo(function ChatMascotAvatar({
         const baseX = s.cx + side * s.halfGap * cosT;
         const baseY = s.cy + side * s.halfGap * sinT;
 
+        if (expr === 'listening') {
+          // 倾听时外侧眼略微上扬，内侧眼专注微压，增强侧耳神态
+          exprTilt = side === -1 ? -6 : 4;
+        } else if (expr === 'happy') {
+          exprTilt = side * -10;
+        } else {
+          exprTilt = 0;
+        }
+
         // 轻微球面近大远小透视（保持纯白胶囊饱满度）
         const depth = clamp(1 - Math.abs(state.x) * 0.14 + side * state.x * 0.08, 0.8, 1.06);
         const px = baseX + shiftX;
         const py = baseY + shiftY;
-        const sx = depth;
-        const syScale = clamp(depth * lid, 0.08, 1.06);
+        const sx = clamp(depth * exprSx, 0.75, 1.28);
+        const syScale = clamp(depth * lid * exprSy, 0.08, 1.32);
 
         g.setAttribute(
           'transform',
-          `translate(${px.toFixed(2)} ${py.toFixed(2)}) rotate(${s.tiltDeg.toFixed(1)}) scale(${sx.toFixed(3)} ${syScale.toFixed(3)})`,
+          `translate(${px.toFixed(2)} ${py.toFixed(2)}) rotate(${(s.tiltDeg + exprTilt).toFixed(1)}) scale(${sx.toFixed(3)} ${syScale.toFixed(3)})`,
         );
       }
     };
@@ -338,7 +389,25 @@ export const ChatMascotAvatar = memo(function ChatMascotAvatar({
       prev = now;
 
       if (!still) {
-        const stiffness = 135;
+        const expr = expressionRef.current;
+        if (expr === 'alert') {
+          state.tx = 0;
+          state.ty = -0.82;
+        } else if (expr === 'thinking') {
+          state.tx = 0.56 + 0.24 * Math.sin(now * 0.0024);
+          state.ty = -0.58 + 0.12 * Math.cos(now * 0.0031);
+        } else if (expr === 'speaking') {
+          state.tx = 0.78;
+          state.ty = 0.12 + 0.1 * Math.sin(now * 0.012);
+        } else if (expr === 'listening') {
+          state.tx = -0.82;
+          state.ty = 0.1 + 0.08 * Math.sin(now * 0.0055);
+        } else if (expr === 'happy') {
+          state.tx = 0;
+          state.ty = -0.18;
+        }
+
+        const stiffness = expr === 'alert' ? 220 : 135;
         const damping = 16;
         state.vx += ((state.tx - state.x) * stiffness - state.vx * damping) * dt;
         state.vy += ((state.ty - state.y) * stiffness - state.vy * damping) * dt;
@@ -410,6 +479,7 @@ export const ChatMascotAvatar = memo(function ChatMascotAvatar({
         isFluffy && 'chat-mascot--fluffy',
         thinking && 'chat-mascot--thinking',
         celebrate && 'chat-mascot--celebrate',
+        expression !== 'idle' && `chat-mascot--expr-${expression}`,
         className,
       )}
       style={{ width: size, height: size }}

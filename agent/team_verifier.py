@@ -215,6 +215,7 @@ class WorkerVerifier:
         require_json: bool = False,
         required_fields: Sequence[str] = (),
         verify_citations: bool = True,
+        enable_code_audit: bool = True,
         min_chars: int = 1,
         max_chars: int = 0,
         shield: AgentShield | None = None,
@@ -223,19 +224,30 @@ class WorkerVerifier:
         self.require_json = require_json
         self.required_fields = tuple(required_fields)
         self.verify_citations = verify_citations
+        self.enable_code_audit = enable_code_audit
         self.min_chars = max(1, int(min_chars))
         self.max_chars = max(0, int(max_chars))
         self.shield = shield or AgentShield(redact_pii=False, block_injections=False)
         self.l2_critic = l2_critic
 
+    @staticmethod
+    def _is_code_review_task(task: str) -> bool:
+        low = str(task or "").lower()
+        return any(
+            kw in low
+            for kw in ("code review", "security audit", "审查", "评审", "安全审计", "漏洞排查", "代码审计")
+        )
+
     def check_l1(
         self,
         output: str,
         *,
+        task: str = "",
         blackboard: EvidenceBlackboard | None = None,
         require_json: bool | None = None,
         required_fields: Sequence[str] | None = None,
         required_sections: Sequence[str] = (),
+        enable_code_audit: bool | None = None,
     ) -> VerificationVerdict:
         text = str(output or "").strip()
         errors: list[str] = []
@@ -282,6 +294,23 @@ class WorkerVerifier:
         if any(f.severity == "critical" for f in sec_report.findings):
             errors.append("Output contains an unredacted critical secret or private key.")
 
+        do_code_audit = self.enable_code_audit if enable_code_audit is None else enable_code_audit
+        if do_code_audit and "```" in text and hasattr(self.shield, "scan_code"):
+            code_report = self.shield.scan_code(text, location="verifier:code", check_syntax=True)
+            is_review = self._is_code_review_task(task)
+            for finding in code_report.findings:
+                if finding.code == "CODE_PYTHON_SYNTAX_ERROR":
+                    errors.append(f"[{finding.code}] {finding.message} ({finding.location})")
+                elif finding.code.startswith("SECRET_"):
+                    errors.append(f"[{finding.code}] Hardcoded credential found in code block ({finding.location}).")
+                elif finding.severity == "critical" or finding.code in ("CODE_SQL_INJECTION", "CODE_TLS_VERIFY_DISABLED"):
+                    if is_review:
+                        warnings.append(f"[{finding.code}] {finding.message} ({finding.location})")
+                    else:
+                        errors.append(f"[{finding.code}] {finding.message} ({finding.location})")
+                else:
+                    warnings.append(f"[{finding.code}] {finding.message} ({finding.location})")
+
         return VerificationVerdict(ok=not errors, level="L1", errors=errors, warnings=warnings)
 
     async def verify(
@@ -296,6 +325,7 @@ class WorkerVerifier:
     ) -> VerificationVerdict:
         l1 = self.check_l1(
             output,
+            task=task,
             blackboard=blackboard,
             require_json=require_json,
             required_fields=required_fields,

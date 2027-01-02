@@ -51,6 +51,9 @@ class SelfManagedProvider(SandboxProvider):
         self.max_retries: int = 3
         self.pool_size: int = 3
         self._initialized: bool = False
+        self._http = requests.Session()
+        # Internal sandbox container traffic must never be hijacked by host HTTP_PROXY.
+        self._http.trust_env = False
 
     def initialize(self, config: Dict[str, Any]) -> bool:
         """
@@ -142,15 +145,15 @@ class SelfManagedProvider(SandboxProvider):
 
         # Prepare request
         code_b64 = base64.b64encode(code.encode("utf-8")).decode("utf-8")
-        payload = {"code_b64": code_b64, "language": normalized_lang, "arguments": arguments or {}}
+        exec_timeout = timeout or self.timeout
+        payload = {"code_b64": code_b64, "language": normalized_lang, "arguments": arguments or {}, "timeout": exec_timeout}
 
         url = f"{self.endpoint}/run"
-        exec_timeout = timeout or self.timeout
 
         start_time = time.time()
 
         try:
-            response = requests.post(url, json=payload, timeout=exec_timeout, headers={"Content-Type": "application/json"})
+            response = self._http.post(url, json=payload, timeout=exec_timeout + 5, headers={"Content-Type": "application/json"})
 
             execution_time = time.time() - start_time
 
@@ -212,7 +215,7 @@ class SelfManagedProvider(SandboxProvider):
         """
         try:
             url = f"{self.endpoint}/healthz"
-            response = requests.get(url, timeout=5)
+            response = self._http.get(url, timeout=5)
             return response.status_code == 200
         except Exception:
             return False

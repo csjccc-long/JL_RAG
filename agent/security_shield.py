@@ -24,6 +24,7 @@ Provides deterministic, zero-LLM-cost security checks inspired by ECC's AgentShi
 
 from __future__ import annotations
 
+import ast
 import re
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
@@ -84,6 +85,50 @@ _PII_PATTERNS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
 
 _DANGEROUS_SQL_PATTERN = re.compile(
     r"(?i)(?:^|;)\s*(?:DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE|CREATE\s+USER|INTO\s+OUTFILE)\b"
+)
+
+_CODE_FENCE_RE = re.compile(r"```([A-Za-z0-9_+-]*)\s*\n(.*?)```", re.DOTALL)
+
+_CODE_RULES: tuple[tuple[str, str, re.Pattern[str], str], ...] = (
+    (
+        "CODE_EXEC_INJECTION",
+        "critical",
+        re.compile(r"(?m)^(?!\s*(?:#|//))[^\n]*\b(?:eval|exec|__import__)\s*\("),
+        "Dangerous dynamic code execution (eval/exec/__import__) is forbidden.",
+    ),
+    (
+        "CODE_CMD_INJECTION",
+        "critical",
+        re.compile(r"(?m)^(?!\s*(?:#|//))[^\n]*(?:\bos\.(?:system|popen)\s*\(|\bsubprocess\.[A-Za-z_]+\s*\([^)]*\bshell\s*=\s*True|\bchild_process\.exec\s*\()"),
+        "Shell command injection risk (os.system/os.popen/subprocess shell=True) is forbidden.",
+    ),
+    (
+        "CODE_UNSAFE_DESERIALIZE",
+        "critical",
+        re.compile(r"(?m)^(?!\s*(?:#|//))[^\n]*(?:\bpickle\.loads?\s*\(|\bmarshal\.loads?\s*\(|\byaml\.load\s*\((?![^)]*SafeLoader))"),
+        "Unsafe deserialization (pickle.load(s)/marshal/yaml.load without SafeLoader) is forbidden.",
+    ),
+    (
+        "CODE_SQL_INJECTION",
+        "high",
+        re.compile(
+            r"(?im)^(?!\s*(?:#|//))[^\n]*(?:f['\"][^'\"]*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^'\"]*\{[^}]+\}|"
+            r"['\"][^'\"]*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^'\"]*['\"]\s*(?:\+|%\s*\(?[A-Za-z_]))"
+        ),
+        "Potential SQL injection via string concatenation/f-string; use parameterized queries.",
+    ),
+    (
+        "CODE_TLS_VERIFY_DISABLED",
+        "high",
+        re.compile(r"(?m)^(?!\s*(?:#|//))[^\n]*(?:\bverify\s*=\s*False\b|ssl\._create_unverified_context|rejectUnauthorized\s*:\s*false)"),
+        "Disabling TLS certificate verification is forbidden.",
+    ),
+    (
+        "CODE_WEAK_CRYPTO",
+        "medium",
+        re.compile(r"(?m)^(?!\s*(?:#|//))[^\n]*\bhashlib\.(?:md5|sha1)\s*\((?![^)]*usedforsecurity\s*=\s*False)"),
+        "Weak hash algorithm (MD5/SHA1) detected; use SHA-256 or stronger for security.",
+    ),
 )
 
 
@@ -228,3 +273,76 @@ class AgentShield:
 
         blocking = any(f.severity == "critical" for f in findings)
         return ShieldReport(safe=not blocking, findings=findings)
+
+    def scan_code(
+        self,
+        text: str,
+        *,
+        location: str = "code",
+        check_syntax: bool = True,
+        treat_as_raw_code: bool = False,
+        default_language: str = "python",
+    ) -> ShieldReport:
+        """Deterministic static security & syntax audit for generated code blocks.
+
+        Scans fenced code blocks inside markdown output (or raw code when
+        `treat_as_raw_code=True`) for:
+        - Python AST syntax errors
+        - Critical code/command injection (eval, exec, os.system, shell=True)
+        - Unsafe deserialization (pickle.loads, yaml.load without SafeLoader)
+        - SQL string concatenation injection
+        - Disabled TLS verification & weak crypto
+        - Hardcoded credentials/secrets
+        """
+        content = str(text or "")
+        blocks: list[tuple[str, str]] = [
+            ((lang or "").strip().lower(), body)
+            for lang, body in _CODE_FENCE_RE.findall(content)
+            if body.strip()
+        ]
+        if not blocks and treat_as_raw_code and content.strip():
+            blocks = [(default_language.lower(), content)]
+
+        if not blocks:
+            return ShieldReport(safe=True, findings=[], redacted_text=content)
+
+        findings: list[SecurityFinding] = []
+        for idx, (lang, code_body) in enumerate(blocks):
+            block_loc = f"{location}[{idx}:{lang or 'plain'}]"
+            if check_syntax and lang in ("python", "py", "python3"):
+                try:
+                    ast.parse(code_body)
+                except SyntaxError as exc:
+                    findings.append(
+                        SecurityFinding(
+                            code="CODE_PYTHON_SYNTAX_ERROR",
+                            severity="high",
+                            message=f"Python syntax error at line {exc.lineno}: {exc.msg}",
+                            location=block_loc,
+                            sample=(exc.text or "").strip()[:80],
+                        )
+                    )
+
+            for code, severity, pattern, message in _CODE_RULES:
+                match = pattern.search(code_body)
+                if match:
+                    findings.append(
+                        SecurityFinding(
+                            code=code,
+                            severity=severity,
+                            message=message,
+                            location=block_loc,
+                            sample=match.group(0).strip()[:80],
+                        )
+                    )
+
+            secret_res = self.scan_text(code_body, location=block_loc, check_injection=False, check_secrets=True)
+            findings.extend(secret_res.findings)
+
+        blocking = any(
+            f.severity == "critical"
+            or f.code in ("CODE_PYTHON_SYNTAX_ERROR", "CODE_SQL_INJECTION", "CODE_TLS_VERIFY_DISABLED")
+            or f.code.startswith("SECRET_")
+            for f in findings
+        )
+        return ShieldReport(safe=not blocking, findings=findings, redacted_text=content)

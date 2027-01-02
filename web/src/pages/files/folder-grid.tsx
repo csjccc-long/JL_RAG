@@ -191,7 +191,7 @@ export function FolderGrid({
 
     const openFolder = (open: boolean) => {
       if (!open) return;
-      if (skills) {
+      if (skills && isSkillsEnabled) {
         navigate('/files/skills');
       } else {
         navigateToOtherFolder(record.id);

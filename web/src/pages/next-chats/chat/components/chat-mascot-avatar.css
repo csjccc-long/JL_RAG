@@ -62,17 +62,17 @@
 
 .chat-mascot__status {
   position: absolute;
-  right: -1px;
-  bottom: -1px;
-  width: 24%;
-  height: 24%;
-  min-width: 8px;
-  min-height: 8px;
-  max-width: 11px;
-  max-height: 11px;
+  right: 0;
+  bottom: 0;
+  width: 22%;
+  height: 22%;
+  min-width: 7px;
+  min-height: 7px;
+  max-width: 10px;
+  max-height: 10px;
   border-radius: 999px;
   background: #10b981;
-  box-shadow: 0 0 0 2px var(--bg-base, #ffffff);
+  box-shadow: none;
 }
 
 .chat-mascot--thinking .chat-mascot__status {
@@ -182,8 +182,107 @@
   }
 }
 
+/* ==================== NATIVE COLLABORATION EXPRESSIONS ==================== */
+
+/* 任务输入惊叹：弹性压扁 -> 精神一振弹起 */
+.chat-mascot--expr-alert {
+  animation: chat-mascot-expr-alert 0.62s cubic-bezier(0.22, 1.45, 0.36, 1) forwards;
+}
+
+@keyframes chat-mascot-expr-alert {
+  0% {
+    transform: translateY(0) scale(1, 1);
+  }
+  22% {
+    transform: translateY(4px) scale(1.1, 0.86);
+  }
+  52% {
+    transform: translateY(-10px) scale(0.94, 1.1) rotate(-3deg);
+  }
+  76% {
+    transform: translateY(2px) scale(1.04, 0.96) rotate(1.5deg);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1) rotate(0deg);
+  }
+}
+
+/* 深度思考：轻柔慢速左右歪头呼吸 */
+.chat-mascot--expr-thinking {
+  animation: chat-mascot-expr-thinking 2.8s ease-in-out infinite;
+}
+
+@keyframes chat-mascot-expr-thinking {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-3.5deg) scale(1);
+  }
+  50% {
+    transform: translateY(-3px) rotate(4deg) scale(1.02);
+  }
+}
+
+/* 纸杯喊话 / 下发任务：向右前倾并伴随轻快发声弹性律动 */
+.chat-mascot--expr-speaking {
+  animation: chat-mascot-expr-speaking 0.76s ease-in-out infinite;
+}
+
+@keyframes chat-mascot-expr-speaking {
+  0%,
+  100% {
+    transform: translateX(3px) translateY(0) rotate(5deg) scale(1, 1);
+  }
+  35% {
+    transform: translateX(6px) translateY(-2px) rotate(8deg) scale(1.04, 0.97);
+  }
+  65% {
+    transform: translateX(4px) translateY(1px) rotate(6deg) scale(0.98, 1.03);
+  }
+}
+
+/* 纸杯倾听接收：向左歪头贴耳倾听 + 温柔点头“嗯嗯收到” */
+.chat-mascot--expr-listening {
+  animation: chat-mascot-expr-listening 1.35s ease-in-out infinite;
+}
+
+@keyframes chat-mascot-expr-listening {
+  0%,
+  100% {
+    transform: translateX(-4px) translateY(0) rotate(-9deg) scale(1);
+  }
+  28% {
+    transform: translateX(-6px) translateY(3px) rotate(-11.5deg) scale(1.02, 0.97);
+  }
+  54% {
+    transform: translateX(-5px) translateY(-1.5px) rotate(-8deg) scale(0.99, 1.02);
+  }
+  78% {
+    transform: translateX(-6px) translateY(2.5px) rotate(-10.5deg) scale(1.01, 0.98);
+  }
+}
+
+/* 完成确认：欢快弹性小跳 */
+.chat-mascot--expr-happy {
+  animation: chat-mascot-expr-happy 0.9s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+}
+
+@keyframes chat-mascot-expr-happy {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  45% {
+    transform: translateY(-7px) scale(0.96, 1.06);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .chat-mascot--celebrate,
+  .chat-mascot--expr-alert,
+  .chat-mascot--expr-thinking,
+  .chat-mascot--expr-speaking,
+  .chat-mascot--expr-listening,
+  .chat-mascot--expr-happy,
   .chat-mascot__status,
   .chat-mascot__confetti-flash,
   .chat-mascot__confetti-piece {

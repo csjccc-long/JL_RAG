@@ -1,0 +1,19 @@
+FROM infiniflow/ragflow:v0.26.4-local
+
+# Strip all RAGFlow application code, configs, and secrets so sandboxed code
+# runs with only Python (.venv) and Node.js runtimes visible.
+RUN rm -rf /ragflow/api /ragflow/agent /ragflow/conf /ragflow/docker \
+           /ragflow/web /ragflow/rag /ragflow/memory /ragflow/deepdoc \
+           /ragflow/admin /ragflow/mcp /ragflow/graphrag /ragflow/logs \
+           /ragflow/entrypoint*.sh && \
+    chmod a+rx /ragflow /root /root/.local /root/.local/share /root/.local/share/uv /root/.local/share/uv/python 2>/dev/null || true && \
+    mkdir -p /workspace /tmp/matplotlib && \
+    chmod 1777 /workspace /tmp /tmp/matplotlib
+
+ENV PATH="/ragflow/.venv/bin:/usr/local/bin:/usr/bin:/bin"
+ENV MPLBACKEND=Agg
+ENV MPLCONFIGDIR=/tmp/matplotlib
+
+WORKDIR /workspace
+ENTRYPOINT []
+CMD ["sleep", "infinity"]

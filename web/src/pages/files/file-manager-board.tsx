@@ -431,7 +431,7 @@ export function FileManagerBoard({
   const handleOpenRecord = useCallback(
     (record: IFile) => {
       if (isFolderType(record.type)) {
-        if (isSkillsFolder(record)) {
+        if (isSkillsFolder(record) && isSkillsEnabled) {
           navigate('/files/skills');
         } else {
           navigateToOtherFolder(record.id);

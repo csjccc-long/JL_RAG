@@ -259,7 +259,7 @@ export function MemoryRiffleTray({
       <div
         ref={stageRef}
         className="hr-riffle__stage"
-        style={{ height: `${Math.round(STAGE_H * scale)}px` }}
+        style={{ height: `${Math.round(STAGE_H * scale) + 20}px` }}
       >
         <div
           className="hr-riffle__canvas"

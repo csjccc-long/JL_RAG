@@ -40,6 +40,8 @@ export enum Routes {
   Logout = '/logout',
   /** Standalone stage for the 3D petal flower, see pages/mark-flower. */
   MarkFlower = '/mark-flower',
+  /** Standalone gallery & collaboration motion lab for all 18 agent avatars. */
+  AgentAvatarLab = '/agent-avatar-lab',
   Home = '/home',
   Datasets = '/datasets',
   DatasetBase = '/dataset',
@@ -164,6 +166,11 @@ const routeConfigOptions = [
   {
     path: Routes.MarkFlower,
     Component: () => import('@/pages/mark-flower'),
+    layout: false,
+  },
+  {
+    path: Routes.AgentAvatarLab,
+    Component: () => import('@/pages/agent-avatar-lab'),
     layout: false,
   },
   {
