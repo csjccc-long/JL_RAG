@@ -35,10 +35,13 @@ import { UploadedMessageFiles } from "../next-message-item/uploaded-message-file
 import { ChatMascotAvatar } from "@/pages/next-chats/chat/components/chat-mascot-avatar";
 import { RAGFlowAvatar } from "../ragflow-avatar";
 import { ThinkingAvatar } from "../thinking-orbs/avatar";
-import { ThoughtLine } from "../thought-line";
 import { useTheme } from "../theme-provider";
 import { AssistantGroupButton, UserGroupButton } from "./group-button";
 import styles from "./index.module.less";
+import {
+  splitThinkingAndAnswer,
+  ThinkingProcessCard,
+} from "./thinking-process-card";
 
 interface IProps extends Partial<IRemoveMessageById>, IRegenerateMessage {
   item: IMessage;
@@ -98,10 +101,35 @@ const MessageItem = ({
     [item.downloads],
   );
   const messageContent = item.content;
-  // Waiting for the first token: the avatar shows a thinking orb, the bubble a thought line.
+  const parsedSegments = useMemo(
+    () =>
+      isAssistant
+        ? splitThinkingAndAnswer(messageContent)
+        : {
+            thinkingText: "",
+            retrievingText: "",
+            isThinkingOpen: false,
+            isRetrievingOpen: false,
+            answerContent: messageContent,
+          },
+    [isAssistant, messageContent],
+  );
+  const {
+    thinkingText,
+    retrievingText,
+    isThinkingOpen,
+    isRetrievingOpen,
+    answerContent,
+  } = parsedSegments;
+
+  // Waiting for the first token: the avatar shows a thinking orb, the card shows a thought line.
   // Only the message being answered carries `loading`; the line is latched so it settles into
   // "Thought for 1.2s" once the first token lands instead of vanishing.
   const waiting = isAssistant && loading && isEmpty(messageContent);
+  const isProcessStreaming =
+    isAssistant &&
+    loading &&
+    (waiting || isThinkingOpen || isRetrievingOpen || (!answerContent && Boolean(thinkingText || retrievingText)));
   const thinking = useRef(false);
   if (waiting) thinking.current = true;
   // Stays latched once the answer starts, so the line can settle and fade instead of vanishing
@@ -187,45 +215,56 @@ const MessageItem = ({
               )}
             </div>
 
-            {/* Show message content if there's any text besides the download */}
-            {(messageContent || sendLoading) && (
-              <div
-                className={cn(
-                  isAssistant
-                    ? theme === "dark"
+            {/* Antigravity 风格布局：思考过程放进独立柔和容器按需展开，正式回答正文放在容器外通透排布 */}
+            {isAssistant && (
+              <ThinkingProcessCard
+                thinkingText={thinkingText}
+                retrievingText={retrievingText}
+                isActive={isProcessStreaming}
+                waitingForFirstToken={waiting}
+                showThoughtLine={showThinking}
+              />
+            )}
+
+            {isAssistant ? (
+              answerContent && (
+                <div
+                  className={cn(
+                    theme === "dark"
                       ? styles.messageTextDark
-                      : styles.messageText
-                    : styles.messageUserText,
-                  isAssistant
-                    ? "w-full rounded-2xl rounded-tl-sm border border-border-default/55 bg-bg-card/45 px-4 py-3 text-[14.5px] leading-[1.72] text-text-primary shadow-[0_1px_2px_rgba(0,0,0,0.025)]"
-                    : "rounded-2xl rounded-tr-sm border border-accent-primary/25 bg-accent-primary/[0.11] px-4 py-2.5 text-[14.5px] leading-[1.65] text-text-primary shadow-[0_1px_2px_rgba(0,0,0,0.025)]",
-                )}
-              >
-                {showThinking && (
-                  <ThoughtLine
-                    working={waiting}
-                    label={`${t("chat.thinkingLabel")}…`}
-                    doneLabel={t("chat.thoughtFor")}
-                    glyphColor="rgb(var(--accent-primary))"
-                    fontSize={13}
-                    lingerAfterSettle={3}
-                    className="mb-2 text-text-secondary"
-                  />
-                )}
-                {waiting ? null : (
+                      : styles.messageText,
+                    "w-full bg-transparent px-0.5 py-0.5 text-[14.5px] leading-[1.78] text-text-primary",
+                  )}
+                >
+                  <MarkdownContent
+                    loading={loading}
+                    content={answerContent}
+                    reference={reference}
+                    clickDocumentButton={clickDocumentButton}
+                  ></MarkdownContent>
+                </div>
+              )
+            ) : (
+              (messageContent || sendLoading) && (
+                <div
+                  className={cn(
+                    styles.messageUserText,
+                    "rounded-2xl rounded-tr-sm border border-accent-primary/25 bg-accent-primary/[0.11] px-4 py-2.5 text-[14.5px] leading-[1.65] text-text-primary shadow-[0_1px_2px_rgba(0,0,0,0.025)]",
+                  )}
+                >
                   <MarkdownContent
                     loading={loading}
                     content={messageContent}
                     reference={reference}
                     clickDocumentButton={clickDocumentButton}
                   ></MarkdownContent>
-                )}
-              </div>
+                </div>
+              )
             )}
             {isAssistant && (
               <ReferenceImageList
                 referenceChunks={reference.chunks}
-                messageContent={messageContent}
+                messageContent={answerContent || messageContent}
               ></ReferenceImageList>
             )}
             {isAssistant && referenceDocumentList.length > 0 && (

@@ -7,7 +7,7 @@ import { useFetchChat, useGetChatSearchParams } from '@/hooks/use-chat-request';
 import { useFetchUserInfo } from '@/hooks/use-user-setting-request';
 import { IClientConversation } from '@/interfaces/database/chat';
 import { buildMessageUuidWithRole } from '@/utils/chat';
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   useGetSendButtonDisabled,
   useSendButtonDisabled,
@@ -18,6 +18,7 @@ import { useMessageReferences } from '../../hooks/use-message-references';
 import { EmptyReference } from '../../utils';
 import { CollabTaskBar } from '../collab/collab-task-bar';
 import { useInChatCollabRunner } from '../collab/use-in-chat-collab-runner';
+import { ChatHistoryRail } from '../components/chat-history-rail';
 import { ChatMascotAvatar } from '../components/chat-mascot-avatar';
 import { useShowInternet } from '../use-show-internet';
 
@@ -77,6 +78,26 @@ export function SingleChatBox({ conversation }: IProps) {
 
   const activeMascotSeed = conversationId || currentDialog?.id || 'maus';
   const isFreshConversation = (messages?.length ?? 0) <= 1;
+  const [highlightedAnchor, setHighlightedAnchor] = useState<string>('');
+  const highlightTimerRef = useRef<number | null>(null);
+
+  const handleJumpToMessage = useCallback((anchorId: string) => {
+    setHighlightedAnchor(anchorId);
+    if (highlightTimerRef.current) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedAnchor('');
+    }, 1200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     // Skip when the conversation prop is stale — its id doesn't match the
@@ -115,53 +136,75 @@ export function SingleChatBox({ conversation }: IProps) {
         onFallbackToNormalChat={(q) => submitNormalMessage(q)}
       />
 
-      <div
-        ref={messageContainerRef}
-        className="flex-1 overflow-auto min-h-0 scrollbar-auto"
-      >
-        <div className="mx-auto w-full max-w-[820px] px-4 sm:px-6 pt-6 pb-8">
-          {isFreshConversation && currentDialog?.name && (
-            <div className="mb-6 flex flex-col items-center text-center pt-2 pb-1">
-              <ChatMascotAvatar
-                seed={activeMascotSeed}
-                size={56}
-                showStatus
-              />
-              <h2 className="mt-3 text-[16px] font-semibold tracking-tight text-text-primary">
-                {currentDialog.name}
-              </h2>
-              {currentDialog.description && (
-                <p className="mt-1 max-w-[460px] text-[13px] leading-relaxed text-text-secondary">
-                  {currentDialog.description}
-                </p>
-              )}
-            </div>
-          )}
+      <div className="relative flex-1 min-h-0 overflow-hidden">
+        <ChatHistoryRail
+          messages={messages}
+          scrollContainerRef={messageContainerRef}
+          isStreaming={sendLoading}
+          onJumpToMessage={handleJumpToMessage}
+        />
 
-          {messages?.map((message, i) => (
-            <MessageItem
-              loading={
-                message.role === MessageType.Assistant &&
-                sendLoading &&
-                messages.length - 1 === i
-              }
-              key={buildMessageUuidWithRole(message)}
-              item={message}
-              nickname={userInfo.nickname}
-              avatar={userInfo.avatar}
-              avatarSeed={activeMascotSeed}
-              assistantName={currentDialog.name}
-              modelName={shortModelName}
-              reference={messageReferences.get(message) ?? EmptyReference}
-              clickDocumentButton={clickDocumentButton}
-              index={i}
-              removeMessageById={removeMessageById}
-              regenerateMessage={regenerateMessage}
-              sendLoading={sendLoading}
-            />
-          ))}
+        <div
+          ref={messageContainerRef}
+          className="h-full overflow-auto scrollbar-auto"
+        >
+          <div className="mx-auto w-full max-w-[820px] px-4 sm:px-8 pt-6 pb-8">
+            {isFreshConversation && currentDialog?.name && (
+              <div className="mb-6 flex flex-col items-center text-center pt-2 pb-1">
+                <ChatMascotAvatar
+                  seed={activeMascotSeed}
+                  size={56}
+                  showStatus
+                />
+                <h2 className="mt-3 text-[16px] font-semibold tracking-tight text-text-primary">
+                  {currentDialog.name}
+                </h2>
+                {currentDialog.description && (
+                  <p className="mt-1 max-w-[460px] text-[13px] leading-relaxed text-text-secondary">
+                    {currentDialog.description}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {messages?.map((message, i) => {
+              const anchorId = buildMessageUuidWithRole(message);
+              const isHighlighted = highlightedAnchor === anchorId;
+              return (
+                <div
+                  key={anchorId}
+                  data-msg-anchor={anchorId}
+                  className={
+                    isHighlighted
+                      ? 'scroll-mt-5 rounded-2xl ring-1 ring-accent-primary/40 bg-accent-primary/[0.04] transition-all duration-300'
+                      : 'scroll-mt-5 transition-all duration-300'
+                  }
+                >
+                  <MessageItem
+                    loading={
+                      message.role === MessageType.Assistant &&
+                      sendLoading &&
+                      messages.length - 1 === i
+                    }
+                    item={message}
+                    nickname={userInfo.nickname}
+                    avatar={userInfo.avatar}
+                    avatarSeed={activeMascotSeed}
+                    assistantName={currentDialog.name}
+                    modelName={shortModelName}
+                    reference={messageReferences.get(message) ?? EmptyReference}
+                    clickDocumentButton={clickDocumentButton}
+                    index={i}
+                    removeMessageById={removeMessageById}
+                    regenerateMessage={regenerateMessage}
+                    sendLoading={sendLoading}
+                  />
+                </div>
+              );
+            })}
+          </div>
+          <div ref={scrollRef} />
         </div>
-        <div ref={scrollRef} />
       </div>
 
       <div className="relative shrink-0 bg-gradient-to-t from-bg-base via-bg-base/95 to-transparent">
